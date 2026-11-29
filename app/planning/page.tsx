@@ -377,12 +377,64 @@ function WorkloadCircleSvg({ pct, cs, or: outerR }: { pct: number; cs: number; o
 }
 
 // ─── Workload cell ────────────────────────────────────────────────────────────
-const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outerR, onToggle, expanded }: {
+function contributionTotal(contributions: readonly CellContribution[]): number {
+  return Math.round(contributions.reduce((sum, c) => sum + c.hours, 0) * 10) / 10
+}
+
+function WorkloadBreakdown({ member, col, contributions, capacity, onClose }: {
+  member: TeamMember; col: Col; contributions: readonly CellContribution[]; capacity: number; onClose: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    if (dialog && !dialog.open) dialog.showModal()
+  }, [])
+  const total = contributionTotal(contributions)
+  const format = (n: number) => n.toLocaleString('nl-NL', { maximumFractionDigits: 1 })
+  const date = (d: Date) => d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })
+  const period = date(col.rangeStart) === date(col.rangeEnd)
+    ? date(col.rangeStart) : `${date(col.rangeStart)} – ${date(col.rangeEnd)}`
+  return (
+    <dialog ref={ref} aria-labelledby="planning-hours-title" onClose={onClose}
+      style={{ width: 'min(600px, calc(100vw - 28px))', maxHeight: '80dvh', padding: 20, borderRadius: 12,
+        border: '1px solid var(--border)', background: 'var(--bg-base)', color: 'var(--text-primary)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 14 }}>
+        <div>
+          <h2 id="planning-hours-title" style={{ margin: 0, fontSize: 20 }}>{member.name} · {period} {col.rangeStart.getFullYear()}</h2>
+          <p style={{ margin: '6px 0 16px', color: 'var(--text-secondary)' }}>{format(total)} uur ingepland · {format(capacity)} uur capaciteit</p>
+        </div>
+        <button type="button" autoFocus aria-label="Sluit urenspecificatie" onClick={() => ref.current?.close()}
+          style={{ border: '1px solid var(--border)', background: 'var(--bg-hover)', color: 'inherit', borderRadius: 6, padding: '4px 9px', cursor: 'pointer' }}>×</button>
+      </div>
+      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
+        <thead><tr><th scope="col">Item</th><th scope="col" style={{ textAlign: 'right' }}>Uren</th></tr></thead>
+        <tbody>
+          {[...contributions].sort((a, b) => b.hours - a.hours).map(({ project, hours }) => (
+            <tr key={project.id} style={{ borderTop: '1px solid var(--border)' }}>
+              <td style={{ padding: '8px 8px 8px 0' }}>
+                {project.name}
+                <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{[getBoardConfig(project.board)?.name ?? project.board, project.parentName].filter(Boolean).join(' · ')}</div>
+              </td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{format(hours)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot><tr style={{ borderTop: '1px solid var(--border)' }}>
+          <th scope="row" style={{ paddingTop: 8 }}>Totaal</th>
+          <td style={{ textAlign: 'right', fontWeight: 700, paddingTop: 8 }}>{format(total)}</td>
+        </tr></tfoot>
+      </table>
+    </dialog>
+  )
+}
+
+const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outerR, onToggle, expanded, onBreakdown }: {
   total: number; capacity: number
   cs: number; or: number
   /** Klik op de bol klapt de persoon open of dicht. */
   onToggle?: () => void
   expanded?: boolean
+  onBreakdown?: () => void
 }) {
   const pct = capacity > 0 ? total / capacity : 0
 
@@ -404,12 +456,13 @@ const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outer
           padding: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
         }}>
         <WorkloadCircleSvg pct={pct} cs={cs} or={outerR} />
-        {total > 0 && (
-          <span style={{ fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
-            {total}u
-          </span>
-        )}
       </button>
+      {total > 0 && <button type="button" aria-label={`${total}u · toon uren per item`} title="Toon uren per item"
+        onClick={event => { event.stopPropagation(); onBreakdown?.() }}
+        style={{ padding: '1px 3px', border: 0, background: 'transparent', cursor: 'pointer', textDecoration: 'underline',
+          textUnderlineOffset: 2, fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
+        {total}u
+      </button>}
     </div>
   )
 })
@@ -4571,6 +4624,7 @@ export default function PlanningPage() {
     [expanded],
   )
   const [detailProject, setDetailProject] = useState<Project | null>(null)
+  const [hoursSelection, setHoursSelection] = useState<{ member: TeamMember; col: Col } | null>(null)
   // Sync detail-open flag naar window zodat de poll-loop pulls kan
   // skippen tijdens een actieve detail-edit (anders zou een refetch
   // de input-velden mid-typing resetten).
@@ -6156,6 +6210,11 @@ export default function PlanningPage() {
   return (
     <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
 
+      {hoursSelection && <WorkloadBreakdown member={hoursSelection.member} col={hoursSelection.col}
+        contributions={contributionsFor(hoursSelection.member.id, hoursSelection.col)}
+        capacity={colCapacity(hoursSelection.member.weeklyCapacity, hoursSelection.member.id)}
+        onClose={() => setHoursSelection(null)} />}
+
       {!initialBoardSyncDone && (
         <div role="status" aria-live="polite" style={{ position: 'absolute', inset: 0, zIndex: 80,
           display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
@@ -7010,7 +7069,7 @@ export default function PlanningPage() {
                       background: stickyBg, borderRight: '1px solid var(--border-light)' }} />
                     {cols.map(col => {
                       const contribs = contributionsFor(m.id, col)
-                      const total    = Math.round(contribs.reduce((s, c) => s + c.hours, 0) * 10) / 10
+                      const total    = contributionTotal(contribs)
                       const isWeekStart = col.rangeStart.getDay() === 1
                       // Klik op leeg deel van de cel → nieuw item op deze
                       // datum + member. WorkloadCell vangt zelf clicks op
@@ -7031,7 +7090,8 @@ export default function PlanningPage() {
                             padding: 2,
                             background: col.isCurrent ? 'var(--accent-light)' : 'transparent', position: 'relative',
                             cursor: 'cell' }}>
-                          <WorkloadCell total={total} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={() => toggleExpand(m.id)} expanded={isExp} />
+                          <WorkloadCell total={total} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={() => toggleExpand(m.id)} expanded={isExp}
+                            onBreakdown={() => setHoursSelection({ member: m, col })} />
                         </div>
                       )
                     })}
@@ -7322,7 +7382,7 @@ export default function PlanningPage() {
                   {/* Week/day/month cells */}
                   {cols.map(col => {
                     const contribs = contributionsFor(member.id, col)
-                    const total    = Math.round(contribs.reduce((s, c) => s + c.hours, 0) * 10) / 10
+                    const total    = contributionTotal(contribs)
                     // In Overzicht-zoom is een 'kolom' een hele week, dus
                     // weekend-highlighting is hier niet relevant.
                     const weekend  = false
@@ -7337,7 +7397,8 @@ export default function PlanningPage() {
                         borderLeft: isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
                         padding: 2,
                         background: col.isCurrent ? 'var(--accent-light)' : weekend ? 'var(--weekend-bg)' : 'transparent', position: 'relative' }}>
-                        <WorkloadCell total={total} capacity={cap} cs={cs} or={or} onToggle={() => toggleExpand(member.id)} expanded={isExp} />
+                        <WorkloadCell total={total} capacity={cap} cs={cs} or={or} onToggle={() => toggleExpand(member.id)} expanded={isExp}
+                          onBreakdown={() => setHoursSelection({ member, col })} />
                       </div>
                     )
                   })}

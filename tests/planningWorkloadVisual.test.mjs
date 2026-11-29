@@ -14,3 +14,10 @@ test('workload fill emphasizes the difference between quiet and busy weeks', () 
   assert.match(planning, /Math\.min\(0\.14, \(pct - 1\) \* 0\.16\)/)
   assert.doesNotMatch(planning, /Math\.sqrt\(ratio\)/)
 })
+
+test('the cell and its item breakdown use the same contributions and total', () => {
+  assert.match(planning, /contributions=\{contributionsFor\(hoursSelection\.member\.id, hoursSelection\.col\)\}/)
+  assert.match(planning, /const total = contributionTotal\(contributions\)/)
+  assert.match(planning, /const total\s*= contributionTotal\(contribs\)/)
+  assert.match(planning, /showModal\(\)/)
+})
