@@ -473,6 +473,7 @@ export function projectHoursInWeek(
   // bestaande callers die 'm niet meegeven gewoon op naam-matching vallen.
   categoryOverride?: string | null,
 ): number {
+  if (isBirthdayReminder(project.name)) return 0
   if (!project.ownerIds.includes(memberId)) return 0
   if (!project.startDate || !project.endDate) return 0
 
@@ -562,9 +563,17 @@ export function memberContributions(
     .filter(c => c.hours > 0)
 }
 
+function isBirthdayReminder(name: string): boolean {
+  // Herken agendatitels, geen deelwoorden zoals "verjaardagscampagne".
+  const title = name.trim().replace(/[\s\p{P}\p{S}\uFE0F]+$/gu, '')
+  return /(?:^|[\s(])(?:jarig+|verjaardag|birthday)$/iu.test(title)
+    || /^(?:verjaardag\s+van\b|(?:verjaardag|birthday)\s*:)/iu.test(title)
+}
+
 /** Telt deze afspraak mee als werk van dit teamlid?
  *
- *  Alleen Google-rijen worden gefilterd: die tellen pas wanneer de sync
+ *  Verjaardagen blijven agenda-items, maar leveren geen werkuren op.
+ *  Google-rijen tellen pas wanneer de sync
  *  heeft vastgelegd dát dit lid de uitnodiging heeft geaccepteerd. Een
  *  handmatig behouden eigenaar die geen deelnemer (meer) is telt dus niet,
  *  en een oude rij zonder deelnemersdata evenmin.
@@ -577,10 +586,11 @@ export function memberContributions(
  *  verschil tussen "37.7 uur" op je eigen kaart en "39u" in Overbelast.
  */
 export function countsAsAcceptedWork(
-  project: Pick<Project, 'source' | 'googleParticipantIds'>,
+  project: Pick<Project, 'name' | 'source' | 'googleParticipantIds'>,
   memberId: string,
   acceptedGoogleOnly?: boolean,
 ): boolean {
+  if (isBirthdayReminder(project.name)) return false
   if (!acceptedGoogleOnly) return true
   if (project.source !== 'google') return true
   return Array.isArray(project.googleParticipantIds) && project.googleParticipantIds.includes(memberId)
