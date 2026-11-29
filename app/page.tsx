@@ -1053,17 +1053,22 @@ export default function HomePage() {
               style={{ border: 0, padding: 0, background: 'transparent', color: '#000', font: 'inherit', fontWeight: 800, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>
               {group.parentName}
             </button>
-            {': '}
-            {group.items.map((item, itemIndex) => (
-              <span key={`${group.key}:${item.subitemId ?? item.name}`}>
-                {itemIndex > 0 && (itemIndex === group.items.length - 1 ? ' en ' : ', ')}
-                <button type="button"
-                  onClick={() => setHomeDetail({ boardId: item.boardId, parentItemId: item.parentItemId, subitemId: item.subitemId })}
-                  style={{ border: 0, padding: 0, background: 'transparent', color: '#000', font: 'inherit', fontWeight: 800, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>
-                  {item.name}
-                </button>
-              </span>
-            ))}
+            {' '}
+            <span className="home-summary-subitems" style={{ fontWeight: 500 }}>
+              {'('}
+              {group.items.map((item, itemIndex) => (
+                <span key={`${group.key}:${item.subitemId ?? item.name}`}>
+                  {itemIndex > 0 && (itemIndex === group.items.length - 1 ? ' en ' : ', ')}
+                  <button type="button"
+                    onClick={() => setHomeDetail({ boardId: item.boardId, parentItemId: item.parentItemId, subitemId: item.subitemId })}
+                    style={{ border: 0, padding: 0, background: 'transparent', color: '#000', font: 'inherit', textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>
+                    {item.name}
+                  </button>
+                </span>
+              ))}
+              {wn.length > 0 && <> · met {joinAnd(wn)}</>}
+              {')'}
+            </span>
           </>
         ) : (
           <button type="button"
@@ -1072,7 +1077,7 @@ export default function HomePage() {
             {group.items[0]?.name}
           </button>
         )}
-        {wn.length > 0 && <> (met {joinAnd(wn)})</>}
+        {!group.parentName && wn.length > 0 && <> (met {joinAnd(wn)})</>}
       </span>
     )
   })

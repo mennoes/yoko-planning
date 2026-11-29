@@ -19,6 +19,7 @@ test('welcome summary groups subitems after one main project name', () => {
   assert.match(home, /const groupProjectMentions/)
   assert.match(home, /`parent:\$\{item\.boardId\}:\$\{item\.parentItemId\}`/)
   assert.match(home, /\{group\.parentName\}[\s\S]*group\.items\.map/)
+  assert.match(home, /className="home-summary-subitems" style=\{\{ fontWeight: 500 \}\}>\s*\{'\('\}[\s\S]*?group\.items\.map[\s\S]*?\{'\)'\}/)
   assert.doesNotMatch(home, /↳ \{p\.parentName\}/)
 })
 
