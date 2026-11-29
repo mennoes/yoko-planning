@@ -111,6 +111,24 @@ test('a Google meeting in the Vrij group keeps its real duration', () => {
   const week = new Date('2026-10-12T00:00:00')
   assert.equal(api.projectHoursInWeek(project, 'menno', week), .5)
   assert.equal(api.projectHoursInWeek(project, 'menno', week, 'vrij'), 8)
+
+  // Run the actual Planning calculation paths, not just the Home helper.
+  const source = readFileSync(new URL('../app/planning/page.tsx', import.meta.url), 'utf8')
+  const from = source.indexOf('function countWorkdaysMs(')
+  const to = source.indexOf('// groupsToProjects is gedeeld', from)
+  const js = ts.transpileModule(source.slice(from, to), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const planning = runInNewContext(js + '\n;({ hoursInRange, contributionsPerCell })', {
+    ...api, ...freeCapacity,
+  })
+  const accepted = { ...project, googleParticipantIds: ['menno'] }
+  const weekEnd = new Date('2026-10-18T23:59:59')
+  assert.equal(planning.hoursInRange(accepted, 'menno', week, weekEnd), .5)
+  const team = [{ id: 'menno' }]
+  const columns = [{ key: 'W42', rangeStart: week, rangeEnd: weekEnd }]
+  const hours = overrides => planning.contributionsPerCell(team, columns, [accepted], overrides)
+    .get('menno\u0000W42')[0].hours
+  assert.equal(hours({}), .5)
+  assert.equal(hours({ checkin: 'vrij' }), 8)
 })
 
 test('agenda and workload use the same canonical item roll-up', () => {

@@ -504,11 +504,7 @@ export function projectHoursInWeek(
   // wordt een check-in van een halfuur als een volledige vrije werkdag van
   // 8 uur geteld. Een expliciete Vrij-keuze of een duidelijke vakantietitel
   // blijft wel gewoon leidend.
-  const isVrij = categoryOverride
-    ? categoryOverride === 'vrij'
-    : project.source === 'google'
-      ? effectiveCategory({ name: project.name, hours: project.estHours, source: project.source }) === 'vrij'
-      : isVrijItem(project)
+  const isVrij = blocksWorkCapacity(project, categoryOverride)
   const totalWork = countWorkdays(pStart.getTime(), pEnd.getTime())
   if (totalWork === 0) return 0
   const overlapWork = countWorkdays(overlapStart.getTime(), overlapEnd.getTime())
@@ -536,6 +532,17 @@ export function projectHoursInWeek(
   const result          = fraction * myShare
 
   return Math.round(result * 10) / 10
+}
+
+export function blocksWorkCapacity(
+  project: Pick<Project, 'name' | 'group' | 'source' | 'estHours'>,
+  categoryOverride?: string | null,
+): boolean {
+  if (categoryOverride) return categoryOverride === 'vrij'
+  if (project.source === 'google') {
+    return effectiveCategory({ name: project.name, hours: project.estHours, source: project.source }) === 'vrij'
+  }
+  return isVrijItem(project)
 }
 
 /** All project contributions for one member in one week */

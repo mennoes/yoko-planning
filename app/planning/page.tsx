@@ -10,7 +10,8 @@ import { useUndo } from '@/components/UndoContext'
 import teamData          from '@/data/team.json'
 import { loadGroups, saveGroups, addDays, BOARD_NAMES, moveItemToBoard, subscribeRemoteBoard, pullBoardFromRemote, softDeleteItem, restoreTrashItem } from '@/lib/boardStore'
 import { BOARD_CONFIGS, type BoardItem } from '@/lib/boards'
-import { getWeekStart, getWeeks, getWeekLabel, BOARD_COLORS, groupsToProjects, countsAsAcceptedWork, vrijOwnHours, type Project, type TeamMember } from '@/lib/workload'
+import { getWeekStart, getWeeks, getWeekLabel, BOARD_COLORS, groupsToProjects, countsAsAcceptedWork, blocksWorkCapacity, vrijOwnHours, type Project, type TeamMember } from '@/lib/workload'
+import { placePlanningBars } from '@/lib/planningBarLayout'
 import { setVrijDaysFromProjects, isVrijDayForMember } from '@/lib/vrijDays'
 import { vrijHoursForOverlap } from '@/lib/freeCapacity'
 import { planningBarHeightRatio, planningBarPixelHeight } from '@/lib/planningBarHeight'
@@ -30,7 +31,7 @@ function isOffDayInline(memberId: string, date: Date): boolean {
 import { loadCapacities, setCapacity, onCapacitiesChange, pullCapacities } from '@/lib/capacitiesStore'
 import {
   CAT_COLOR,
-  effectiveCategory, isVrijItem, isVrijTitle,
+  effectiveCategory, isVrijTitle,
   loadCategoryOverrides, setCategoryOverride, onCategoryOverridesChange,
   type WorkloadCategory,
 } from '@/lib/workloadCategory'
@@ -108,7 +109,7 @@ function hoursScaleRatio(project: Pick<Project, 'name' | 'group' | 'startDate' |
   // Vrij (vakantie, hemelvaart, …) is altijd 'de hele dag vrij' (8u),
   // ongeacht wat estHours toevallig zegt (soms 0 in de data) — dus 100%,
   // exact zoals een echte 8u/dag-werkdag.
-  if (isVrijItem(project)) return 1.0
+  if (blocksWorkCapacity(project)) return 1.0
   const owners = Math.max(1, project.ownerIds.filter(id => id !== 'unassigned').length)
   const memberHours = memberId && project.ownerHours && memberId in project.ownerHours
     ? Number(project.ownerHours[memberId]) || 0
@@ -182,9 +183,7 @@ function hoursInRange(project: Project, memberId: string, rs: Date, re: Date, ca
   // Een expliciete categorie wint altijd van de groepsnaam. Meetings die
   // ooit per ongeluk in de groep 'Vrij' zijn beland mogen nooit als 8u
   // afwezigheid tellen wanneer ze als Meeting zijn geclassificeerd.
-  const isVrij = categoryOverride
-    ? categoryOverride === 'vrij'
-    : isVrijItem(project)
+  const isVrij = blocksWorkCapacity(project, categoryOverride)
   // Gebruik voor de noemer exact dezelfde werkdagen als voor de overlap.
   const totalWork = countWorkdaysMs(pS.getTime(), pE.getTime())
   if (totalWork === 0) return 0
@@ -275,9 +274,7 @@ function contributionsPerCell(
     const totalWork = countWorkdaysMs(pSms, pEms)
     if (totalWork === 0) continue
     const explicitCategory = overrides[project.id]
-    const isVrij = explicitCategory
-      ? explicitCategory === 'vrij'
-      : isVrijItem(project)
+    const isVrij = blocksWorkCapacity(project, explicitCategory)
 
     // Eerste kolom die op of ná de projectstart eindigt; daarna doorlopen tot
     // een kolom voorbij het projecteinde begint.
@@ -1213,7 +1210,7 @@ function WeekTimeGrid({ onDeadlineChange, cols, projects, isMemberVisible, membe
   // workday-blok in het uur-grid (09:00–17:00) ipv in de all-day banner —
   // dan zie je ze duidelijk de werkdag opvullen.
   function isVrij(p: Project) {
-    return isVrijItem(p)
+    return blocksWorkCapacity(p)
   }
   for (const p of visible) {
     if (p.startTime) {
@@ -2183,7 +2180,7 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
   // laat zien. Done-afspraken blijven zichtbaar en worden alleen gedempt;
   // een afgeronde recurring parent mag toekomstige instances niet verbergen.
   const googleMeetings = (hideMeetings ? [] : owned).filter(p =>
-    p.source === 'google' && !isVrijItem(p))
+    p.source === 'google' && !blocksWorkCapacity(p, overrides[p.id]))
   const meetingsByDay = new Map<string, Project[]>()
   if (zoom === 'week') {
     for (const p of googleMeetings) {
@@ -2275,8 +2272,8 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
       //      heeft gezet (override), OF
       //   2. 't echt 'n Google-event is (source==='google').
       const explicitCat = overrides[p.id]
-      const isMeeting = (p.source === 'google' && !isVrijItem(p))
-        || effectiveCategory({ name: p.name, hours: p.estHours || 0, source: p.source }, explicitCat) === 'meeting'
+      const isMeeting = !blocksWorkCapacity(p, explicitCat) && (p.source === 'google'
+        || effectiveCategory({ name: p.name, hours: p.estHours || 0, source: p.source }, explicitCat) === 'meeting')
       // Google-meetings zitten voortaan in de compacte dagteller hierboven,
       // niet meer als losse gekleurde balken tussen het projectwerk.
       if (p.source === 'google' && isMeeting) return null
@@ -2385,7 +2382,7 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
   // ze worden los gerenderd over de volle hoogte van de container, achter
   // de andere events.
   const projectAllSingles = finalBars
-  const isVrijBar = (b: SingleBar) => isVrijItem(b.p)
+  const isVrijBar = (b: SingleBar) => blocksWorkCapacity(b.p, overrides[b.p.id])
   // Hele-dag items: één enkele dag waarop het project (bijna) een volle
   // werkdag duurt. Die renderen we als full-height achtergrond-blok zodat
   // je in één oogopslag ziet dat de dag 'op slot' staat — vergelijkbaar
@@ -2498,70 +2495,12 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
       clippedEnd: b.left + b.width > viewportEnd,
     }
   })
-  // Zodra vandaag in beeld staat, bepalen afgeronde/verlopen balken links
-  // van de vandaaglijn niet langer de rijhoogte. Ze mogen nog gedempt in
-  // beeld staan, maar de gebruiker hoeft niet eerst een hele extra week
-  // naar rechts te scrollen voordat de rij al inklapt.
-  const layoutStart = todayPx > viewportStart && todayPx < viewportEnd
-    ? todayPx
-    : viewportStart
-  const layoutBars = visibleBars.filter(b => b.visibleLeft + b.visibleWidth > layoutStart)
+  // Every visible bar needs a position, including finished work left of
+  // today. Excluding it here put each historical bar at the same fallback Y.
   const naturalHeights = new Map<string, number>(
     visibleBars.map(b => [b.p.id, planningBarPixelHeight(BASELINE_AVAIL_H, hoursScaleRatio(b.p, memberId))]),
   )
-  const barTops = new Map<string, number>()
-  const placed: { start: number; end: number; visualStart: number; visualEnd: number; top: number; bottom: number }[] = []
-  const firstVerticalGap = (
-    h: number,
-    blockers: { top: number; bottom: number }[],
-    overlapAllowance = 0,
-  ): number => {
-    let candidate = BAR_GAP_S
-    for (const blocker of blockers) {
-      if (candidate + h + BAR_GAP_S <= blocker.top + overlapAllowance) break
-      if (blocker.bottom + BAR_GAP_S - overlapAllowance > candidate) {
-        candidate = blocker.bottom + BAR_GAP_S - overlapAllowance
-      }
-    }
-    return candidate
-  }
-  const horizontalCoverageAt = (
-    candidateTop: number,
-    h: number,
-    visualStart: number,
-    visualEnd: number,
-    blockers: typeof placed,
-    verticalAllowance: number,
-  ): number => {
-    const candidateBottom = candidateTop + h
-    const ranges = blockers
-      .filter(blocker => {
-        const verticalOverlap = Math.min(candidateBottom, blocker.bottom) - Math.max(candidateTop, blocker.top)
-        return verticalOverlap > verticalAllowance
-      })
-      .map(blocker => ({
-        start: Math.max(visualStart, blocker.visualStart),
-        end: Math.min(visualEnd, blocker.visualEnd),
-      }))
-      .filter(range => range.end > range.start)
-      .sort((a, b) => a.start - b.start)
-    if (ranges.length === 0) return 0
-    let covered = 0
-    let rangeStart = ranges[0].start
-    let rangeEnd = ranges[0].end
-    for (const range of ranges.slice(1)) {
-      if (range.start > rangeEnd) {
-        covered += Math.max(0, rangeEnd - rangeStart)
-        rangeStart = range.start
-        rangeEnd = range.end
-      } else {
-        rangeEnd = Math.max(rangeEnd, range.end)
-      }
-    }
-    covered += Math.max(0, rangeEnd - rangeStart)
-    return covered / Math.max(1, visualEnd - visualStart)
-  }
-  const placementBars = [...layoutBars].sort((a, b) => {
+  const placementBars = [...visibleBars].sort((a, b) => {
     if (a.isMeeting !== b.isMeeting) return a.isMeeting ? -1 : 1
     if (!a.isMeeting && !b.isMeeting) {
       const aSpan = a.packWidth || a.width
@@ -2571,72 +2510,19 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
     if (a.left !== b.left) return a.left - b.left
     return a.lane - b.lane
   })
-  for (const b of placementBars) {
-    // Clamp de plaatsingsrechthoek tot het viewport. Alleen het zichtbare
-    // stuk kan daar immers met een andere zichtbare balk botsen.
-    const bStart = b.visibleLeft
-    const bVisualStart = b.visibleLeft
-    const bVisualEnd = b.visibleLeft + b.visibleWidth
-    const bEnd = Math.max(bStart + 1, Math.min(bVisualEnd, b.left + (b.packWidth || b.width)))
-    const h = naturalHeights.get(b.p.id) ?? BASELINE_AVAIL_H
-    const blockers = placed
-      .filter(rec => {
-        const overlapPx = Math.min(rec.end, bEnd) - Math.max(rec.start, bStart)
-        if (overlapPx <= 0) return false
-        // Kleine horizontale raakvlakken mogen dezelfde verticale plek
-        // delen. Begrensd op 8px / 18% van de kortste balk, zodat chips
-        // iets over elkaar heen mogen vallen zonder hun klikvlak of titel
-        // grotendeels te verbergen.
-        const shorterSpan = Math.min(rec.end - rec.start, bEnd - bStart)
-        const horizontalAllowance = Math.min(8, Math.max(2, Math.round(shorterSpan * 0.18)))
-        return overlapPx > horizontalAllowance
-      })
-      .sort((a, b) => a.top - b.top)
-    const strictTop = firstVerticalGap(h, blockers)
-    // Near-fit fallback: alleen een kleine overlap toestaan wanneer dat
-    // het item aantoonbaar een flink stuk hoger trekt. Zo blijven normale
-    // situaties conflictvrij, maar offert de planner bij een nét te klein
-    // gat niet een volledige extra rij op. Maximaal 8px / 18% van de
-    // balkhoogte, zodat titel en klikvlak leesbaar blijven.
-    const overlapAllowance = Math.min(8, Math.max(3, Math.round(h * 0.18)))
-    const relaxedTop = firstVerticalGap(h, blockers, overlapAllowance)
-    const meaningfulSaving = Math.max(12, Math.round(h * 0.25))
-    let top = strictTop - relaxedTop >= meaningfulSaving ? relaxedTop : strictTop
-    // Oppervlaktebewuste fallback voor lange, rechte balken: één lokaal
-    // hoog item mag niet honderden pixels lege ruimte onder de rest van
-    // de looptijd veroorzaken. Probeer alle logische Y-posities en kies
-    // de hoogste waarbij maximaal 18% van de ZICHTBARE balkbreedte door
-    // serieuze overlap wordt geraakt. De zichtbare breedte (niet alleen
-    // packWidth) voorkomt dat een rij vol minimum-width meetingchips ten
-    // onrechte als "nauwelijks overlap" wordt gezien.
-    if (!b.isMeeting) {
-      const candidates = [
-        BAR_GAP_S,
-        ...blockers.map(blocker => Math.max(BAR_GAP_S, blocker.bottom + BAR_GAP_S - overlapAllowance)),
-      ].sort((a, b) => a - b)
-      for (const candidate of candidates) {
-        if (horizontalCoverageAt(candidate, h, bVisualStart, bVisualEnd, blockers, overlapAllowance) > 0.18) continue
-        if (top - candidate >= meaningfulSaving) top = candidate
-        break
-      }
-    }
-    barTops.set(b.p.id, top)
-    placed.push({
-      start: bStart, end: bEnd,
-      visualStart: bVisualStart, visualEnd: bVisualEnd,
-      top, bottom: top + h,
-    })
-  }
-  // De rijhoogte volgt uitsluitend de balken die nu in beeld staan.
-  // Eerder telde hier aan beide kanten nog drie weken buffer mee; daardoor
-  // kon een drukke dag buiten beeld honderden pixels lege rijhoogte geven.
-  // Bij horizontaal scrollen verandert viewportStart/End en groeit of krimpt
-  // de rij precies wanneer de betreffende balk zichtbaar wordt.
+  const { tops: barTops, bottom: packedBottom } = placePlanningBars(
+    placementBars.map(b => ({
+      id: b.p.id,
+      start: b.visibleLeft,
+      end: b.visibleLeft + b.visibleWidth,
+      height: naturalHeights.get(b.p.id) ?? BASELINE_AVAIL_H,
+    })),
+    BAR_GAP_S,
+  )
   const emptyViewportHeight = Math.max(8, Math.round(10 * RS))
-  const baseHeight = placed.length > 0
-    ? Math.max(...placed.map(r => r.bottom)) + BAR_GAP_S + meetingSummaryHeight
+  const height = packedBottom > 0
+    ? packedBottom + BAR_GAP_S + meetingSummaryHeight
     : Math.max(emptyViewportHeight, meetingSummaryHeight + BAR_GAP_S * 2)
-  const height = baseHeight
 
   return (
     <div>

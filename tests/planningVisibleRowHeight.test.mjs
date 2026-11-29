@@ -10,18 +10,18 @@ test('planning row height only counts bars inside the current viewport', () => {
   assert.match(source, /renderLeft: b\.left/)
   assert.match(source, /renderWidth: b\.width/)
   assert.match(source, /visibleWidth: Math\.max\(1, visibleRight - visibleLeft\)/)
-  assert.match(source, /const placementBars = \[\.\.\.layoutBars\]/)
-  assert.match(source, /const bStart = b\.visibleLeft/)
+  assert.match(source, /const placementBars = \[\.\.\.visibleBars\]/)
+  assert.match(source, /start: b\.visibleLeft/)
   assert.match(source, /const emptyViewportHeight = Math\.max\(8, Math\.round\(10 \* RS\)\)/)
   assert.match(source, /: Math\.max\(emptyViewportHeight, meetingSummaryHeight \+ BAR_GAP_S \* 2\)/)
   assert.doesNotMatch(source, /WINDOW_DAYS/)
   assert.doesNotMatch(source, /viewportEnd \+ windowPx/)
 })
 
-test('past bars stop reserving height as soon as today is visible', () => {
-  assert.match(source, /const layoutStart = todayPx > viewportStart && todayPx < viewportEnd/)
-  assert.match(source, /const layoutBars = visibleBars\.filter\(b => b\.visibleLeft \+ b\.visibleWidth > layoutStart\)/)
-  assert.match(source, /const placementBars = \[\.\.\.layoutBars\]/)
+test('historical bars still get a position when today is visible', () => {
+  assert.doesNotMatch(source, /const layoutStart = todayPx/)
+  assert.match(source, /placePlanningBars\(\s*placementBars\.map/)
+  assert.match(source, /const placementBars = \[\.\.\.visibleBars\]/)
 })
 
 test('sticky member mask stays above bars and row height animates smoothly', () => {
@@ -67,7 +67,7 @@ test('off-screen bars are culled while partial bars slide naturally behind the n
   assert.match(source, /left=\{b\.renderLeft\} width=\{b\.renderWidth\}/)
   assert.match(source, /renderLeft: b\.left/)
   assert.match(source, /renderWidth: b\.width/)
-  assert.match(source, /const bStart = b\.visibleLeft/)
+  assert.match(source, /start: b\.visibleLeft/)
   assert.match(source, /hideStartHandle=\{b\.clippedStart\}/)
   assert.match(source, /vrijBars\.filter\(b => b\.left < viewportEnd && b\.left \+ b\.width > viewportStart\)/)
 })
