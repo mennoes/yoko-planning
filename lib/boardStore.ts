@@ -183,7 +183,21 @@ export function loadGroups(boardName: string, fallback: BoardGroup[]): BoardGrou
   } catch { return fallback }
 }
 
-export function saveGroups(boardName: string, groups: BoardGroup[]): void {
+// Only edits made in this document can trigger the browser's leave warning.
+// The durable dirty flags still protect all queued edits and retries.
+const localUserEdits = new Map<string, string>()
+
+export function hasPendingUserBoardEdits(): boolean {
+  try {
+    for (const [boardName, stamp] of localUserEdits) {
+      if (localStorage.getItem(dirtyKey(boardName)) === stamp &&
+          localStorage.getItem(key(boardName)) !== localStorage.getItem(pulledKey(boardName))) return true
+    }
+  } catch { /* storage can be unavailable */ }
+  return false
+}
+
+export function saveGroups(boardName: string, groups: BoardGroup[], options: { background?: boolean } = {}): void {
   const next = JSON.stringify(groups)
   const prev = localStorage.getItem(key(boardName))
   if (prev === next) {
@@ -206,9 +220,15 @@ export function saveGroups(boardName: string, groups: BoardGroup[]): void {
     }
     return
   }
+  const includesUserEdit = !options.background || (
+    localUserEdits.has(boardName) &&
+    localUserEdits.get(boardName) === localStorage.getItem(dirtyKey(boardName))
+  )
   localStorage.setItem(key(boardName), next)
   const dirtyAt = Date.now().toString()
   localStorage.setItem(dirtyKey(boardName), dirtyAt)
+  if (includesUserEdit) localUserEdits.set(boardName, dirtyAt)
+  else localUserEdits.delete(boardName)
   try { sessionStorage.setItem(dirtySessionKey(boardName), dirtyAt) } catch {}
   lastLocalWriteAt[boardName] = Date.now()
   emitBoardSaveStatus({ boardName, state: 'saving' })

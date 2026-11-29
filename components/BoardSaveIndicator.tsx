@@ -29,7 +29,7 @@ export default function BoardSaveIndicator() {
 
   function retry() {
     const groups = loadGroups(status!.boardName, [])
-    saveGroups(status!.boardName, groups)
+    saveGroups(status!.boardName, groups, { background: true })
   }
 
   return (

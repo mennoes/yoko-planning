@@ -116,7 +116,7 @@ export async function applyAutoStatus(): Promise<{ changed: number }> {
     // pushen we alleen als er ECHT iets veranderde.
     const moved = autoMoveDoneItems(nextGroups)
     if (boardChanged || moved !== nextGroups) {
-      saveGroups(boardId, moved)
+      saveGroups(boardId, moved, { background: true })
       pushBoardToRemote(boardId, moved).catch(() => {})
       dirty.add(boardId)
     }
@@ -171,7 +171,7 @@ export async function notifyOverdueItems(currentMemberId: string | null | undefi
       return { ...g, items }
     })
     if (boardChanged) {
-      saveGroups(boardId, nextGroups)
+      saveGroups(boardId, nextGroups, { background: true })
       pushBoardToRemote(boardId, nextGroups).catch(() => {})
     }
   }

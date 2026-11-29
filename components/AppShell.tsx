@@ -20,7 +20,7 @@ import BoardSaveIndicator from './BoardSaveIndicator'
 import { requiresAuth } from '@/lib/supabase'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { pullPagesFromRemote, subscribeRemotePages } from '@/lib/pagesStore'
-import { pullBoardFromRemote, subscribeRemoteBoard, BOARD_NAMES } from '@/lib/boardStore'
+import { pullBoardFromRemote, subscribeRemoteBoard, hasPendingUserBoardEdits, BOARD_NAMES } from '@/lib/boardStore'
 import { pullBoardsFromRemote, subscribeRemoteBoards } from '@/lib/boardsRegistry'
 import { loadSections as loadNavSections } from '@/lib/navStore'
 import teamData from '@/data/team.json'
@@ -52,16 +52,12 @@ function Inner({ children }: { children: ReactNode }) {
   const [avatarReminderOpen, setAvatarReminderOpen] = useState(false)
   const mainRef = useRef<HTMLElement>(null)
 
-  // Sluit of refresh de app niet stil terwijl een agenda-edit nog niet door
-  // Supabase is bevestigd. De lokale dirty-vlag blijft bestaan voor retry,
-  // maar een ander apparaat kan die cache niet zien; daarom moet de maker
-  // eerst weten dat de wijziging nog onderweg is.
+  // Interne Link-navigatie blijft in dit document. Waarschuw bij een
+  // document-unload alleen voor een eigen, nog onbevestigde wijziging.
   useEffect(() => {
     if (isDemoRoute) return
     const warnForPendingBoardSave = (event: BeforeUnloadEvent) => {
-      const pending = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
-        .some(key => key?.startsWith('yoko-board-') && key.endsWith('-dirty'))
-      if (!pending) return
+      if (!hasPendingUserBoardEdits()) return
       event.preventDefault()
       event.returnValue = ''
     }
