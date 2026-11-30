@@ -884,6 +884,7 @@ export default function HomePage() {
 
   type GroupedProj = {
     name: string
+    parentName?: string
     hours: number
     ownerIds: Set<string>
     startDay: number | null
@@ -892,27 +893,30 @@ export default function HomePage() {
     subitemId?: string
   }
 
-  // Combine contribs that share a project name (subitems / split bars) into
-  // one entry. Track the earliest start day so we can place the project in
-  // the past / today / future bucket.
+  // Combine alleen bijdragen van hetzelfde achterliggende item. Alleen op
+  // naam groeperen mengde bijvoorbeeld identieke subitems van twee
+  // verschillende hoofdprojecten en verborg precies de context die je in
+  // het welkomstbericht nodig hebt.
   const groupProjects = (contribs: typeof myThisContribs): GroupedProj[] => {
     const grouped = new Map<string, GroupedProj>()
     for (const c of contribs.filter(entry => cat(entry) === 'maken')) {
-      const key = c.project.name.trim().toLowerCase()
       const sd  = c.project.startDate ? new Date(c.project.startDate) : null
       const day = sd && !isNaN(sd.getTime()) ? (sd.getDay() + 6) % 7 : null
+      const rawItemId = c.project.id.startsWith(`${c.project.board}__`)
+        ? c.project.id.slice(c.project.board.length + 2)
+        : c.project.id
+      const focusId = c.project.completionParentItemId ?? rawItemId
+      const subitem = c.project.completionSubitemId
+      const parentName = c.project.parentName ?? c.project.parentProject?.name
+      const key = [c.project.board, focusId, subitem ?? c.project.name.trim().toLowerCase()].join('::')
       const cur = grouped.get(key)
       if (cur) {
         cur.hours += c.hours
         for (const id of c.project.ownerIds || []) cur.ownerIds.add(id)
+        if (!cur.parentName && parentName) cur.parentName = parentName
         if (day !== null && (cur.startDay === null || day < cur.startDay)) cur.startDay = day
       } else {
-        const rawItemId = c.project.id.startsWith(`${c.project.board}__`)
-          ? c.project.id.slice(c.project.board.length + 2)
-          : c.project.id
-        const focusId = c.project.completionParentItemId ?? rawItemId
-        const subitem = c.project.completionSubitemId
-        grouped.set(key, { name: c.project.name, hours: c.hours,
+        grouped.set(key, { name: c.project.name, parentName, hours: c.hours,
           ownerIds: new Set(c.project.ownerIds || []), startDay: day,
           boardId: c.project.board, parentItemId: focusId, subitemId: subitem })
       }
@@ -922,10 +926,12 @@ export default function HomePage() {
   const groupedArr = groupProjects(myThisContribs)
   const nextWeekProjects = groupProjects(myNextContribs).slice(0, 3)
 
-  const withNamesOf = (p: GroupedProj) => [...p.ownerIds]
+  const collaboratorNames = (ownerIds: Iterable<string>) => [...new Set(ownerIds)]
     .filter(id => id !== memberId)
     .map(firstNameOf)
     .filter((n): n is string => Boolean(n))
+
+  const withNamesOf = (p: GroupedProj) => collaboratorNames(p.ownerIds)
 
   const pastProjects   = groupedArr.filter(p => p.startDay !== null && p.startDay <  todayDay).slice(0, 2)
   const todayProjects  = groupedArr.filter(p => p.startDay === todayDay).slice(0, 2)
@@ -998,18 +1004,80 @@ export default function HomePage() {
           : null
     : null
 
-  // Render a comma/and-joined list of bold project names with collaborator hints.
-  const renderProjects = (items: GroupedProj[], showCollabs = true) => items.map((p, i) => {
-    const wn = showCollabs ? withNamesOf(p) : []
+  type ProjectMentionGroup = {
+    key: string
+    parentName?: string
+    boardId: string
+    parentItemId: string
+    items: GroupedProj[]
+  }
+
+  // Zet subitems van hetzelfde hoofditem bij elkaar. Zo noemen we het
+  // hoofditem eerst en slechts een keer: "Project: subitem A en subitem B".
+  const groupProjectMentions = (items: GroupedProj[]): ProjectMentionGroup[] => {
+    const groups: ProjectMentionGroup[] = []
+    const byKey = new Map<string, ProjectMentionGroup>()
+    for (const item of items) {
+      const hasParent = Boolean(item.parentName && item.parentName !== item.name)
+      const key = hasParent
+        ? `parent:${item.boardId}:${item.parentItemId}`
+        : `item:${item.boardId}:${item.parentItemId}:${item.subitemId ?? item.name}`
+      let group = byKey.get(key)
+      if (!group) {
+        group = {
+          key,
+          parentName: hasParent ? item.parentName : undefined,
+          boardId: item.boardId,
+          parentItemId: item.parentItemId,
+          items: [],
+        }
+        byKey.set(key, group)
+        groups.push(group)
+      }
+      group.items.push(item)
+    }
+    return groups
+  }
+
+  // Render een komma/en-lijst, met per hoofditem de bijbehorende subitems.
+  const renderProjects = (items: GroupedProj[], showCollabs = true) => groupProjectMentions(items).map((group, groupIndex, groups) => {
+    const ownerIds = group.items.flatMap(item => [...item.ownerIds])
+    const wn = showCollabs ? collaboratorNames(ownerIds) : []
     return (
-      <span key={p.name}>
-        {i > 0 && (i === items.length - 1 ? ' en ' : ', ')}
-        <button type="button"
-          onClick={() => setHomeDetail({ boardId: p.boardId, parentItemId: p.parentItemId, subitemId: p.subitemId })}
-          style={{ border: 0, padding: 0, background: 'transparent', color: '#000', font: 'inherit', fontWeight: 800, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>
-          {p.name}
-        </button>
-        {wn.length > 0 && <> (met {joinAnd(wn)})</>}
+      <span key={group.key}>
+        {groupIndex > 0 && (groupIndex === groups.length - 1 ? ' en ' : ', ')}
+        {group.parentName ? (
+          <>
+            <button type="button"
+              onClick={() => setHomeDetail({ boardId: group.boardId, parentItemId: group.parentItemId })}
+              style={{ border: 0, padding: 0, background: 'transparent', color: '#000', font: 'inherit', fontWeight: 800, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>
+              {group.parentName}
+            </button>
+            {' '}
+            <span className="home-summary-subitems" style={{ fontWeight: 500 }}>
+              {'('}
+              {group.items.map((item, itemIndex) => (
+                <span key={`${group.key}:${item.subitemId ?? item.name}`}>
+                  {itemIndex > 0 && (itemIndex === group.items.length - 1 ? ' en ' : ', ')}
+                  <button type="button"
+                    onClick={() => setHomeDetail({ boardId: item.boardId, parentItemId: item.parentItemId, subitemId: item.subitemId })}
+                    style={{ border: 0, padding: 0, background: 'transparent', color: '#000', font: 'inherit', textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>
+                    {item.name}
+                  </button>
+                </span>
+              ))}
+              {wn.length > 0 && <> · met {joinAnd(wn)}</>}
+              {')'}
+            </span>
+          </>
+        ) : (
+          <button type="button"
+            onClick={() => setHomeDetail({ boardId: group.boardId, parentItemId: group.parentItemId, subitemId: group.items[0]?.subitemId })}
+            style={{ border: 0, padding: 0, background: 'transparent', color: '#000', font: 'inherit', fontWeight: 800, textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>
+            {group.items[0]?.name}
+          </button>
+        )}
+        {!group.parentName && wn.length > 0 && <> (met {joinAnd(wn)})</>}
       </span>
     )
   })

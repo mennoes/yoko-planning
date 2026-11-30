@@ -10,7 +10,8 @@ import { useUndo } from '@/components/UndoContext'
 import teamData          from '@/data/team.json'
 import { loadGroups, saveGroups, addDays, BOARD_NAMES, moveItemToBoard, subscribeRemoteBoard, pullBoardFromRemote, softDeleteItem, restoreTrashItem } from '@/lib/boardStore'
 import { BOARD_CONFIGS, type BoardItem } from '@/lib/boards'
-import { getWeekStart, getWeeks, getWeekLabel, BOARD_COLORS, groupsToProjects, countsAsAcceptedWork, vrijOwnHours, type Project, type TeamMember } from '@/lib/workload'
+import { getWeekStart, getWeeks, getWeekLabel, BOARD_COLORS, groupsToProjects, countsAsAcceptedWork, blocksWorkCapacity, vrijOwnHours, type Project, type TeamMember } from '@/lib/workload'
+import { placePlanningBars } from '@/lib/planningBarLayout'
 import { setVrijDaysFromProjects, isVrijDayForMember } from '@/lib/vrijDays'
 import { vrijHoursForOverlap } from '@/lib/freeCapacity'
 import { planningBarHeightRatio, planningBarPixelHeight } from '@/lib/planningBarHeight'
@@ -30,7 +31,7 @@ function isOffDayInline(memberId: string, date: Date): boolean {
 import { loadCapacities, setCapacity, onCapacitiesChange, pullCapacities } from '@/lib/capacitiesStore'
 import {
   CAT_COLOR,
-  effectiveCategory, isVrijItem, isVrijTitle,
+  effectiveCategory, isVrijTitle,
   loadCategoryOverrides, setCategoryOverride, onCategoryOverridesChange,
   type WorkloadCategory,
 } from '@/lib/workloadCategory'
@@ -108,7 +109,7 @@ function hoursScaleRatio(project: Pick<Project, 'name' | 'group' | 'startDate' |
   // Vrij (vakantie, hemelvaart, …) is altijd 'de hele dag vrij' (8u),
   // ongeacht wat estHours toevallig zegt (soms 0 in de data) — dus 100%,
   // exact zoals een echte 8u/dag-werkdag.
-  if (isVrijItem(project)) return 1.0
+  if (blocksWorkCapacity(project)) return 1.0
   const owners = Math.max(1, project.ownerIds.filter(id => id !== 'unassigned').length)
   const memberHours = memberId && project.ownerHours && memberId in project.ownerHours
     ? Number(project.ownerHours[memberId]) || 0
@@ -182,9 +183,7 @@ function hoursInRange(project: Project, memberId: string, rs: Date, re: Date, ca
   // Een expliciete categorie wint altijd van de groepsnaam. Meetings die
   // ooit per ongeluk in de groep 'Vrij' zijn beland mogen nooit als 8u
   // afwezigheid tellen wanneer ze als Meeting zijn geclassificeerd.
-  const isVrij = categoryOverride
-    ? categoryOverride === 'vrij'
-    : isVrijItem(project)
+  const isVrij = blocksWorkCapacity(project, categoryOverride)
   // Gebruik voor de noemer exact dezelfde werkdagen als voor de overlap.
   const totalWork = countWorkdaysMs(pS.getTime(), pE.getTime())
   if (totalWork === 0) return 0
@@ -275,9 +274,7 @@ function contributionsPerCell(
     const totalWork = countWorkdaysMs(pSms, pEms)
     if (totalWork === 0) continue
     const explicitCategory = overrides[project.id]
-    const isVrij = explicitCategory
-      ? explicitCategory === 'vrij'
-      : isVrijItem(project)
+    const isVrij = blocksWorkCapacity(project, explicitCategory)
 
     // Eerste kolom die op of ná de projectstart eindigt; daarna doorlopen tot
     // een kolom voorbij het projecteinde begint.
@@ -380,12 +377,64 @@ function WorkloadCircleSvg({ pct, cs, or: outerR }: { pct: number; cs: number; o
 }
 
 // ─── Workload cell ────────────────────────────────────────────────────────────
-const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outerR, onToggle, expanded }: {
+function contributionTotal(contributions: readonly CellContribution[]): number {
+  return Math.round(contributions.reduce((sum, c) => sum + c.hours, 0) * 10) / 10
+}
+
+function WorkloadBreakdown({ member, col, contributions, capacity, onClose }: {
+  member: TeamMember; col: Col; contributions: readonly CellContribution[]; capacity: number; onClose: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    if (dialog && !dialog.open) dialog.showModal()
+  }, [])
+  const total = contributionTotal(contributions)
+  const format = (n: number) => n.toLocaleString('nl-NL', { maximumFractionDigits: 1 })
+  const date = (d: Date) => d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })
+  const period = date(col.rangeStart) === date(col.rangeEnd)
+    ? date(col.rangeStart) : `${date(col.rangeStart)} – ${date(col.rangeEnd)}`
+  return (
+    <dialog ref={ref} aria-labelledby="planning-hours-title" onClose={onClose}
+      style={{ width: 'min(600px, calc(100vw - 28px))', maxHeight: '80dvh', padding: 20, borderRadius: 12,
+        border: '1px solid var(--border)', background: 'var(--bg-base)', color: 'var(--text-primary)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 14 }}>
+        <div>
+          <h2 id="planning-hours-title" style={{ margin: 0, fontSize: 20 }}>{member.name} · {period} {col.rangeStart.getFullYear()}</h2>
+          <p style={{ margin: '6px 0 16px', color: 'var(--text-secondary)' }}>{format(total)} uur ingepland · {format(capacity)} uur capaciteit</p>
+        </div>
+        <button type="button" autoFocus aria-label="Sluit urenspecificatie" onClick={() => ref.current?.close()}
+          style={{ border: '1px solid var(--border)', background: 'var(--bg-hover)', color: 'inherit', borderRadius: 6, padding: '4px 9px', cursor: 'pointer' }}>×</button>
+      </div>
+      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
+        <thead><tr><th scope="col">Item</th><th scope="col" style={{ textAlign: 'right' }}>Uren</th></tr></thead>
+        <tbody>
+          {[...contributions].sort((a, b) => b.hours - a.hours).map(({ project, hours }) => (
+            <tr key={project.id} style={{ borderTop: '1px solid var(--border)' }}>
+              <td style={{ padding: '8px 8px 8px 0' }}>
+                {project.name}
+                <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{[getBoardConfig(project.board)?.name ?? project.board, project.parentName].filter(Boolean).join(' · ')}</div>
+              </td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{format(hours)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot><tr style={{ borderTop: '1px solid var(--border)' }}>
+          <th scope="row" style={{ paddingTop: 8 }}>Totaal</th>
+          <td style={{ textAlign: 'right', fontWeight: 700, paddingTop: 8 }}>{format(total)}</td>
+        </tr></tfoot>
+      </table>
+    </dialog>
+  )
+}
+
+const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outerR, onToggle, expanded, onBreakdown }: {
   total: number; capacity: number
   cs: number; or: number
   /** Klik op de bol klapt de persoon open of dicht. */
   onToggle?: () => void
   expanded?: boolean
+  onBreakdown?: () => void
 }) {
   const pct = capacity > 0 ? total / capacity : 0
 
@@ -407,12 +456,13 @@ const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outer
           padding: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
         }}>
         <WorkloadCircleSvg pct={pct} cs={cs} or={outerR} />
-        {total > 0 && (
-          <span style={{ fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
-            {total}u
-          </span>
-        )}
       </button>
+      {total > 0 && <button type="button" aria-label={`${total}u · toon uren per item`} title="Toon uren per item"
+        onClick={event => { event.stopPropagation(); onBreakdown?.() }}
+        style={{ padding: '1px 3px', border: 0, background: 'transparent', cursor: 'pointer', textDecoration: 'underline',
+          textUnderlineOffset: 2, fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
+        {total}u
+      </button>}
     </div>
   )
 })
@@ -1213,7 +1263,7 @@ function WeekTimeGrid({ onDeadlineChange, cols, projects, isMemberVisible, membe
   // workday-blok in het uur-grid (09:00–17:00) ipv in de all-day banner —
   // dan zie je ze duidelijk de werkdag opvullen.
   function isVrij(p: Project) {
-    return isVrijItem(p)
+    return blocksWorkCapacity(p)
   }
   for (const p of visible) {
     if (p.startTime) {
@@ -2183,7 +2233,7 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
   // laat zien. Done-afspraken blijven zichtbaar en worden alleen gedempt;
   // een afgeronde recurring parent mag toekomstige instances niet verbergen.
   const googleMeetings = (hideMeetings ? [] : owned).filter(p =>
-    p.source === 'google' && !isVrijItem(p))
+    p.source === 'google' && !blocksWorkCapacity(p, overrides[p.id]))
   const meetingsByDay = new Map<string, Project[]>()
   if (zoom === 'week') {
     for (const p of googleMeetings) {
@@ -2275,8 +2325,8 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
       //      heeft gezet (override), OF
       //   2. 't echt 'n Google-event is (source==='google').
       const explicitCat = overrides[p.id]
-      const isMeeting = (p.source === 'google' && !isVrijItem(p))
-        || effectiveCategory({ name: p.name, hours: p.estHours || 0, source: p.source }, explicitCat) === 'meeting'
+      const isMeeting = !blocksWorkCapacity(p, explicitCat) && (p.source === 'google'
+        || effectiveCategory({ name: p.name, hours: p.estHours || 0, source: p.source }, explicitCat) === 'meeting')
       // Google-meetings zitten voortaan in de compacte dagteller hierboven,
       // niet meer als losse gekleurde balken tussen het projectwerk.
       if (p.source === 'google' && isMeeting) return null
@@ -2385,7 +2435,7 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
   // ze worden los gerenderd over de volle hoogte van de container, achter
   // de andere events.
   const projectAllSingles = finalBars
-  const isVrijBar = (b: SingleBar) => isVrijItem(b.p)
+  const isVrijBar = (b: SingleBar) => blocksWorkCapacity(b.p, overrides[b.p.id])
   // Hele-dag items: één enkele dag waarop het project (bijna) een volle
   // werkdag duurt. Die renderen we als full-height achtergrond-blok zodat
   // je in één oogopslag ziet dat de dag 'op slot' staat — vergelijkbaar
@@ -2478,85 +2528,32 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
   // aan de verticale stapeling. Een balk die links achter de sticky
   // gebruikerskolom is verdwenen mag dus ook geen onzichtbare rijhoogte
   // meer reserveren.
-  // Bewaar uitsluitend de werkelijk zichtbare geometrie in React. Een balk
-  // die deels achter de sticky persoonskolom ligt krijgt dus niet alleen een
-  // masker: zijn DOM-breedte wordt echt ingekort. Daardoor verdwijnen titel,
-  // hit-area en schaduw tegelijk met het verborgen deel.
+  // Bewaar voor de layout de werkelijk zichtbare geometrie, maar laat de DOM-
+  // balk zelf op zijn natuurlijke positie en breedte staan. Eerder kortten we
+  // een deels zichtbare balk eerst in tot de scrollrand en knipten we hem
+  // daarna nogmaals af met het naamkolommasker. Dat maakte bij iedere swipe
+  // een nieuwe halve ronde rand/schaduw pal naast de naamkolom. Nu schuift de
+  // echte balk rustig achter het vaste naamvlak; alleen packing en rijhoogte
+  // rekenen met het zichtbare stuk.
   const visibleBars = bars.map(b => {
-    const renderLeft = Math.max(viewportStart, b.left)
-    const renderRight = Math.min(viewportEnd, b.left + b.width)
+    const visibleLeft = Math.max(viewportStart, b.left)
+    const visibleRight = Math.min(viewportEnd, b.left + b.width)
     return {
       ...b,
-      renderLeft,
-      renderWidth: Math.max(1, renderRight - renderLeft),
+      renderLeft: b.left,
+      renderWidth: b.width,
+      visibleLeft,
+      visibleWidth: Math.max(1, visibleRight - visibleLeft),
       clippedStart: b.left < viewportStart,
       clippedEnd: b.left + b.width > viewportEnd,
     }
   })
-  // Zodra vandaag in beeld staat, bepalen afgeronde/verlopen balken links
-  // van de vandaaglijn niet langer de rijhoogte. Ze mogen nog gedempt in
-  // beeld staan, maar de gebruiker hoeft niet eerst een hele extra week
-  // naar rechts te scrollen voordat de rij al inklapt.
-  const layoutStart = todayPx > viewportStart && todayPx < viewportEnd
-    ? todayPx
-    : viewportStart
-  const layoutBars = visibleBars.filter(b => b.renderLeft + b.renderWidth > layoutStart)
+  // Every visible bar needs a position, including finished work left of
+  // today. Excluding it here put each historical bar at the same fallback Y.
   const naturalHeights = new Map<string, number>(
     visibleBars.map(b => [b.p.id, planningBarPixelHeight(BASELINE_AVAIL_H, hoursScaleRatio(b.p, memberId))]),
   )
-  const barTops = new Map<string, number>()
-  const placed: { start: number; end: number; visualStart: number; visualEnd: number; top: number; bottom: number }[] = []
-  const firstVerticalGap = (
-    h: number,
-    blockers: { top: number; bottom: number }[],
-    overlapAllowance = 0,
-  ): number => {
-    let candidate = BAR_GAP_S
-    for (const blocker of blockers) {
-      if (candidate + h + BAR_GAP_S <= blocker.top + overlapAllowance) break
-      if (blocker.bottom + BAR_GAP_S - overlapAllowance > candidate) {
-        candidate = blocker.bottom + BAR_GAP_S - overlapAllowance
-      }
-    }
-    return candidate
-  }
-  const horizontalCoverageAt = (
-    candidateTop: number,
-    h: number,
-    visualStart: number,
-    visualEnd: number,
-    blockers: typeof placed,
-    verticalAllowance: number,
-  ): number => {
-    const candidateBottom = candidateTop + h
-    const ranges = blockers
-      .filter(blocker => {
-        const verticalOverlap = Math.min(candidateBottom, blocker.bottom) - Math.max(candidateTop, blocker.top)
-        return verticalOverlap > verticalAllowance
-      })
-      .map(blocker => ({
-        start: Math.max(visualStart, blocker.visualStart),
-        end: Math.min(visualEnd, blocker.visualEnd),
-      }))
-      .filter(range => range.end > range.start)
-      .sort((a, b) => a.start - b.start)
-    if (ranges.length === 0) return 0
-    let covered = 0
-    let rangeStart = ranges[0].start
-    let rangeEnd = ranges[0].end
-    for (const range of ranges.slice(1)) {
-      if (range.start > rangeEnd) {
-        covered += Math.max(0, rangeEnd - rangeStart)
-        rangeStart = range.start
-        rangeEnd = range.end
-      } else {
-        rangeEnd = Math.max(rangeEnd, range.end)
-      }
-    }
-    covered += Math.max(0, rangeEnd - rangeStart)
-    return covered / Math.max(1, visualEnd - visualStart)
-  }
-  const placementBars = [...layoutBars].sort((a, b) => {
+  const placementBars = [...visibleBars].sort((a, b) => {
     if (a.isMeeting !== b.isMeeting) return a.isMeeting ? -1 : 1
     if (!a.isMeeting && !b.isMeeting) {
       const aSpan = a.packWidth || a.width
@@ -2566,72 +2563,19 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
     if (a.left !== b.left) return a.left - b.left
     return a.lane - b.lane
   })
-  for (const b of placementBars) {
-    // Clamp de plaatsingsrechthoek tot het viewport. Alleen het zichtbare
-    // stuk kan daar immers met een andere zichtbare balk botsen.
-    const bStart = b.renderLeft
-    const bVisualStart = b.renderLeft
-    const bVisualEnd = b.renderLeft + b.renderWidth
-    const bEnd = Math.max(bStart + 1, Math.min(bVisualEnd, b.left + (b.packWidth || b.width)))
-    const h = naturalHeights.get(b.p.id) ?? BASELINE_AVAIL_H
-    const blockers = placed
-      .filter(rec => {
-        const overlapPx = Math.min(rec.end, bEnd) - Math.max(rec.start, bStart)
-        if (overlapPx <= 0) return false
-        // Kleine horizontale raakvlakken mogen dezelfde verticale plek
-        // delen. Begrensd op 8px / 18% van de kortste balk, zodat chips
-        // iets over elkaar heen mogen vallen zonder hun klikvlak of titel
-        // grotendeels te verbergen.
-        const shorterSpan = Math.min(rec.end - rec.start, bEnd - bStart)
-        const horizontalAllowance = Math.min(8, Math.max(2, Math.round(shorterSpan * 0.18)))
-        return overlapPx > horizontalAllowance
-      })
-      .sort((a, b) => a.top - b.top)
-    const strictTop = firstVerticalGap(h, blockers)
-    // Near-fit fallback: alleen een kleine overlap toestaan wanneer dat
-    // het item aantoonbaar een flink stuk hoger trekt. Zo blijven normale
-    // situaties conflictvrij, maar offert de planner bij een nét te klein
-    // gat niet een volledige extra rij op. Maximaal 8px / 18% van de
-    // balkhoogte, zodat titel en klikvlak leesbaar blijven.
-    const overlapAllowance = Math.min(8, Math.max(3, Math.round(h * 0.18)))
-    const relaxedTop = firstVerticalGap(h, blockers, overlapAllowance)
-    const meaningfulSaving = Math.max(12, Math.round(h * 0.25))
-    let top = strictTop - relaxedTop >= meaningfulSaving ? relaxedTop : strictTop
-    // Oppervlaktebewuste fallback voor lange, rechte balken: één lokaal
-    // hoog item mag niet honderden pixels lege ruimte onder de rest van
-    // de looptijd veroorzaken. Probeer alle logische Y-posities en kies
-    // de hoogste waarbij maximaal 18% van de ZICHTBARE balkbreedte door
-    // serieuze overlap wordt geraakt. De zichtbare breedte (niet alleen
-    // packWidth) voorkomt dat een rij vol minimum-width meetingchips ten
-    // onrechte als "nauwelijks overlap" wordt gezien.
-    if (!b.isMeeting) {
-      const candidates = [
-        BAR_GAP_S,
-        ...blockers.map(blocker => Math.max(BAR_GAP_S, blocker.bottom + BAR_GAP_S - overlapAllowance)),
-      ].sort((a, b) => a - b)
-      for (const candidate of candidates) {
-        if (horizontalCoverageAt(candidate, h, bVisualStart, bVisualEnd, blockers, overlapAllowance) > 0.18) continue
-        if (top - candidate >= meaningfulSaving) top = candidate
-        break
-      }
-    }
-    barTops.set(b.p.id, top)
-    placed.push({
-      start: bStart, end: bEnd,
-      visualStart: bVisualStart, visualEnd: bVisualEnd,
-      top, bottom: top + h,
-    })
-  }
-  // De rijhoogte volgt uitsluitend de balken die nu in beeld staan.
-  // Eerder telde hier aan beide kanten nog drie weken buffer mee; daardoor
-  // kon een drukke dag buiten beeld honderden pixels lege rijhoogte geven.
-  // Bij horizontaal scrollen verandert viewportStart/End en groeit of krimpt
-  // de rij precies wanneer de betreffende balk zichtbaar wordt.
+  const { tops: barTops, bottom: packedBottom } = placePlanningBars(
+    placementBars.map(b => ({
+      id: b.p.id,
+      start: b.visibleLeft,
+      end: b.visibleLeft + b.visibleWidth,
+      height: naturalHeights.get(b.p.id) ?? BASELINE_AVAIL_H,
+    })),
+    BAR_GAP_S,
+  )
   const emptyViewportHeight = Math.max(8, Math.round(10 * RS))
-  const baseHeight = placed.length > 0
-    ? Math.max(...placed.map(r => r.bottom)) + BAR_GAP_S + meetingSummaryHeight
+  const height = packedBottom > 0
+    ? packedBottom + BAR_GAP_S + meetingSummaryHeight
     : Math.max(emptyViewportHeight, meetingSummaryHeight + BAR_GAP_S * 2)
-  const height = baseHeight
 
   return (
     <div>
@@ -2651,7 +2595,7 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
       willChange: 'height, clip-path',
     }}>
       <PlanningDeadlines projects={owned} cols={cols} zoom={zoom} onOpen={onBarClick} onChange={onDeadlineChange}
-        anchors={visibleBars.map(b=>({id:b.p.id,parentId:b.p.parentProjectId,top:(barTops.get(b.p.id)??0)+meetingSummaryHeight,left:b.renderLeft,right:b.renderLeft+b.renderWidth}))}/>
+        anchors={visibleBars.map(b=>({id:b.p.id,parentId:b.p.parentProjectId,top:(barTops.get(b.p.id)??0)+meetingSummaryHeight,left:b.visibleLeft,right:b.visibleLeft+b.visibleWidth}))}/>
       {cols.map((col, i) => (
         <div key={col.key} style={{ position: 'absolute', left: cols.slice(0,i).reduce((s,c)=>s+c.widthPx,0), top: 0, bottom: 0, width: col.widthPx, borderLeft: '1px solid var(--border-strong)', pointerEvents: 'none' }} />
       ))}
@@ -2754,9 +2698,6 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
           window.addEventListener('mousemove', onMove)
           window.addEventListener('mouseup', onUp)
         }
-        const renderLeft = Math.max(viewportStart, b.left)
-        const renderRight = Math.min(viewportEnd, b.left + b.width)
-        const renderWidth = Math.max(1, renderRight - renderLeft)
         return (
           <div key={`vrij_${b.p.id}`}
             onPointerEnter={() => setHoveredBarId(b.p.id)}
@@ -2775,7 +2716,10 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
               // dag ineens hoger ogen dan op een rustige dag.
                position: 'absolute', top: 2 + meetingSummaryHeight,
               height: Math.max(20, BASELINE_AVAIL_H),
-              left: renderLeft + 2, width: Math.max(1, renderWidth - 4),
+              // Laat ook Vrij-balken met hun echte geometrie achter de
+              // sticky naamkolom schuiven. Een viewport-clamp maakte hier
+              // anders opnieuw een zichtbare nep-rand bij iedere scroll.
+              left: b.left + 2, width: Math.max(1, b.width - 4),
               background: 'repeating-linear-gradient(135deg, rgba(95,160,110,0.92) 0 10px, rgba(72,130,82,0.85) 10px 20px)',
               border: '2px solid rgba(72,130,82,1)',
               borderRadius: 10,
@@ -4640,6 +4584,7 @@ export default function PlanningPage() {
     return !!liveTeam.find(m => m.id === id)?.inactive
   }
   const [allGroups,    setAllGroups]    = useState<Record<string, BoardGroup[]>>({})
+  const [initialBoardSyncDone, setInitialBoardSyncDone] = useState(false)
   const [team,         setTeam]         = useState<TeamMember[]>(teamData.members)
   const [vacations,    setVacations]    = useState<Record<string, { from: string | null; until: string | null }>>({})
   // Persisted in localStorage zodat een refresh op dezelfde positie in
@@ -4680,6 +4625,7 @@ export default function PlanningPage() {
     [expanded],
   )
   const [detailProject, setDetailProject] = useState<Project | null>(null)
+  const [hoursSelection, setHoursSelection] = useState<{ member: TeamMember; col: Col } | null>(null)
   // Sync detail-open flag naar window zodat de poll-loop pulls kan
   // skippen tijdens een actieve detail-edit (anders zou een refetch
   // de input-velden mid-typing resetten).
@@ -5152,6 +5098,7 @@ export default function PlanningPage() {
   }
 
   useEffect(() => {
+    let cancelled = false
     function refresh() {
       const loaded: Record<string, BoardGroup[]> = {}
       // Dynamische bord-lijst uit de registry. Vroeger hing hier een
@@ -5164,7 +5111,7 @@ export default function PlanningPage() {
       for (const name of BOARD_NAMES) loaded[name] = loadGroups(name, [])
       setAllGroups(loaded)
     }
-    refresh()
+    setInitialBoardSyncDone(false)
     function onBoardUpdate() {
       const w = window as unknown as { __yokoDragActive?: boolean; __yokoDetailOpen?: boolean }
       // Niet refreshen tijdens een drag of open detail-panel — anders
@@ -5183,9 +5130,18 @@ export default function PlanningPage() {
     // is voor mensen die net de tool open hebben gegooid.
     const boardUnsubs: Array<() => void> = []
     for (const name of BOARD_NAMES) {
-      pullBoardFromRemote(name).catch(() => {})
       boardUnsubs.push(subscribeRemoteBoard(name))
     }
+    // Toon niet eerst de mogelijk dagenoude mobiele localStorage. Haal alle
+    // agenda's geforceerd op en bouw daarna pas de planning. Bij een echt
+    // offline apparaat valt loadGroups alsnog terug op de lokale cache,
+    // maar nooit zonder dat de online poging eerst is afgerond.
+    void Promise.all([...BOARD_NAMES].map(name => pullBoardFromRemote(name, { force: true }).catch(() => false)))
+      .finally(() => {
+        if (cancelled) return
+        refresh()
+        setInitialBoardSyncDone(true)
+      })
     // Safety-net: als realtime een edit mist (verbinding gedropt,
     // postgres_changes-filter mismatch, etc.) pullen we elke 15s
     // alsnog opnieuw. Ook bij window-focus + tab-visibility-change
@@ -5200,7 +5156,7 @@ export default function PlanningPage() {
       // het project-prop terwijl de user net iets aan't typen was
       // (datums, uren, notes), waardoor invoer onzichtbaar verdween.
       if (w.__yokoDetailOpen) return
-      for (const name of BOARD_NAMES) pullBoardFromRemote(name).catch(() => {})
+      for (const name of BOARD_NAMES) pullBoardFromRemote(name, { force: true }).catch(() => {})
     }
     // Polling is alleen vangnet voor als de Supabase-realtime websocket
     // hapert; primair komen updates direct via subscribeRemoteBoard binnen.
@@ -5213,12 +5169,14 @@ export default function PlanningPage() {
     }, 5 * 60_000)
     function onFocus() { pullAll() }
     function onVisibility() { if (document.visibilityState === 'visible') pullAll() }
+    function onPageShow(event: PageTransitionEvent) { if (event.persisted) pullAll() }
     function onPushFail(e: Event) {
       const ce = e as CustomEvent<{ message?: string }>
       const msg = ce.detail?.message ?? 'Opslaan mislukt — wijziging blijft alleen lokaal staan.'
       showToast(msg, 8000)
     }
     window.addEventListener('focus', onFocus)
+    window.addEventListener('pageshow', onPageShow)
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('yoko-push-failed', onPushFail)
     // Vacation lookup for the palm-tree marker
@@ -5236,9 +5194,11 @@ export default function PlanningPage() {
       })
     }
     return () => {
+      cancelled = true
       window.removeEventListener('yoko-board-update', onBoardUpdate)
       window.removeEventListener('yoko-boards-registry-update', onBoardUpdate)
       window.removeEventListener('focus', onFocus)
+      window.removeEventListener('pageshow', onPageShow)
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('yoko-push-failed', onPushFail)
       window.clearInterval(pollTimer)
@@ -6249,7 +6209,21 @@ export default function PlanningPage() {
   const todayLabel = today.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+
+      {hoursSelection && <WorkloadBreakdown member={hoursSelection.member} col={hoursSelection.col}
+        contributions={contributionsFor(hoursSelection.member.id, hoursSelection.col)}
+        capacity={colCapacity(hoursSelection.member.weeklyCapacity, hoursSelection.member.id)}
+        onClose={() => setHoursSelection(null)} />}
+
+      {!initialBoardSyncDone && (
+        <div role="status" aria-live="polite" style={{ position: 'absolute', inset: 0, zIndex: 80,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
+          background: 'var(--bg-base)', color: 'var(--text-secondary)', fontSize: 14, fontWeight: 700 }}>
+          <span aria-hidden style={{ width: 9, height: 9, borderRadius: '50%', background: 'var(--accent)', boxShadow: '0 0 0 5px var(--accent-light)' }} />
+          Planning bijwerken…
+        </div>
+      )}
 
       {/* ── Fixed header — bevat alleen nog de toolbar. Titel + KPIs zijn
             naar de scrollable grid verhuisd zodat ze meescrollen i.p.v.
@@ -7096,7 +7070,7 @@ export default function PlanningPage() {
                       background: stickyBg, borderRight: '1px solid var(--border-light)' }} />
                     {cols.map(col => {
                       const contribs = contributionsFor(m.id, col)
-                      const total    = Math.round(contribs.reduce((s, c) => s + c.hours, 0) * 10) / 10
+                      const total    = contributionTotal(contribs)
                       const isWeekStart = col.rangeStart.getDay() === 1
                       // Klik op leeg deel van de cel → nieuw item op deze
                       // datum + member. WorkloadCell vangt zelf clicks op
@@ -7117,7 +7091,8 @@ export default function PlanningPage() {
                             padding: 2,
                             background: col.isCurrent ? 'var(--accent-light)' : 'transparent', position: 'relative',
                             cursor: 'cell' }}>
-                          <WorkloadCell total={total} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={() => toggleExpand(m.id)} expanded={isExp} />
+                          <WorkloadCell total={total} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={() => toggleExpand(m.id)} expanded={isExp}
+                            onBreakdown={() => setHoursSelection({ member: m, col })} />
                         </div>
                       )
                     })}
@@ -7408,7 +7383,7 @@ export default function PlanningPage() {
                   {/* Week/day/month cells */}
                   {cols.map(col => {
                     const contribs = contributionsFor(member.id, col)
-                    const total    = Math.round(contribs.reduce((s, c) => s + c.hours, 0) * 10) / 10
+                    const total    = contributionTotal(contribs)
                     // In Overzicht-zoom is een 'kolom' een hele week, dus
                     // weekend-highlighting is hier niet relevant.
                     const weekend  = false
@@ -7423,7 +7398,8 @@ export default function PlanningPage() {
                         borderLeft: isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
                         padding: 2,
                         background: col.isCurrent ? 'var(--accent-light)' : weekend ? 'var(--weekend-bg)' : 'transparent', position: 'relative' }}>
-                        <WorkloadCell total={total} capacity={cap} cs={cs} or={or} onToggle={() => toggleExpand(member.id)} expanded={isExp} />
+                        <WorkloadCell total={total} capacity={cap} cs={cs} or={or} onToggle={() => toggleExpand(member.id)} expanded={isExp}
+                          onBreakdown={() => setHoursSelection({ member, col })} />
                       </div>
                     )
                   })}
@@ -7442,6 +7418,7 @@ export default function PlanningPage() {
                       // scrollen de balklaag één frame eerder tekent.
                       zIndex: 10000, background: stickyBg,
                       borderRight: '1px solid var(--border)',
+                      boxShadow: '4px 0 0 var(--bg-base)',
                       transform: 'translateZ(0)', willChange: 'transform', contain: 'paint',
                     }} />
                     <div style={{ width: cols.reduce((s, c) => s + c.widthPx, 0), overflow: 'visible', flexShrink: 0 }}>
@@ -7459,7 +7436,7 @@ export default function PlanningPage() {
                   </div>
                   ) : (
                   <div style={{ display: 'flex' }}>
-                    <div data-testid={`planning-name-mask-${member.id}`} style={{ width: nameW + namePad, flexShrink: 0, position: 'sticky', left: 0, zIndex: 10000, background: stickyBg, borderRight: '1px solid var(--border)', transform: 'translateZ(0)', willChange: 'transform', contain: 'paint' }} />
+                    <div data-testid={`planning-name-mask-${member.id}`} style={{ width: nameW + namePad, flexShrink: 0, position: 'sticky', left: 0, zIndex: 10000, background: stickyBg, borderRight: '1px solid var(--border)', boxShadow: '4px 0 0 var(--bg-base)', transform: 'translateZ(0)', willChange: 'transform', contain: 'paint' }} />
                     <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--text-muted)', fontStyle: 'italic' }}>Geen items met datums gevonden</div>
                   </div>
                   )}

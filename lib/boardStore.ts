@@ -71,6 +71,11 @@ function key(boardName: string)      { return `yoko-board-${boardName}` }
 // Supabase. Een pull mag deze NIET overschrijven, anders verlies je je
 // eigen wijzigingen na refresh als de push wegviel.
 function dirtyKey(boardName: string) { return `yoko-board-${boardName}-dirty` }
+// sessionStorage-stempel bij de dirty-write. Ontbreekt deze of wijkt hij af,
+// dan komt de pending cache uit een vorige browsersessie. Zo'n oude cache
+// mag alleen niet-conflicterende velden aanvullen en nooit een inmiddels
+// nieuwere remote Done-status/timeline terugzetten.
+function dirtySessionKey(boardName: string) { return `yoko-board-${boardName}-dirty-session` }
 // "Pulled" bewaart de laatste-geziene REMOTE state. Diff tegen deze
 // baseline is wat we daadwerkelijk gewijzigd hebben — alleen die items
 // pushen we omhoog, zodat we per ongeluk geen verse edits van andere
@@ -178,7 +183,21 @@ export function loadGroups(boardName: string, fallback: BoardGroup[]): BoardGrou
   } catch { return fallback }
 }
 
-export function saveGroups(boardName: string, groups: BoardGroup[]): void {
+// Only edits made in this document can trigger the browser's leave warning.
+// The durable dirty flags still protect all queued edits and retries.
+const localUserEdits = new Map<string, string>()
+
+export function hasPendingUserBoardEdits(): boolean {
+  try {
+    for (const [boardName, stamp] of localUserEdits) {
+      if (localStorage.getItem(dirtyKey(boardName)) === stamp &&
+          localStorage.getItem(key(boardName)) !== localStorage.getItem(pulledKey(boardName))) return true
+    }
+  } catch { /* storage can be unavailable */ }
+  return false
+}
+
+export function saveGroups(boardName: string, groups: BoardGroup[], options: { background?: boolean } = {}): void {
   const next = JSON.stringify(groups)
   const prev = localStorage.getItem(key(boardName))
   if (prev === next) {
@@ -190,6 +209,7 @@ export function saveGroups(boardName: string, groups: BoardGroup[]): void {
         if (ok && localStorage.getItem(key(boardName)) === next) {
           localStorage.setItem(pulledKey(boardName), next)
           localStorage.removeItem(dirtyKey(boardName))
+          try { sessionStorage.removeItem(dirtySessionKey(boardName)) } catch {}
           emitBoardSaveStatus({ boardName, state: 'saved' })
         }
       }).catch(error => emitBoardSaveStatus({
@@ -200,8 +220,16 @@ export function saveGroups(boardName: string, groups: BoardGroup[]): void {
     }
     return
   }
+  const includesUserEdit = !options.background || (
+    localUserEdits.has(boardName) &&
+    localUserEdits.get(boardName) === localStorage.getItem(dirtyKey(boardName))
+  )
   localStorage.setItem(key(boardName), next)
-  localStorage.setItem(dirtyKey(boardName), Date.now().toString())
+  const dirtyAt = Date.now().toString()
+  localStorage.setItem(dirtyKey(boardName), dirtyAt)
+  if (includesUserEdit) localUserEdits.set(boardName, dirtyAt)
+  else localUserEdits.delete(boardName)
+  try { sessionStorage.setItem(dirtySessionKey(boardName), dirtyAt) } catch {}
   lastLocalWriteAt[boardName] = Date.now()
   emitBoardSaveStatus({ boardName, state: 'saving' })
   window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
@@ -213,6 +241,7 @@ export function saveGroups(boardName: string, groups: BoardGroup[]): void {
     if (localStorage.getItem(key(boardName)) === next) {
       localStorage.setItem(pulledKey(boardName), next)
       localStorage.removeItem(dirtyKey(boardName))
+      try { sessionStorage.removeItem(dirtySessionKey(boardName)) } catch {}
       emitBoardSaveStatus({ boardName, state: 'saved' })
     }
   }).catch(error => emitBoardSaveStatus({
@@ -301,23 +330,30 @@ function rowToItem(r: Record<string, unknown>): BoardItem {
 const boardReads = new Map<string, Promise<boolean>>()
 const signatures = new Map<string, string>()
 
-export async function pullBoardFromRemote(boardName: string): Promise<boolean> {
+export async function pullBoardFromRemote(boardName: string, options: { force?: boolean } = {}): Promise<boolean> {
   if (!supabase) return false
   const userId = await getCurrentUserId()
   if (!userId) return false
   const scope = JSON.stringify([userId, boardName])
   const pending = boardReads.get(scope)
-  if (pending) return pending
-  const task = refreshBoard(boardName, userId, scope)
+  if (pending) {
+    const result = await pending
+    if (!options.force) return result
+    // Een geforceerde foreground-refresh die samenvalt met een gewone
+    // achtergrondpull doet na die eerste request nog één echte read. Zo kan
+    // de mobiele planning nooit blijven hangen op een signature-shortcut
+    // die nét vóór het openen begon.
+  }
+  const task = refreshBoard(boardName, userId, scope, options.force === true)
   boardReads.set(scope, task)
   try { return await task } finally { boardReads.delete(scope) }
 }
 
-async function refreshBoard(boardName: string, userId: string, scope: string): Promise<boolean> {
+async function refreshBoard(boardName: string, userId: string, scope: string, force: boolean): Promise<boolean> {
   if (!supabase) return false
   const { data: signature } = await supabase.rpc('planning_sync_signature', { board_name: boardName })
   const cached = localStorage.getItem(key(boardName))
-  if (typeof signature === 'string' && signatures.get(scope) === signature &&
+  if (!force && typeof signature === 'string' && signatures.get(scope) === signature &&
       !localStorage.getItem(dirtyKey(boardName)) && cached !== null &&
       cached === localStorage.getItem(pulledKey(boardName))) return true
   // Niet-bevestigde lokale wijzigingen mogen NOOIT worden overschreven door
@@ -326,15 +362,28 @@ async function refreshBoard(boardName: string, userId: string, scope: string): P
   if (typeof window !== 'undefined') {
     const dirtyRaw = localStorage.getItem(dirtyKey(boardName))
     if (dirtyRaw) {
-      {
+      let dirtyFromCurrentSession = false
+      try { dirtyFromCurrentSession = sessionStorage.getItem(dirtySessionKey(boardName)) === dirtyRaw } catch {}
+      // Zonder laatst-geziene remote baseline weten we niet welke delen van
+      // deze cache echte edits zijn. Dit komt vooral voor op een oud/tweede
+      // apparaat. Nooit zo'n volledige cache omhoog sturen: haal eerst de
+      // actuele online versie op.
+      if (!localStorage.getItem(pulledKey(boardName))) {
+        localStorage.removeItem(dirtyKey(boardName))
+      } else {
         const localRaw = localStorage.getItem(key(boardName))
         if (localRaw) {
           try {
             const localGroups = JSON.parse(localRaw) as BoardGroup[]
-            const ok = await pushBoardToRemote(boardName, localGroups)
+            const ok = await pushBoardToRemote(boardName, localGroups, {
+              // Oude mobiele caches blijven als drie-weg-merge behouden,
+              // maar bij een conflict is de actuele database leidend.
+              preferRemoteConflicts: !dirtyFromCurrentSession,
+            })
             if (!ok) return false  // push faalde, niet pullen want we zouden lokale changes verliezen
             if (localStorage.getItem(key(boardName)) === localRaw) {
               localStorage.removeItem(dirtyKey(boardName))
+              try { sessionStorage.removeItem(dirtySessionKey(boardName)) } catch {}
             }
           } catch { return false }
         }
@@ -510,14 +559,14 @@ function writeLastSync(board: string): void {
 }
 
 const boardPushQueue = new Map<string, Promise<boolean>>()
-export function pushBoardToRemote(boardName: string, groups: BoardGroup[]): Promise<boolean> {
+export function pushBoardToRemote(boardName: string, groups: BoardGroup[], options: { preferRemoteConflicts?: boolean } = {}): Promise<boolean> {
   const previous = boardPushQueue.get(boardName) ?? Promise.resolve(true)
   const task = previous.catch(() => false).then(async () => {
     // Queued callers may carry an old snapshot. Always send the newest
     // unconfirmed local state, including when retrying immediately after reload.
     const raw = localStorage.getItem(dirtyKey(boardName)) ? localStorage.getItem(key(boardName)) : null
     const latest = raw ? JSON.parse(raw) as BoardGroup[] : groups
-    const ok = await pushBoardSnapshot(boardName, latest)
+    const ok = await pushBoardSnapshot(boardName, latest, options.preferRemoteConflicts === true)
     // `latest` kan nieuwer zijn dan het snapshot van deze queued caller.
     // Als juist die nieuwste staat succesvol is opgeslagen, is de write
     // geslaagd. De saveGroups-caller wist dirty alleen wanneer zijn eigen
@@ -566,10 +615,11 @@ function discardRetiredBoardCache(boardName: string): void {
   localStorage.removeItem(key(boardName))
   localStorage.removeItem(pulledKey(boardName))
   localStorage.removeItem(dirtyKey(boardName))
+  try { sessionStorage.removeItem(dirtySessionKey(boardName)) } catch {}
   window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
 }
 
-async function pushBoardSnapshot(boardName: string, groups: BoardGroup[]): Promise<boolean> {
+async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], preferRemoteConflicts = false): Promise<boolean> {
   const fail = (message: string): false => {
     if (typeof window !== 'undefined') {
       emitBoardSaveStatus({ boardName, state: 'error', message })
@@ -703,17 +753,25 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[]): Promi
   if (itemRows.length > 0) {
     // A stale tab must not move a row back by saving its old board snapshot.
     // Cross-board changes belong exclusively to moveItemToBoard.
-    const liveColumns = 'id, board_id, group_id, position, name, owner_ids, status, start_date, end_date, deadline, est_hours, dagen, notes, contactpersoon, uitzenddag, framelink, nummers, subitems, journal, source, external_link, external_synced_at, extra'
+    const liveColumns = 'id, board_id, group_id, position, name, owner_ids, status, start_date, end_date, deadline, est_hours, dagen, notes, contactpersoon, uitzenddag, framelink, nummers, subitems, journal, source, external_link, external_synced_at, updated_at, extra'
     const { data: locations, error: locationError } = await supabase.from('board_items')
       .select(liveColumns).in('id', itemRows.map(row => String(row.id)))
     if (locationError) return fail(`Items controleren mislukt: ${locationError.message}`)
     const movedAway = new Set((locations ?? []).filter((row: { id: string; board_id: string }) => row.board_id !== boardName).map((row: { id: string }) => row.id))
-    const safeRows = itemRows.filter(row => !movedAway.has(String(row.id)))
     const storedById = new Map((locations ?? []).map(row => [String(row.id), row as Record<string, unknown> & {
       id: string
       subitems?: SubItem[] | null
       extra?: Record<string, unknown> | null
+      updated_at?: string | null
     }]))
+    // Bestaat een rij online maar ontbreekt onze pulled baseline, dan is de
+    // lokale kopie niet betrouwbaar genoeg om die rij te wijzigen. Alleen
+    // werkelijk nieuwe ids (nog niet online) mogen zonder baseline worden
+    // toegevoegd.
+    const safeRows = itemRows.filter(row => {
+      const id = String(row.id)
+      return !movedAway.has(id) && (baselineSerialized.has(id) || !storedById.has(id))
+    })
 
     // Three-way merge: een lokale wijziging aan bijvoorbeeld notities of
     // positie mag geen nieuwere remote timeline terugzetten. Vergelijk de
@@ -725,7 +783,15 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[]): Promi
       const base = baselineSerialized.get(String(row.id))
       if (!stored || !base) continue
       const baselineRow = itemToRow(boardName, base.groupId, base.idx, base.item)
-      safeRows[index] = mergeBoardRowAgainstRemote(row, baselineRow, stored)
+      const pendingSince = Number(localStorage.getItem(dirtyKey(boardName)) ?? 0)
+      const remoteUpdatedAt = Date.parse(stored.updated_at ?? '')
+      // Is de online rij aangepast nadat deze lokale wijziging klaarstond,
+      // dan wint online uitsluitend bij velden die aan beide kanten zijn
+      // veranderd. Een laptop van gisteren kan zo nooit een latere Done-
+      // status of timeline van de werk-pc terugzetten.
+      const remoteWinsConflicts = preferRemoteConflicts
+        || (Number.isFinite(remoteUpdatedAt) && pendingSince > 0 && remoteUpdatedAt > pendingSince)
+      safeRows[index] = mergeBoardRowAgainstRemote(row, baselineRow, stored, remoteWinsConflicts)
     }
 
     // SAFETY GUARD #2 — merge de live databasehistorie vlak vóór iedere
@@ -747,7 +813,7 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[]): Promi
         dismissed,
       )
     }
-    const columns = 'id, name, owner_ids, status, start_date, end_date, deadline, est_hours, notes, extra'
+    const columns = 'id, name, owner_ids, status, start_date, end_date, deadline, est_hours, notes, subitems, extra'
     let writeResult = safeRows.length > 0
       ? await supabase.from('board_items').upsert(safeRows, { onConflict: 'id' })
           .select(columns)
@@ -792,7 +858,7 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[]): Promi
     for (const expected of safeRows) {
       const actual = confirmed.get(String(expected.id))
       if (!actual) return fail(`Opslaan van '${String(expected.name ?? 'item')}' kon niet worden bevestigd.`)
-      const fields = ['name', 'owner_ids', 'status', 'start_date', 'end_date', 'deadline', 'est_hours', 'notes'] as const
+      const fields = ['name', 'owner_ids', 'status', 'start_date', 'end_date', 'deadline', 'est_hours', 'notes', 'subitems'] as const
       if (fields.some(field => !same(actual[field], expected[field]))) {
         return fail(`Opslaan van '${String(expected.name ?? 'item')}' week af van de gevraagde wijziging.`)
       }

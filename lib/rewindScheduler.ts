@@ -66,5 +66,5 @@ export function ensureRewindItems(monthsAhead = 2): void {
     if (g.id !== rewindGroup.id) return g
     return { ...g, items: [...g.items, ...created] }
   })
-  saveGroups('yoko', nextGroups)
+  saveGroups('yoko', nextGroups, { background: true })
 }

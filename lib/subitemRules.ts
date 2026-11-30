@@ -186,7 +186,7 @@ export async function applySubitemRules(): Promise<{ moved: number }> {
   for (const id of dirtyBoards) {
     const groups = boards.get(id)
     if (!groups) continue
-    saveGroups(id, groups)
+    saveGroups(id, groups, { background: true })
     pushBoardToRemote(id, groups).catch(() => {})
   }
   return { moved }

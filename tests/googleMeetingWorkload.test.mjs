@@ -28,7 +28,7 @@ const freeCapacity = {
     allowOwnHours && ownHours > 0 ? ownHours * overlapWorkdays / totalWorkdays : overlapWorkdays * 8,
 }
 const itemHours = loadModule('../lib/itemHours.ts', {})
-const { groupsToProjects } = loadModule('../lib/workload.ts', {
+const { groupsToProjects, countsAsAcceptedWork, memberContributions } = loadModule('../lib/workload.ts', {
   './boardsRegistry': { getBoardColor: () => '#000' }, './workloadCategory': category,
   './freeCapacity': freeCapacity,
   './recurringMeetingWindow': { visibleRecurringSubitems: (_source, rows) => rows },
@@ -44,6 +44,24 @@ const item = {
   startDate: '2099-09-01', endDate: '2099-09-30', estHours: 40,
 }
 const groups = subitems => [{ id: 'projects', name: 'Projecten', items: [{ ...item, subitems }] }]
+
+test('verjaardagen blijven in de agenda maar tellen niet mee als werk', () => {
+  const date = '2026-11-12'
+  const names = ['Michel jarig', 'Loeta jarigg!! 🎂', "Michel’s verjaardag", 'Verjaardag van Michel', 'Michel’s birthday', 'Verjaardagscampagne']
+  const rows = names.map((name, i) => ({
+    ...item, id: `row-${i}`, name, startDate: date, endDate: date,
+    estHours: 2, source: i % 2 ? 'manual' : 'google', googleParticipantIds: ['menno'],
+  }))
+  const projects = groupsToProjects('yoko', [{ id: 'g', name: 'Agenda', items: rows }])
+  assert.equal(projects.length, names.length)
+  for (const project of projects.slice(0, -1)) {
+    assert.equal(countsAsAcceptedWork(project, 'menno', true), false, project.name)
+  }
+  const hours = memberContributions(projects, 'menno', new Date('2026-11-09T00:00:00'), { acceptedGoogleOnly: true })
+  assert.equal(hours.length, 1)
+  assert.equal(hours[0].project.name, 'Verjaardagscampagne')
+  assert.equal(hours[0].hours, 2)
+})
 
 test('auto-nested meeting adds hours without replacing the original project', () => {
   const output = groupsToProjects('vlaanderen', groups([meeting]))
@@ -111,6 +129,24 @@ test('a Google meeting in the Vrij group keeps its real duration', () => {
   const week = new Date('2026-10-12T00:00:00')
   assert.equal(api.projectHoursInWeek(project, 'menno', week), .5)
   assert.equal(api.projectHoursInWeek(project, 'menno', week, 'vrij'), 8)
+
+  // Run the actual Planning calculation paths, not just the Home helper.
+  const source = readFileSync(new URL('../app/planning/page.tsx', import.meta.url), 'utf8')
+  const from = source.indexOf('function countWorkdaysMs(')
+  const to = source.indexOf('// groupsToProjects is gedeeld', from)
+  const js = ts.transpileModule(source.slice(from, to), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const planning = runInNewContext(js + '\n;({ hoursInRange, contributionsPerCell })', {
+    ...api, ...freeCapacity,
+  })
+  const accepted = { ...project, googleParticipantIds: ['menno'] }
+  const weekEnd = new Date('2026-10-18T23:59:59')
+  assert.equal(planning.hoursInRange(accepted, 'menno', week, weekEnd), .5)
+  const team = [{ id: 'menno' }]
+  const columns = [{ key: 'W42', rangeStart: week, rangeEnd: weekEnd }]
+  const hours = overrides => planning.contributionsPerCell(team, columns, [accepted], overrides)
+    .get('menno\u0000W42')[0].hours
+  assert.equal(hours({}), .5)
+  assert.equal(hours({ checkin: 'vrij' }), 8)
 })
 
 test('agenda and workload use the same canonical item roll-up', () => {

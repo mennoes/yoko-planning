@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 const page = fs.readFileSync('app/ideas/page.tsx', 'utf8')
+const css = fs.readFileSync('app/ideas/ideas.module.css', 'utf8')
 const store = fs.readFileSync('lib/ideasStore.ts', 'utf8')
 const sidebar = fs.readFileSync('components/Sidebar.tsx', 'utf8')
 const shell = fs.readFileSync('components/AppShell.tsx', 'utf8')
@@ -42,6 +43,16 @@ test('a new idea can introduce a reusable custom category', () => {
   assert.match(goalsMigration, /drop constraint if exists ideas_category_check/)
 })
 
+test('the canvas groups ideas beneath visible category headings', () => {
+  assert.match(page, /const visibleSections = useMemo/)
+  assert.match(page, /className=\{styles\.categoryLane\}/)
+  assert.match(page, /className=\{styles\.categoryHeading\}/)
+  assert.match(page, /Idee toevoegen aan/)
+  assert.match(page, />\+ Categorie<\/button>/)
+  assert.match(css, /\.categoryLane/)
+  assert.match(css, /\.categoryNotes/)
+})
+
 test('ideas explain which larger goal they contribute to', () => {
   assert.match(page, /idea\.goal && <div className=\{styles\.noteGoal\}/)
   assert.match(page, /title=\{`Doel: \$\{idea\.goal\}`\}/)
@@ -56,6 +67,39 @@ test('idea cards keep one context line and only show an avatar after claiming', 
   assert.doesNotMatch(page, /styles\.noteCategoryMarker|styles\.notePin/)
   assert.doesNotMatch(page, /memberId=\{profile\.memberId\} size=\{24\}/)
   assert.match(page, /memberId=\{idea\.claimedBy\} size=\{26\}/)
+})
+
+test('image and video links become visual previews on the ideas wall', () => {
+  assert.match(page, /function ideaMedia\(text: string\)/)
+  assert.match(page, /i\.ytimg\.com\/vi/)
+  assert.match(page, /vumbnail\.com/)
+  assert.match(page, /cdn\.loom\.com\/sessions\/thumbnails/)
+  assert.match(page, /kind: 'video'/)
+  assert.match(page, /<IdeaMediaPreview text=\{body\} compact \/>/)
+  assert.match(page, /<IdeaMediaPreview text=\{idea\.body\} \/>/)
+  assert.match(css, /\.mediaPreview/)
+})
+
+test('ideas are edited inside their post-it with title before a labelled goal', () => {
+  assert.match(page, /className=\{styles\.inlineEditor\}/)
+  assert.match(page, /aria-label="Titel van het idee"/)
+  assert.match(page, /aria-label="Doel van het idee"/)
+  assert.match(page, /<h2>\{idea\.title\}<\/h2>[\s\S]*?<span>Doel<\/span>/)
+  assert.doesNotMatch(page, /styles\.modalBackdrop|styles\.editModal/)
+})
+
+test('clicking the empty canvas saves and closes an edited post-it', () => {
+  assert.match(page, /function finishEditing\(draft: IdeaItem\)/)
+  assert.match(page, /setEditing\(current => current\?\.id === draft\.id \? null : current\)/)
+  assert.match(page, /if \(editing\) void finishEditing\(editing\)/)
+  assert.match(page, /if \(target\.closest\('article, button, input, textarea, select, label'\)\) return/)
+})
+
+test('post-its have a compact bottom action bar and a hand-up claim action', () => {
+  assert.match(page, /className=\{styles\.noteTools\}/)
+  assert.match(page, /Steek je hand op en pak dit idee/)
+  assert.match(page, /Bewerk in deze post-it/)
+  assert.match(css, /\.noteTools/)
 })
 
 test('post-its can be moved playfully without turning a drag into an edit', () => {

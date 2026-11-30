@@ -24,9 +24,83 @@ type StatusFilter = 'active' | 'doing' | 'done'
 type NotePosition = { x: number; y: number }
 type NotePositions = Record<string, NotePosition>
 type CanvasView = { x: number; y: number; zoom: number }
+type IdeaMedia = {
+  href: string
+  previewUrl: string
+  kind: 'image' | 'video'
+  label: string
+  playable: boolean
+}
 const POSITIONS_KEY = 'yoko-ideas-positions-v1'
 const VIEW_KEY = 'yoko-ideas-canvas-view-v1'
 const DEFAULT_VIEW: CanvasView = { x: 0, y: 0, zoom: 1 }
+
+function ideaMedia(text: string): IdeaMedia | null {
+  const matches = text.match(/https?:\/\/[^\s<>"']+/gi) ?? []
+  for (const rawMatch of matches) {
+    const href = rawMatch.replace(/[),.;!?]+$/, '')
+    try {
+      const url = new URL(href)
+      const host = url.hostname.toLowerCase().replace(/^www\./, '')
+      const path = url.pathname
+
+      const youtubeId = host === 'youtu.be'
+        ? path.split('/').filter(Boolean)[0]
+        : host.endsWith('youtube.com')
+          ? url.searchParams.get('v') ?? path.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1]
+          : null
+      if (youtubeId && /^[\w-]{6,20}$/.test(youtubeId)) {
+        return { href, previewUrl: `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`, kind: 'image', label: 'YouTube', playable: true }
+      }
+
+      const vimeoId = host.endsWith('vimeo.com') ? path.match(/\/(?:video\/)?(\d+)/)?.[1] : null
+      if (vimeoId) {
+        return { href, previewUrl: `https://vumbnail.com/${vimeoId}.jpg`, kind: 'image', label: 'Vimeo', playable: true }
+      }
+
+      const loomId = host.endsWith('loom.com') ? path.match(/\/(?:share|embed)\/([\w-]+)/)?.[1] : null
+      if (loomId) {
+        return { href, previewUrl: `https://cdn.loom.com/sessions/thumbnails/${loomId}-with-play.gif`, kind: 'image', label: 'Loom', playable: true }
+      }
+
+      const driveId = host === 'drive.google.com' ? path.match(/\/file\/d\/([^/]+)/)?.[1] : null
+      if (driveId) {
+        return { href, previewUrl: `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveId)}&sz=w1000`, kind: 'image', label: 'Afbeelding', playable: false }
+      }
+
+      if (/\.(?:mp4|webm|mov|m4v)(?:$|[?#])/i.test(href)) {
+        return { href, previewUrl: href, kind: 'video', label: 'Video', playable: true }
+      }
+      if (/\.(?:avif|gif|jpe?g|png|svg|webp)(?:$|[?#])/i.test(href)
+        || /^(?:images\.unsplash\.com|i\.imgur\.com|images\.pexels\.com)$/.test(host)) {
+        return { href, previewUrl: href, kind: 'image', label: 'Afbeelding', playable: false }
+      }
+    } catch {}
+  }
+  return null
+}
+
+function IdeaMediaPreview({ text, compact = false }: { text: string; compact?: boolean }) {
+  const media = useMemo(() => ideaMedia(text), [text])
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  if (!media || failedUrl === media.previewUrl) return null
+  return (
+    <a className={`${styles.mediaPreview} ${compact ? styles.compactMediaPreview : ''}`}
+      href={media.href} target="_blank" rel="noopener noreferrer"
+      onClick={event => event.stopPropagation()} aria-label={`${media.label} openen`}>
+      {media.kind === 'video' ? (
+        <video src={media.previewUrl} muted playsInline preload="metadata" onError={() => setFailedUrl(media.previewUrl)} />
+      ) : (
+        // Externe ideeënlinks komen van veel verschillende hosts; een gewone
+        // img kan ze tonen zonder iedere host vooraf in Next te configureren.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={media.previewUrl} alt="" loading="lazy" onError={() => setFailedUrl(media.previewUrl)} />
+      )}
+      {media.playable && <span className={styles.mediaPlay} aria-hidden>▶</span>}
+      <span className={styles.mediaLabel}>{media.label} ↗</span>
+    </a>
+  )
+}
 
 function relativeDate(value: string) {
   const days = Math.floor((Date.now() - new Date(value).getTime()) / 86_400_000)
@@ -183,6 +257,10 @@ export default function IdeasPage() {
   const goalOptions = useMemo(() => [...new Set(ideas.map(idea => idea.goal?.trim()).filter(Boolean) as string[])]
     .sort((a, b) => a.localeCompare(b, 'nl')), [ideas])
 
+  const visibleSections = useMemo(() => categoryOptions
+    .map(option => ({ ...option, ideas: visible.filter(idea => idea.category === option.value) }))
+    .filter(section => section.ideas.length > 0), [categoryOptions, visible])
+
   const openCount = ideas.filter(idea => idea.status === 'open').length
   const doingCount = ideas.filter(idea => idea.status === 'doing').length
   const doneCount = ideas.filter(idea => idea.status === 'done').length
@@ -225,6 +303,21 @@ export default function IdeasPage() {
     })
   }
 
+  function addToCategory(value: IdeaCategory) {
+    setCategory(value)
+    setCreatingCategory(false)
+    setNewCategory('')
+    setComposerOpen(true)
+    window.setTimeout(() => document.querySelector<HTMLInputElement>(`.${styles.composerFields} input`)?.focus(), 0)
+  }
+
+  function addCategory() {
+    setCreatingCategory(true)
+    setNewCategory('')
+    setComposerOpen(true)
+    window.setTimeout(() => document.getElementById('new-idea-category')?.focus(), 0)
+  }
+
   function surpriseMe() {
     const options = ideas.filter(idea => idea.status === 'open')
     if (!options.length) return
@@ -236,17 +329,27 @@ export default function IdeasPage() {
     window.setTimeout(() => setHighlighted(null), 2600)
   }
 
+  function finishEditing(draft: IdeaItem): Promise<void> {
+    // Sluit direct en alleen wanneer dit nog steeds dezelfde post-it is.
+    // updateIdea schrijft eerst naar de lokale cache en bevestigt daarna
+    // online, dus een klik op het canvas voelt meteen klaar zonder invoer
+    // kwijt te raken.
+    setEditing(current => current?.id === draft.id ? null : current)
+    setDeleteArmed(false)
+    if (!draft.title.trim()) return Promise.resolve()
+    return updateIdea(draft.id, {
+      title: draft.title.trim(),
+      body: draft.body.trim(),
+      goal: draft.goal.trim(),
+      category: draft.category,
+      color: draft.color,
+    })
+  }
+
   async function saveEdit(event: FormEvent) {
     event.preventDefault()
-    if (!editing?.title.trim()) return
-    await updateIdea(editing.id, {
-      title: editing.title.trim(),
-      body: editing.body.trim(),
-      goal: editing.goal.trim(),
-      category: editing.category,
-      color: editing.color,
-    })
-    setEditing(null)
+    if (!editing) return
+    await finishEditing(editing)
   }
 
   function persistPositions(next: NotePositions) {
@@ -258,6 +361,7 @@ export default function IdeasPage() {
     if (event.button !== 0 && event.button !== 1) return
     const target = event.target as HTMLElement
     if (target.closest('article, button, input, textarea, select, label')) return
+    if (editing) void finishEditing(editing)
     event.preventDefault()
     const startX = event.clientX
     const startY = event.clientY
@@ -362,6 +466,7 @@ export default function IdeasPage() {
             <option value="done">Klaar ({doneCount})</option>
           </select>
         </label>
+        <button className={styles.addCategoryButton} type="button" onClick={addCategory}>+ Categorie</button>
       </section>
 
       {composerOpen && (
@@ -374,6 +479,7 @@ export default function IdeasPage() {
           <div className={styles.composerFields}>
             <input autoFocus value={title} onChange={event => setTitle(event.target.value)} placeholder="Wat is het idee?" maxLength={120} />
             <textarea value={body} onChange={event => setBody(event.target.value)} placeholder="Een gedachte, link of kleine toelichting (mag leeg)" rows={3} />
+            <IdeaMediaPreview text={body} compact />
           </div>
           <div className={styles.composerOptions}>
             <label className={styles.goalControl}>Draagt bij aan
@@ -442,13 +548,25 @@ export default function IdeasPage() {
           </div>
         ) : (
           <div className={styles.board} style={{ transform: `translate(${canvasView.x}px, ${canvasView.y}px) scale(${canvasView.zoom})` }}>
-          {visible.map((idea, index) => (
+          {visibleSections.map(section => (
+          <section className={styles.categoryLane} key={section.value} aria-labelledby={`idea-category-${section.value}`}>
+            <header className={styles.categoryHeading}>
+              <div>
+                <h2 id={`idea-category-${section.value}`}>{section.label}</h2>
+                <span>{section.ideas.length} {section.ideas.length === 1 ? 'idee' : 'ideeën'}</span>
+              </div>
+              <button type="button" onClick={() => addToCategory(section.value)} title={`Idee toevoegen aan ${section.label}`} aria-label={`Idee toevoegen aan ${section.label}`}>+</button>
+            </header>
+            <div className={styles.categoryNotes}>
+          {section.ideas.map(idea => {
+          const index = visible.findIndex(entry => entry.id === idea.id)
+          return (
           <article
             key={idea.id}
             data-idea-id={idea.id}
             className={`${styles.note} ${idea.status === 'doing' ? styles.doing : ''} ${highlighted === idea.id ? styles.highlighted : ''} ${draggingId === idea.id ? styles.dragging : ''}`}
             style={{
-              '--note-color': idea.color,
+              '--note-color': editing?.id === idea.id ? editing.color : idea.color,
               '--tilt': `${[-1.2, .7, -.4, 1.1, -.8][index % 5]}deg`,
               '--note-x': `${positions[idea.id]?.x ?? 0}px`,
               '--note-y': `${positions[idea.id]?.y ?? 0}px`,
@@ -473,22 +591,73 @@ export default function IdeasPage() {
                 nudgeNote(idea.id, delta[0], delta[1])
               }}
             ><span /><span /><span /><span /><span /><span /></button>
-            <button className={styles.noteMain} type="button" onClick={() => { setDeleteArmed(false); setEditing({ ...idea }) }} aria-label={`${idea.title} bewerken`}>
-              {idea.goal && <div className={styles.noteGoal} title={`Doel: ${idea.goal}`}><strong>{idea.goal}</strong></div>}
-              <h2>{idea.title}</h2>
-            </button>
+            {editing?.id === idea.id ? (
+              <form className={styles.inlineEditor} onSubmit={saveEdit} onClick={event => event.stopPropagation()}>
+                <label className={styles.inlineField}>
+                  <span>Idee</span>
+                  <textarea autoFocus value={editing.title} onChange={event => setEditing({ ...editing, title: event.target.value })}
+                    maxLength={120} rows={3} aria-label="Titel van het idee" />
+                </label>
+                <label className={styles.inlineField}>
+                  <span>Doel</span>
+                  <textarea value={editing.goal} onChange={event => setEditing({ ...editing, goal: event.target.value })}
+                    placeholder="Waarom willen we dit doen?" maxLength={70} rows={2} aria-label="Doel van het idee" />
+                </label>
+                <label className={`${styles.inlineField} ${styles.optionalField}`}>
+                  <span>Notitie</span>
+                  <textarea value={editing.body} onChange={event => setEditing({ ...editing, body: event.target.value })}
+                    placeholder="Eventuele extra context" rows={3} aria-label="Notitie bij het idee" />
+                </label>
+                <IdeaMediaPreview text={editing.body} compact />
+                <div className={styles.inlineMeta}>
+                  <select value={editing.category} onChange={event => setEditing({ ...editing, category: event.target.value as IdeaCategory })} aria-label="Categorie">
+                    {categoryOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                  </select>
+                  <div className={styles.inlineSwatches} aria-label="Kleur">
+                    {COLORS.map(value => <button key={value} type="button" aria-label={`Kleur ${value}`}
+                      className={editing.color === value ? styles.selectedSwatch : ''} style={{ background: value }}
+                      onClick={() => setEditing({ ...editing, color: value })} />)}
+                  </div>
+                </div>
+                <div className={styles.inlineActions}>
+                  <button className={styles.deleteButton} type="button" onClick={async () => {
+                    if (!deleteArmed) { setDeleteArmed(true); return }
+                    await deleteIdea(editing.id)
+                    setEditing(null)
+                    setDeleteArmed(false)
+                  }}>{deleteArmed ? 'Zeker weten?' : 'Verwijder'}</button>
+                  <span />
+                  <button type="button" onClick={() => { setEditing(null); setDeleteArmed(false) }}>Annuleer</button>
+                  <button className={styles.inlineSave} type="submit">Bewaar</button>
+                </div>
+              </form>
+            ) : (
+              <div className={styles.noteMain}>
+                <button className={styles.noteContent} type="button" onClick={() => { setDeleteArmed(false); setEditing({ ...idea }) }} aria-label={`${idea.title} in de post-it bewerken`}>
+                  <h2>{idea.title}</h2>
+                  {idea.goal && <div className={styles.noteGoal} title={`Doel: ${idea.goal}`}><span>Doel</span><strong>{idea.goal}</strong></div>}
+                </button>
+                <IdeaMediaPreview text={idea.body} />
+              </div>
+            )}
             <footer className={styles.noteFooter}>
               <IdeaAuthor id={idea.authorId} name={idea.authorName} createdAt={idea.createdAt} />
-              {idea.status === 'open' && <button className={styles.claimButton} type="button" onClick={() => claim(idea)} title="Ik pak dit idee op" aria-label="Ik pak dit idee op">
-                <span className={styles.claimFallback} aria-hidden>+</span>
-              </button>}
-              {idea.status === 'doing' && <div className={styles.claimedState} title={`Opgepakt door ${idea.claimedName ?? 'iemand'}`} aria-label={`Opgepakt door ${idea.claimedName ?? 'iemand'}`}>
-                {idea.claimedBy ? <UserAvatar memberId={idea.claimedBy} size={26} /> : <span className={styles.claimFallback} aria-hidden>?</span>}
-                {profile?.memberId === idea.claimedBy && <button type="button" onClick={() => updateIdea(idea.id, { status: 'done' })} title="Markeer als klaar" aria-label="Markeer als klaar">✓</button>}
-              </div>}
-              {idea.status === 'done' && <button className={styles.doneReturn} type="button" onClick={() => updateIdea(idea.id, { status: 'open', claimedBy: null, claimedName: null })} title="Terug op de muur" aria-label="Terug op de muur">↩</button>}
+              <div className={styles.noteTools} aria-label="Idee-acties">
+                {editing?.id !== idea.id && <button type="button" onClick={() => { setDeleteArmed(false); setEditing({ ...idea }) }} title="Bewerk in deze post-it" aria-label="Bewerk in deze post-it">✎</button>}
+                {idea.status === 'open' && <button className={styles.claimButton} type="button" onClick={() => claim(idea)} title="Steek je hand op en pak dit idee" aria-label="Ik pak dit idee op">
+                  <span aria-hidden>✋</span>
+                </button>}
+                {idea.status === 'doing' && <div className={styles.claimedState} title={`Opgepakt door ${idea.claimedName ?? 'iemand'}`} aria-label={`Opgepakt door ${idea.claimedName ?? 'iemand'}`}>
+                  {idea.claimedBy ? <UserAvatar memberId={idea.claimedBy} size={26} /> : <span className={styles.claimFallback} aria-hidden>?</span>}
+                  {profile?.memberId === idea.claimedBy && <button type="button" onClick={() => updateIdea(idea.id, { status: 'done' })} title="Markeer als klaar" aria-label="Markeer als klaar">✓</button>}
+                </div>}
+                {idea.status === 'done' && <button className={styles.doneReturn} type="button" onClick={() => updateIdea(idea.id, { status: 'open', claimedBy: null, claimedName: null })} title="Terug op de muur" aria-label="Terug op de muur">↩</button>}
+              </div>
             </footer>
           </article>
+          )})}
+            </div>
+          </section>
           ))}
           </div>
         )}
@@ -499,36 +668,6 @@ export default function IdeasPage() {
         </div>
       </div>
 
-      {editing && (
-        <div className={styles.modalBackdrop} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) { setEditing(null); setDeleteArmed(false) } }}>
-          <form className={styles.editModal} onSubmit={saveEdit} style={{ '--note-color': editing.color } as React.CSSProperties}>
-            <button className={styles.closeButton} type="button" onClick={() => { setEditing(null); setDeleteArmed(false) }} aria-label="Sluiten"><IconClose size={20} /></button>
-            <span className={styles.editLabel}>Idee aanpassen</span>
-            <input value={editing.title} onChange={event => setEditing({ ...editing, title: event.target.value })} maxLength={120} />
-            <textarea value={editing.body} onChange={event => setEditing({ ...editing, body: event.target.value })} placeholder="Voeg een toelichting toe…" rows={6} />
-            <label className={styles.editGoal}>Draagt bij aan
-              <input value={editing.goal} onChange={event => setEditing({ ...editing, goal: event.target.value })}
-                placeholder="Welk groter doel helpt dit idee?" maxLength={70} list="idea-goals" />
-              <datalist id="idea-goals">{goalOptions.map(value => <option key={value} value={value} />)}</datalist>
-            </label>
-            <div className={styles.editOptions}>
-              <select value={editing.category} onChange={event => setEditing({ ...editing, category: event.target.value as IdeaCategory })}>
-                {categoryOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-              </select>
-              <div className={styles.swatches}>{COLORS.map(value => <button key={value} type="button" aria-label={`Kleur ${value}`} className={editing.color === value ? styles.selectedSwatch : ''} style={{ background: value }} onClick={() => setEditing({ ...editing, color: value })} />)}</div>
-            </div>
-            <div className={styles.modalActions}>
-              <button className={styles.deleteButton} type="button" onClick={async () => {
-                if (!deleteArmed) { setDeleteArmed(true); return }
-                await deleteIdea(editing.id)
-                setEditing(null)
-                setDeleteArmed(false)
-              }}>{deleteArmed ? 'Zeker weten?' : 'Verwijder'}</button>
-              <button className={styles.saveButton} type="submit">Bewaar</button>
-            </div>
-          </form>
-        </div>
-      )}
     </main>
   )
 }
