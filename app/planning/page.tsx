@@ -3505,12 +3505,13 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
   let popLeft = (vw - POP_W) / 2
   let popTop  = (vh - POP_H_MAX) / 2
   if (anchor && !isMobile) {
-    // Extra-marge tussen klik en popup zodat het workload-bolletje en de
-    // omliggende tijdlijn-bars zichtbaar blijven naast de popup. 16px voelde
-    // te dicht — 120px laat de werklast goed in beeld.
-    const POP_OFFSET = 120
-    const rightOf = anchor.x + POP_OFFSET
-    const leftOf  = anchor.x - POP_OFFSET - POP_W
+    // Zet het venster direct naast het aangeklikte workload-bolletje. De
+    // oude afstand van 120px liet het venster geregeld helemaal links van
+    // de klik uitkomen, terwijl het juist bij de uren hoort. Alleen wanneer
+    // rechts echt geen plaats is wijkt het venster naar de andere zijde uit.
+    const POP_GAP = 14
+    const rightOf = anchor.x + POP_GAP
+    const leftOf  = anchor.x - POP_GAP - POP_W
     if (rightOf + POP_W + MARGIN <= vw) popLeft = rightOf
     else if (leftOf >= MARGIN)          popLeft = leftOf
     else                                popLeft = Math.max(MARGIN, vw - POP_W - MARGIN)
