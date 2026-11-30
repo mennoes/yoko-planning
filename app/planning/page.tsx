@@ -2,7 +2,7 @@
 
 import { changeDeadline } from '@/lib/changeDeadline'
 import PlanningDeadlines from '@/components/PlanningDeadlines'
-import { memo, useCallback, useState, useMemo, useEffect, useRef } from 'react'
+import { memo, useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useMemberPopup } from '@/components/MemberPopup'
@@ -12,6 +12,8 @@ import { loadGroups, saveGroups, addDays, BOARD_NAMES, moveItemToBoard, subscrib
 import { BOARD_CONFIGS, type BoardItem } from '@/lib/boards'
 import { getWeekStart, getWeeks, getWeekLabel, BOARD_COLORS, groupsToProjects, countsAsAcceptedWork, blocksWorkCapacity, vrijOwnHours, type Project, type TeamMember } from '@/lib/workload'
 import { placePlanningBars } from '@/lib/planningBarLayout'
+import { positionHoursPopover } from '@/lib/planningHoursPopover'
+import { planningBarInk } from '@/lib/planningBarContrast'
 import { setVrijDaysFromProjects, isVrijDayForMember } from '@/lib/vrijDays'
 import { vrijHoursForOverlap } from '@/lib/freeCapacity'
 import { planningBarHeightRatio, planningBarPixelHeight } from '@/lib/planningBarHeight'
@@ -381,38 +383,65 @@ function contributionTotal(contributions: readonly CellContribution[]): number {
   return Math.round(contributions.reduce((sum, c) => sum + c.hours, 0) * 10) / 10
 }
 
-function WorkloadBreakdown({ member, col, contributions, capacity, onClose }: {
-  member: TeamMember; col: Col; contributions: readonly CellContribution[]; capacity: number; onClose: () => void
+function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClose, onOpenItem }: {
+  member: TeamMember; col: Col; anchor: HTMLButtonElement; contributions: readonly CellContribution[]; capacity: number
+  onClose: () => void; onOpenItem: (project: Project) => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const dialog = ref.current
-    if (dialog && !dialog.open) dialog.showModal()
-  }, [])
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const panel = ref.current
+    if (!panel) return
+    if (!panel.matches(':popover-open')) panel.showPopover()
+    function reposition() {
+      if (!panel) return
+      const { width, height } = panel.getBoundingClientRect()
+      const { left, top } = positionHoursPopover(anchor.getBoundingClientRect(), width, height, window.innerWidth, window.innerHeight)
+      panel.style.left = `${left}px`
+      panel.style.top = `${top}px`
+    }
+    function handleScroll(event: Event) {
+      if (event.target instanceof Node && panel?.contains(event.target)) return
+      if (panel?.matches(':popover-open')) panel.hidePopover()
+    }
+    reposition()
+    window.addEventListener('resize', reposition)
+    window.addEventListener('scroll', handleScroll, true)
+    return () => {
+      window.removeEventListener('resize', reposition)
+      window.removeEventListener('scroll', handleScroll, true)
+    }
+  }, [anchor, contributions.length])
   const total = contributionTotal(contributions)
   const format = (n: number) => n.toLocaleString('nl-NL', { maximumFractionDigits: 1 })
   const date = (d: Date) => d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })
   const period = date(col.rangeStart) === date(col.rangeEnd)
     ? date(col.rangeStart) : `${date(col.rangeStart)} – ${date(col.rangeEnd)}`
   return (
-    <dialog ref={ref} aria-labelledby="planning-hours-title" onClose={onClose}
-      style={{ width: 'min(600px, calc(100vw - 28px))', maxHeight: '80dvh', padding: 20, borderRadius: 12,
-        border: '1px solid var(--border)', background: 'var(--bg-base)', color: 'var(--text-primary)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 14 }}>
+    <div ref={ref} popover="auto" role="dialog" aria-labelledby="planning-hours-title"
+      onToggle={event => { if (event.newState === 'closed') onClose() }}
+      style={{ position: 'fixed', inset: 'auto', margin: 0, boxSizing: 'border-box',
+        width: 'min(352px, calc(100vw - 16px))', maxHeight: 'min(380px, calc(100dvh - 16px))', overflowY: 'auto',
+        padding: 12, borderRadius: 9, border: '1px solid var(--border-strong)',
+        background: 'var(--bg-base)', color: 'var(--text-primary)', boxShadow: '0 6px 22px #0003' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
         <div>
-          <h2 id="planning-hours-title" style={{ margin: 0, fontSize: 20 }}>{member.name} · {period} {col.rangeStart.getFullYear()}</h2>
-          <p style={{ margin: '6px 0 16px', color: 'var(--text-secondary)' }}>{format(total)} uur ingepland · {format(capacity)} uur capaciteit</p>
+          <h2 id="planning-hours-title" style={{ margin: 0, fontSize: 15 }}>{member.name} · {period} {col.rangeStart.getFullYear()}</h2>
+          <p style={{ margin: '4px 0 10px', fontSize: 12, color: 'var(--text-secondary)' }}>{format(total)} uur ingepland · {format(capacity)} uur capaciteit</p>
         </div>
-        <button type="button" autoFocus aria-label="Sluit urenspecificatie" onClick={() => ref.current?.close()}
+        <button type="button" autoFocus aria-label="Sluit urenspecificatie" onClick={() => ref.current?.hidePopover()}
           style={{ border: '1px solid var(--border)', background: 'var(--bg-hover)', color: 'inherit', borderRadius: 6, padding: '4px 9px', cursor: 'pointer' }}>×</button>
       </div>
-      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
         <thead><tr><th scope="col">Item</th><th scope="col" style={{ textAlign: 'right' }}>Uren</th></tr></thead>
         <tbody>
           {[...contributions].sort((a, b) => b.hours - a.hours).map(({ project, hours }) => (
             <tr key={project.id} style={{ borderTop: '1px solid var(--border)' }}>
-              <td style={{ padding: '8px 8px 8px 0' }}>
-                {project.name}
+              <td style={{ padding: '5px 8px 5px 0', overflowWrap: 'anywhere' }}>
+                <button type="button" aria-haspopup="dialog" onClick={() => onOpenItem(project)}
+                  style={{ border: 0, padding: 0, background: 'transparent', color: 'inherit', font: 'inherit',
+                    cursor: 'pointer', textAlign: 'left', textDecoration: 'underline', textUnderlineOffset: 2, overflowWrap: 'anywhere' }}>
+                  {project.name}
+                </button>
                 <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{[getBoardConfig(project.board)?.name ?? project.board, project.parentName].filter(Boolean).join(' · ')}</div>
               </td>
               <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{format(hours)}</td>
@@ -424,7 +453,7 @@ function WorkloadBreakdown({ member, col, contributions, capacity, onClose }: {
           <td style={{ textAlign: 'right', fontWeight: 700, paddingTop: 8 }}>{format(total)}</td>
         </tr></tfoot>
       </table>
-    </dialog>
+    </div>
   )
 }
 
@@ -434,7 +463,7 @@ const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outer
   /** Klik op de bol klapt de persoon open of dicht. */
   onToggle?: () => void
   expanded?: boolean
-  onBreakdown?: () => void
+  onBreakdown?: (anchor: HTMLButtonElement) => void
 }) {
   const pct = capacity > 0 ? total / capacity : 0
 
@@ -457,8 +486,8 @@ const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outer
         }}>
         <WorkloadCircleSvg pct={pct} cs={cs} or={outerR} />
       </button>
-      {total > 0 && <button type="button" aria-label={`${total}u · toon uren per item`} title="Toon uren per item"
-        onClick={event => { event.stopPropagation(); onBreakdown?.() }}
+      {total > 0 && <button type="button" aria-haspopup="dialog" aria-label={`${total}u · toon uren per item`} title="Toon uren per item"
+        onClick={event => { event.stopPropagation(); onBreakdown?.(event.currentTarget) }}
         style={{ padding: '1px 3px', border: 0, background: 'transparent', cursor: 'pointer', textDecoration: 'underline',
           textUnderlineOffset: 2, fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
         {total}u
@@ -682,6 +711,7 @@ function DraggableBar({ project, memberId, team, left, width, colW, small, laneH
   const color   = isVrij
     ? CAT_COLOR.vrij
     : (small ? '#D8B62E' : (project.color ?? BOARD_COLORS[project.board] ?? '#888'))
+  const ink = planningBarInk(color)
   // Multi-owner-visualisatie: bij meerdere eigenaars splitsen we de
   // bar-fill in horizontale segmenten naar verhouding van ownerHours.
   // 't deel WAT JIJ moet doen krijgt de volle item-kleur, andermans
@@ -1032,7 +1062,7 @@ function DraggableBar({ project, memberId, team, left, width, colW, small, laneH
         onMouseLeave={() => setHoverBar(false)}
         style={{ position: 'absolute', top: barTop, left: g.left + 2, width: g.width, height: barH,
           background: multiOwnerGradient ?? color, borderRadius: 4, display: 'flex', alignItems: 'center',
-          overflow: 'hidden', fontSize: small ? 9.5 : 10.5, fontWeight: 500, color: '#fff',
+          overflow: 'hidden', fontSize: small ? 9.5 : 10.5, fontWeight: 500, color: ink,
           cursor: ghost ? 'grabbing' : 'grab', userSelect: 'none',
           pointerEvents: 'auto',
           border: multiOwnerBorder,
@@ -1064,10 +1094,8 @@ function DraggableBar({ project, memberId, team, left, width, colW, small, laneH
         <span style={{ flex: 1, overflow: 'hidden', paddingLeft: 6, paddingRight: 4, display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', paddingTop: scaleByHours ? 2 : 0,
           // Ruimte vrijhouden voor de strook met gezichten eronder.
           paddingBottom: gezichten.length > 0 ? GEZICHT + 3 : 0,
-          // Witte letters op een lichte balk — de kleur van een collega,
-          // een afgezwakte week — waren bijna niet te lezen. Een zachte
-          // schaduw eronder houdt ze leesbaar op elke achtergrond.
-          textShadow: '0 1px 2px rgba(0,0,0,0.45)',
+          textShadow: ink === '#fff' ? '0 1px 2px rgba(0,0,0,0.45)'
+            : multiOwnerGradient ? '0 0 2px #fff, 0 0 4px #fff' : 'none',
           minWidth: 0, marginLeft: titleShift }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
             {isVrij && <span style={{ flexShrink: 0, fontSize: small ? 12 : 14, lineHeight: 1 }} aria-label="Vrij">🌴</span>}
@@ -1077,7 +1105,7 @@ function DraggableBar({ project, memberId, team, left, width, colW, small, laneH
             {showInlineContext && (
               <span title={contextLabel} style={{
                 flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap', opacity: 0.78, fontSize: 9.5, lineHeight: 1.15,
+                whiteSpace: 'nowrap', opacity: ink === '#000' ? 1 : 0.78, fontSize: 9.5, lineHeight: 1.15,
               }}>↳ {contextLabel}</span>
             )}
             {project.source === 'google' && <span style={{ width: 12, height: 12, borderRadius: 2, background: 'var(--sup-yellow)', color: '#000', fontSize: 9, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginLeft: 'auto' }}>G</span>}
@@ -1106,13 +1134,13 @@ function DraggableBar({ project, memberId, team, left, width, colW, small, laneH
             project.parentName && project.parentName !== project.name ? (
               <span style={{
                 fontSize: 9.5, fontWeight: 500,
-                opacity: 0.78, lineHeight: 1.1, marginTop: 1,
+                opacity: ink === '#000' ? 1 : 0.78, lineHeight: 1.1, marginTop: 1,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>↳ {project.parentName}</span>
             ) : project.board && (
               <span style={{
                 fontSize: 9.5, fontWeight: 500,
-                opacity: 0.78, lineHeight: 1.1, marginTop: 1,
+                opacity: ink === '#000' ? 1 : 0.78, lineHeight: 1.1, marginTop: 1,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>{getBoardConfig(project.board)?.name ?? project.board}</span>
             )
@@ -1709,7 +1737,7 @@ function WeekTimeGrid({ onDeadlineChange, cols, projects, isMemberVisible, membe
                 title={b.p.name + (isGoogle ? ' (Google, niet versleepbaar)' : ' (sleep om te verplaatsen, randen om te trimmen)')}
                 style={{ position: 'absolute', left: b.left + 2 + shiftLeft, top,
                   width: Math.max(40, b.width + shiftWidth), height: pillH,
-                  background: color, color: '#fff', border: 'none', borderRadius: 7,
+                  background: color, color: planningBarInk(color), border: 'none', borderRadius: 7,
                   padding: '4px 9px', cursor: isGoogle || !onDateDragEnd ? 'pointer' : 'grab', textAlign: 'left',
                   fontSize: 12, fontWeight: 600, lineHeight: 1.25,
                   display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden',
@@ -1739,7 +1767,7 @@ function WeekTimeGrid({ onDeadlineChange, cols, projects, isMemberVisible, membe
                 )}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
                   marginLeft: titleShift,
-                  textShadow: '0 1px 1px rgba(0,0,0,0.18)' }}>
+                  textShadow: planningBarInk(color) === '#fff' ? '0 1px 1px rgba(0,0,0,0.18)' : 'none' }}>
                   {b.p.id.includes('__si') && <span style={{ opacity: 0.7, marginRight: 4 }}>↳</span>}
                   {b.p.name}
                 </span>
@@ -1931,7 +1959,7 @@ function WeekTimeGrid({ onDeadlineChange, cols, projects, isMemberVisible, membe
                 onClick={e => { if (!isDragging) { e.stopPropagation(); onSelect(b.p) } }}
                 title={`${b.p.name} · ${fmtMin(b.startMin)}–${fmtMin(b.startMin + b.durMin)}${isGoogle ? ' (Google, sleep niet mogelijk)' : ''}`}
                 style={{ position: 'absolute', left, top, width, height,
-                  background: color, color: '#fff', borderRadius: 6,
+                  background: color, color: planningBarInk(color), borderRadius: 6,
                   padding: '5px 8px', cursor: isGoogle ? 'pointer' : 'grab',
                   fontSize: 12, fontWeight: 600, lineHeight: 1.2,
                   display: 'flex', flexDirection: 'column', gap: 2, overflow: 'hidden',
@@ -1958,14 +1986,14 @@ function WeekTimeGrid({ onDeadlineChange, cols, projects, isMemberVisible, membe
                     voor is, zodat korte bars (½h, 1h) nooit zonder naam
                     eindigen. Volgorde van weglaten: owner → tijd → titel. */}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                  textShadow: '0 1px 2px rgba(0,0,0,0.55)', fontWeight: 700, fontSize: 12,
+                  textShadow: planningBarInk(color) === '#fff' ? '0 1px 2px rgba(0,0,0,0.55)' : 'none', fontWeight: 700, fontSize: 12,
                   paddingRight: isGoogle ? 18 : 0 }}>
                   {b.p.id.includes('__si') && <span style={{ opacity: 0.7, marginRight: 4 }}>↳</span>}
                   {b.p.name}
                 </span>
                 {height >= 30 && (
                   <span style={{ fontSize: 9.5, opacity: 0.92, fontWeight: 600,
-                    textShadow: '0 1px 2px rgba(0,0,0,0.45)' }}>
+                    textShadow: planningBarInk(color) === '#fff' ? '0 1px 2px rgba(0,0,0,0.45)' : 'none' }}>
                     {fmtMin(showStart)}–{fmtMin(showEnd)}
                   </span>
                 )}
@@ -4625,7 +4653,7 @@ export default function PlanningPage() {
     [expanded],
   )
   const [detailProject, setDetailProject] = useState<Project | null>(null)
-  const [hoursSelection, setHoursSelection] = useState<{ member: TeamMember; col: Col } | null>(null)
+  const [hoursSelection, setHoursSelection] = useState<{ member: TeamMember; col: Col; anchor: HTMLButtonElement } | null>(null)
   // Sync detail-open flag naar window zodat de poll-loop pulls kan
   // skippen tijdens een actieve detail-edit (anders zou een refetch
   // de input-velden mid-typing resetten).
@@ -6211,10 +6239,12 @@ export default function PlanningPage() {
   return (
     <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
 
-      {hoursSelection && <WorkloadBreakdown member={hoursSelection.member} col={hoursSelection.col}
+      {hoursSelection && <WorkloadBreakdown key={`${hoursSelection.member.id}:${hoursSelection.col.key}`}
+        member={hoursSelection.member} col={hoursSelection.col} anchor={hoursSelection.anchor}
         contributions={contributionsFor(hoursSelection.member.id, hoursSelection.col)}
         capacity={colCapacity(hoursSelection.member.weeklyCapacity, hoursSelection.member.id)}
-        onClose={() => setHoursSelection(null)} />}
+        onOpenItem={project => { setHoursSelection(null); openDetail(project) }}
+        onClose={() => setHoursSelection(current => current === hoursSelection ? null : current)} />}
 
       {!initialBoardSyncDone && (
         <div role="status" aria-live="polite" style={{ position: 'absolute', inset: 0, zIndex: 80,
@@ -7092,7 +7122,7 @@ export default function PlanningPage() {
                             background: col.isCurrent ? 'var(--accent-light)' : 'transparent', position: 'relative',
                             cursor: 'cell' }}>
                           <WorkloadCell total={total} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={() => toggleExpand(m.id)} expanded={isExp}
-                            onBreakdown={() => setHoursSelection({ member: m, col })} />
+                            onBreakdown={anchor => setHoursSelection({ member: m, col, anchor })} />
                         </div>
                       )
                     })}
@@ -7399,7 +7429,7 @@ export default function PlanningPage() {
                         padding: 2,
                         background: col.isCurrent ? 'var(--accent-light)' : weekend ? 'var(--weekend-bg)' : 'transparent', position: 'relative' }}>
                         <WorkloadCell total={total} capacity={cap} cs={cs} or={or} onToggle={() => toggleExpand(member.id)} expanded={isExp}
-                          onBreakdown={() => setHoursSelection({ member, col })} />
+                          onBreakdown={anchor => setHoursSelection({ member, col, anchor })} />
                       </div>
                     )
                   })}
