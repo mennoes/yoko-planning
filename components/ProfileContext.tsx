@@ -166,7 +166,12 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   async function signOut() {
     if (demo) return
     if (hasSupabase && supabase) {
-      await supabase.auth.signOut()
+      // Log alleen deze browser uit. De standaard Supabase-scope is
+      // 'global' en trekt óók sessies op andere apparaten in. Dat is vooral
+      // vervelend voor collega's die onderweg of vanuit een andere tijdzone
+      // op laptop én telefoon werken: uitloggen op het ene apparaat gooide
+      // het andere er later onverwacht uit.
+      await supabase.auth.signOut({ scope: 'local' })
     } else {
       setProfileState(null)
       saveProfile(null as unknown as UserProfile)
