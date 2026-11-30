@@ -401,7 +401,9 @@ function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClo
     }
     function handleScroll(event: Event) {
       if (event.target instanceof Node && panel?.contains(event.target)) return
-      if (panel?.matches(':popover-open')) panel.hidePopover()
+      // Focusing the popover (or bringing its trigger into view) can itself
+      // queue a scroll event. Keep the panel open and follow the trigger.
+      if (panel?.matches(':popover-open')) reposition()
     }
     reposition()
     window.addEventListener('resize', reposition)
