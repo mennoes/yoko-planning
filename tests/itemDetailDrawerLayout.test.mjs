@@ -10,16 +10,30 @@ test('the Home item popup makes its source agenda immediately visible', () => {
   assert.match(board, /const locatieDelen = \[groupName, parentName\]/)
 })
 
-test('the item popup keeps common fields visible and folds secondary metadata away', () => {
+test('the item popup groups planning separately from team and hours', () => {
+  assert.match(board, /const planningPropertyKeys = new Set\(\['status', 'timeline', 'deadline'\]\)/)
   assert.match(board, /const primaryPropertyKeys = new Set\(\['ownerIds', 'status', 'timeline', 'deadline', 'estHours'\]\)/)
-  assert.match(board, /\{primaryPropertyCols\.map\(propertyCard\)\}/)
+  assert.match(board, /data-testid="item-detail-summary"/)
+  assert.match(board, /data-testid="item-team-hours"/)
+  assert.match(board, /Team &amp; uren/)
+  assert.match(board, /\{planningPropertyCols\.map\(propertyCard\)\}/)
   assert.match(board, /Meer gegevens \(\{secondaryPropertyCols\.length\}\)/)
   assert.match(board, /\{secondaryPropertyCols\.map\(propertyCard\)\}/)
 })
 
-test('the item popup uses a compact hours distribution and description', () => {
-  assert.match(board, /size=\{96\}/)
-  assert.match(board, /Verschuif of vul uren in/)
+test('the item popup uses a compact owner distribution and description', () => {
+  assert.match(board, /data-testid="compact-owner-distribution"/)
+  assert.match(board, /size=\{72\}/)
+  assert.match(board, /Verdeling opgeteld uit de subitems/)
   assert.match(board, /rows=\{3\}/)
   assert.match(board, /minHeight: 78/)
+})
+
+test('a main item exposes its subitems with owners, dates, status and hours', () => {
+  assert.match(board, /data-testid="item-detail-subitems"/)
+  assert.match(board, /const detailSubitems = parentItemId \? \[\] : visibleRecurringSubitems/)
+  assert.match(board, /data-subitem-id=\{sub\.id\}/)
+  assert.match(board, /<UserAvatar memberId=\{ownerId\} size=\{27\}/)
+  assert.match(board, /fmtRange\(sub\.startDate, sub\.endDate\)/)
+  assert.match(board, /updateDetailSubitem\(sub\.id, \{ status \}\)/)
 })

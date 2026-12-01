@@ -2677,33 +2677,27 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
   }
 
   return (
-    <div style={{ marginBottom: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 8 }}>
-        <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>Verdeling</span>
-        <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-          {uitSubitems ? 'Opgeteld uit subitems' : 'Verschuif of vul uren in'}
-        </span>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px', borderRadius: 10, background: 'var(--bg-card)', border: '1px solid var(--border)' }}>
+    <div data-testid="compact-owner-distribution" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border-light)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <DistributionPie
           segments={segments}
           total={total}
-          size={96}
+          size={72}
           interactive={!uitSubitems}
           showAvatars
           innerLabel={`${round1(total)}u`}
           onChange={next => { setLive(next); setHourDrafts(ownerHoursDrafts(owners, next)) }}
           onCommit={commitOwnerHours}
         />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
           {owners.map(oid => {
             const m = liveTeam.find(x => x.id === oid) ?? teamData.members.find(x => x.id === oid)
             if (!m) return null
             const val = live[oid] ?? 0
             const pct = total > 0 ? Math.round((val / total) * 100) : 0
             return (
-              <div key={oid} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5 }}>
-                <span style={{ width: 10, height: 10, borderRadius: 2, background: m.color ?? '#9aa3ad', flexShrink: 0 }} />
+              <div key={oid} style={{ display: 'flex', alignItems: 'center', gap: 7, minHeight: 26, fontSize: 12.5 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 2, background: m.color ?? '#9aa3ad', flexShrink: 0 }} />
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)' }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
                   {completedOwners.has(oid) && (
@@ -2732,7 +2726,7 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
                         event.currentTarget.blur()
                       }
                     }}
-                    style={{ width: 54, height: 30, boxSizing: 'border-box', padding: '3px 6px', borderRadius: 6,
+                    style={{ width: 48, height: 26, boxSizing: 'border-box', padding: '2px 5px', borderRadius: 6,
                       border: '1px solid var(--border)', background: 'var(--bg-base)', color: 'var(--text-primary)',
                       font: 'inherit', fontVariantNumeric: 'tabular-nums', textAlign: 'right', outline: 'none' }} />
                   <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>u · {pct}%</span>
@@ -2742,8 +2736,8 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
             )
           })}
           {nietVerdeeld > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5, color: 'var(--text-muted)' }}>
-              <span style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--border-strong)', flexShrink: 0 }} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, minHeight: 26, fontSize: 12.5, color: 'var(--text-muted)' }}>
+              <span style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--border-strong)', flexShrink: 0 }} />
               <span style={{ flex: 1, minWidth: 0 }}>Nog niemand</span>
               <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
                 {round1(nietVerdeeld)}u · {total > 0 ? Math.round(nietVerdeeld / total * 100) : 0}%
@@ -2751,6 +2745,9 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
             </div>
           )}
         </div>
+      </div>
+      <div style={{ marginTop: 7, fontSize: 10.5, color: 'var(--text-muted)' }}>
+        {uitSubitems ? 'Verdeling opgeteld uit de subitems' : 'Sleep de taart of vul uren per owner in'}
       </div>
     </div>
   )
@@ -2952,9 +2949,32 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
   const accent = accentColor ?? '#579bfc'
   const isGoogle = item.source === 'google'
   const propertyCols = cols.filter(col => !isPersonalColumn(col.key) && col.key !== 'notes')
+  // Planning staat bij planning; team en uren vormen samen één logisch blok.
+  // Daardoor zweven Owners, Est time en Verdeling niet meer als drie losse
+  // kaarten door het venster.
+  const planningPropertyKeys = new Set(['status', 'timeline', 'deadline'])
   const primaryPropertyKeys = new Set(['ownerIds', 'status', 'timeline', 'deadline', 'estHours'])
-  const primaryPropertyCols = propertyCols.filter(col => primaryPropertyKeys.has(col.key))
+  const planningPropertyCols = propertyCols.filter(col => planningPropertyKeys.has(col.key))
   const secondaryPropertyCols = propertyCols.filter(col => !primaryPropertyKeys.has(col.key))
+  const ownerColumn = propertyCols.find(col => col.key === 'ownerIds')
+  const estHoursColumn = propertyCols.find(col => col.key === 'estHours')
+  const detailSubitems = parentItemId ? [] : visibleRecurringSubitems(item.source, item.subitems ?? [])
+  const detailSubitemHours = Math.round(detailSubitems.reduce((sum, sub) => sum + (Number(sub.estHours) || 0), 0) * 10) / 10
+
+  const activeOwnerIds = new Set(liveTeam.filter(member => !member.hidden).map(member => member.id))
+  const distributionOwners = (volledig.uitSubitems && Object.keys(volledig.verdeling).length > 0
+    ? Object.keys(volledig.verdeling)
+    : item.ownerIds ?? []
+  ).filter(id => id && id !== 'unassigned' && activeOwnerIds.has(id))
+  const distributedHours = distributionOwners.reduce((sum, id) => sum + (Number(volledig.verdeling[id]) || 0), 0)
+  const showDistribution = distributionOwners.length >= 2 && volledig.totaal > 0
+
+  function updateDetailSubitem(subitemId: string, patch: Partial<BoardItem>) {
+    const next = (item.subitems ?? []).map(sub => sub.id === subitemId
+      ? { ...sub, ...patch, id: sub.id } as SubItem
+      : sub)
+    onUpdate({ subitems: next })
+  }
 
   const propertyCard = (col: ColumnDef) => (
     <div key={col.key} style={{ display: 'flex', flexDirection: 'column', gap: 6,
@@ -3050,12 +3070,120 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
 
         {/* Body: properties + comments */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px 22px' }}>
-          {/* De vijf gegevens die je steeds nodig hebt staan direct in
-              beeld. Minder gebruikte/agendaspecifieke velden blijven
-              bereikbaar, maar nemen niet standaard een hele rij in. */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 10, marginBottom: 20 }}>
-            {primaryPropertyCols.map(propertyCard)}
+          {/* Eén compacte samenvatting. Links staat wanneer/waar de klus
+              zit; rechts staan owners, totaaluren en hun verdeling bij
+              elkaar. Op een smaller venster vallen de blokken vanzelf
+              onder elkaar. */}
+          <div data-testid="item-detail-summary" style={{
+            display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 330px), 1fr))',
+            gap: 10, alignItems: 'start', marginBottom: 14,
+          }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8 }}>
+              {planningPropertyCols.map(propertyCard)}
+            </div>
+
+            {(ownerColumn || estHoursColumn) && (
+              <section data-testid="item-team-hours" style={{
+                minWidth: 0, padding: '10px 12px', borderRadius: 9,
+                background: 'var(--bg-card)', border: '1px solid var(--border-light)',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                    Team &amp; uren
+                  </span>
+                  <strong style={{ color: 'var(--text-primary)', fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>
+                    {Math.round(volledig.totaal * 10) / 10}u
+                  </strong>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 1fr) minmax(88px, auto)', gap: 10, alignItems: 'start' }}>
+                  {ownerColumn && (
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Owners</div>
+                      <div style={{ minHeight: 34, display: 'flex', alignItems: 'center' }}>
+                        <Cell item={vensterItem} col={ownerColumn} onUpdate={onUpdate} avatarSize={30} />
+                      </div>
+                    </div>
+                  )}
+                  {estHoursColumn && (
+                    <div style={{ minWidth: 88 }}>
+                      <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Est time</div>
+                      <div style={{ minHeight: 34, display: 'flex', alignItems: 'center', fontSize: 14 }}>
+                        <Cell item={vensterItem} col={estHoursColumn} onUpdate={onUpdate} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+                {showDistribution && (
+                  <OwnerDistributionSection
+                    item={volledig.uitSubitems ? { ...item, ownerHours: volledig.verdeling } : item}
+                    owners={distributionOwners}
+                    total={volledig.totaal}
+                    uitSubitems={volledig.uitSubitems}
+                    nietVerdeeld={Math.max(0, Math.round((volledig.totaal - distributedHours) * 10) / 10)}
+                    onUpdate={onUpdate}
+                    completionTarget={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
+                  />
+                )}
+              </section>
+            )}
           </div>
+
+          {detailSubitems.length > 0 && (
+            <section data-testid="item-detail-subitems" style={{
+              marginBottom: 16, borderRadius: 10, overflow: 'hidden',
+              background: 'var(--bg-card)', border: '1px solid var(--border-light)',
+            }}>
+              <div style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderBottom: '1px solid var(--border-light)' }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 7 }}>
+                  <strong style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>Subitems</strong>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{detailSubitems.length}</span>
+                </div>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                  {detailSubitemHours}u totaal
+                </span>
+              </div>
+              <div>
+                {detailSubitems.map((sub, index) => {
+                  const ownerIds = (sub.ownerIds ?? []).filter(id => id && id !== 'unassigned')
+                  const statusOption = STATUS_OPTIONS.find(option => option.label === sub.status) ?? STATUS_OPTIONS[0]
+                  return (
+                    <div key={sub.id} data-subitem-id={sub.id} style={{
+                      display: 'flex', flexWrap: 'wrap', gap: '6px 12px', alignItems: 'center', minHeight: 48, padding: '6px 12px',
+                      borderTop: index === 0 ? 'none' : '1px solid var(--border-light)',
+                      opacity: sub.status === 'Done' ? 0.72 : 1,
+                    }}>
+                      <div style={{ minWidth: 170, flex: '1 1 220px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ width: 3, height: 28, borderRadius: 2, background: statusOption.color || accent, flexShrink: 0 }} />
+                        <span title={sub.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13.5, fontWeight: 650, color: 'var(--text-primary)' }}>
+                          {sub.name}
+                        </span>
+                      </div>
+                      <div title={ownerIds.map(id => liveTeam.find(member => member.id === id)?.name ?? teamData.members.find(member => member.id === id)?.name ?? id).join(', ')}
+                        style={{ display: 'flex', alignItems: 'center', minWidth: 86, flex: '0 1 112px' }}>
+                        {ownerIds.length === 0 ? (
+                          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Geen owner</span>
+                        ) : ownerIds.slice(0, 4).map((ownerId, ownerIndex) => (
+                          <span key={ownerId} style={{ marginLeft: ownerIndex === 0 ? 0 : -7, display: 'inline-flex', borderRadius: '50%', border: '2px solid var(--bg-card)' }}>
+                            <UserAvatar memberId={ownerId} size={27} />
+                          </span>
+                        ))}
+                        {ownerIds.length > 4 && <span style={{ marginLeft: 5, fontSize: 10.5, color: 'var(--text-muted)' }}>+{ownerIds.length - 4}</span>}
+                      </div>
+                      <span title={fmtRange(sub.startDate, sub.endDate)} style={{ minWidth: 105, flex: '0 1 135px', fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {sub.startDate ? fmtRange(sub.startDate, sub.endDate) : 'Geen timeline'}
+                      </span>
+                      <div style={{ height: 30, width: 104, flexShrink: 0 }}>
+                        <StatusCell value={sub.status ?? ''} onChange={status => updateDetailSubitem(sub.id, { status })} ariaLabel={`Status van ${sub.name}`} />
+                      </div>
+                      <strong style={{ width: 48, flexShrink: 0, textAlign: 'right', fontSize: 12.5, color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+                        {Math.round((Number(sub.estHours) || 0) * 10) / 10}u
+                      </strong>
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          )}
 
           {secondaryPropertyCols.length > 0 && (
             <details style={{ margin: '-8px 0 18px' }}>
@@ -3067,36 +3195,6 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
               </div>
             </details>
           )}
-
-          {/* Verdeling — alleen wanneer meerdere eigenaren EN er uren zijn,
-              dan heeft 't visueel iets te zeggen. Anders skip 'm.
-
-              Hier telt de héle klus, niet alleen wat er de komende vijf
-              weken loopt. De rij in de lijst toont bewust wie er nú op
-              zit; in dit venster staat de taart naast het uren-veld, en
-              dan hoort hij daarop uit te komen. Eerder stond er 52u
-              onder een klus van 84.3u zonder dat ergens te zeggen. */}
-          {(() => {
-            // Alleen verborgen accounts eruit: wie je zelf als owner hebt
-            // aangewezen hoort in de verdeling, ook als die gestopt is.
-            const activeIds = new Set(liveTeam.filter(member => !member.hidden).map(member => member.id))
-            const { verdeling, totaal: total, uitSubitems } = volledig
-            const owners = (uitSubitems && Object.keys(verdeling).length > 0
-              ? Object.keys(verdeling)
-              : item.ownerIds ?? []
-            ).filter(id => id && id !== 'unassigned' && activeIds.has(id))
-            if (owners.length < 2 || total <= 0) return null
-            const verdeeld = owners.reduce((som, id) => som + (Number(verdeling[id]) || 0), 0)
-            return <OwnerDistributionSection
-              item={uitSubitems ? { ...item, ownerHours: verdeling } : item}
-              owners={owners}
-              total={total}
-              uitSubitems={uitSubitems}
-              nietVerdeeld={Math.max(0, Math.round((total - verdeeld) * 10) / 10)}
-              onUpdate={onUpdate}
-              completionTarget={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
-            />
-          })()}
 
           <div style={{ marginBottom: 24 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
