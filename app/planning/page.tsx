@@ -754,6 +754,9 @@ function DraggableBar({ project, memberId, team, left, width, colW, small, laneH
     ? CAT_COLOR.vrij
     : (small ? '#D8B62E' : (project.color ?? BOARD_COLORS[project.board] ?? '#888'))
   const ink = planningBarInk(color)
+  const barTextShadow = ink === '#fff'
+    ? '0 1px 2px rgba(0,0,0,0.82), 0 0 1px rgba(0,0,0,0.72)'
+    : '0 1px 1px rgba(255,255,255,0.42)'
   // Multi-owner-visualisatie: bij meerdere eigenaars splitsen we de
   // bar-fill in horizontale segmenten naar verhouding van ownerHours.
   // 't deel WAT JIJ moet doen krijgt de volle item-kleur, andermans
@@ -1104,7 +1107,7 @@ function DraggableBar({ project, memberId, team, left, width, colW, small, laneH
         onMouseLeave={() => setHoverBar(false)}
         style={{ position: 'absolute', top: barTop, left: g.left + 2, width: g.width, height: barH,
           background: multiOwnerGradient ?? color, borderRadius: 4, display: 'flex', alignItems: 'center',
-          overflow: 'hidden', fontSize: small ? 9.5 : 10.5, fontWeight: 500, color: ink,
+          overflow: 'hidden', fontSize: small ? 9.5 : 10.5, fontWeight: 650, color: ink,
           cursor: ghost ? 'grabbing' : 'grab', userSelect: 'none',
           pointerEvents: 'auto',
           border: multiOwnerBorder,
@@ -1136,18 +1139,19 @@ function DraggableBar({ project, memberId, team, left, width, colW, small, laneH
         <span style={{ flex: 1, overflow: 'hidden', paddingLeft: 6, paddingRight: 4, display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', paddingTop: scaleByHours ? 2 : 0,
           // Ruimte vrijhouden voor de strook met gezichten eronder.
           paddingBottom: gezichten.length > 0 ? GEZICHT + 3 : 0,
-          textShadow: ink === '#fff' ? '0 1px 2px rgba(0,0,0,0.45)'
-            : multiOwnerGradient ? '0 0 2px #fff, 0 0 4px #fff' : 'none',
+          color: ink,
+          textShadow: barTextShadow,
           minWidth: 0, marginLeft: titleShift }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
             {isVrij && <span style={{ flexShrink: 0, fontSize: small ? 12 : 14, lineHeight: 1 }} aria-label="Vrij">🌴</span>}
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.15 }}>
+            <span style={{ color: ink, textShadow: barTextShadow, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.15 }}>
               {project.name}
             </span>
             {showInlineContext && (
               <span title={contextLabel} style={{
                 flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap', opacity: ink === '#000' ? 1 : 0.78, fontSize: 9.5, lineHeight: 1.15,
+                color: ink, textShadow: barTextShadow,
+                whiteSpace: 'nowrap', opacity: ink === '#000' ? 1 : 0.9, fontSize: 9.5, lineHeight: 1.15,
               }}>↳ {contextLabel}</span>
             )}
             {project.source === 'google' && <span style={{ width: 12, height: 12, borderRadius: 2, background: 'var(--sup-yellow)', color: '#000', fontSize: 9, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginLeft: 'auto' }}>G</span>}
@@ -1176,13 +1180,15 @@ function DraggableBar({ project, memberId, team, left, width, colW, small, laneH
             project.parentName && project.parentName !== project.name ? (
               <span style={{
                 fontSize: 9.5, fontWeight: 500,
-                opacity: ink === '#000' ? 1 : 0.78, lineHeight: 1.1, marginTop: 1,
+                color: ink, textShadow: barTextShadow,
+                opacity: ink === '#000' ? 1 : 0.9, lineHeight: 1.1, marginTop: 1,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>↳ {project.parentName}</span>
             ) : project.board && (
               <span style={{
                 fontSize: 9.5, fontWeight: 500,
-                opacity: ink === '#000' ? 1 : 0.78, lineHeight: 1.1, marginTop: 1,
+                color: ink, textShadow: barTextShadow,
+                opacity: ink === '#000' ? 1 : 0.9, lineHeight: 1.1, marginTop: 1,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>{getBoardConfig(project.board)?.name ?? project.board}</span>
             )
