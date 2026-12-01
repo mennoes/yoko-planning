@@ -49,3 +49,20 @@ test('the visible save indicator retains errors and offers an explicit retry', (
   assert.match(indicator, /setTimeout/)
   assert.match(indicator, /status\.state === 'error' && <button[^>]+onClick=\{retry\}>Opnieuw<\/button>/)
 })
+
+test('save confirmation accepts reordered JSON object keys but rejects data changes', () => {
+  const board = readFileSync(new URL('../lib/boardStore.ts', import.meta.url), 'utf8')
+  const implementation = board.slice(board.indexOf('function sameConfirmedValue('), board.indexOf('async function pushBoardSnapshot'))
+  const compare = runInNewContext(ts.transpileModule(implementation, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText + '\nsameConfirmedValue')
+  const expected = [{ id: 'a', status: 'Done', ownerHours: { menno: 2, vincent: 1 } }, { id: 'b' }]
+  const readBack = [{ ownerHours: { vincent: 1, menno: 2 }, status: 'Done', id: 'a' }, { id: 'b' }]
+  assert.notEqual(JSON.stringify(expected), JSON.stringify(readBack), 'old check raised an error')
+  assert.equal(compare(readBack, expected), true)
+  assert.equal(compare([...readBack].reverse(), expected), false)
+  assert.equal(compare([{ ...readBack[0], status: '' }, readBack[1]], expected), false)
+  assert.equal(compare([readBack[0]], expected), false)
+  assert.equal(compare(2, 12), false)
+  assert.match(board, /fields\.some\(field => !sameConfirmedValue\(actual\[field\], expected\[field\]\)\)/)
+})
