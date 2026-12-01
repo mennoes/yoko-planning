@@ -19,3 +19,22 @@ export function groupPlanningHours<T extends { hours: number }>(
     })),
   }))
 }
+
+/** Place every contribution once under its actual parent, never by title. */
+export function nestPlanningHours<T, P extends { id: string }>(
+  rows: readonly T[], projectFor: (row: T) => { id: string; parent?: P },
+) {
+  const groups = new Map<string, { id: string; parent?: P; rows: T[] }>()
+  for (const row of rows) {
+    const project = projectFor(row)
+    const id = project.parent?.id ?? project.id
+    let group = groups.get(id)
+    if (!group) {
+      group = { id, rows: [] }
+      groups.set(id, group)
+    }
+    if (project.parent) group.parent = project.parent
+    group.rows.push(row)
+  }
+  return [...groups.values()]
+}

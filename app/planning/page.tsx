@@ -2,7 +2,7 @@
 
 import { changeDeadline } from '@/lib/changeDeadline'
 import PlanningDeadlines from '@/components/PlanningDeadlines'
-import { memo, useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react'
+import { Fragment, memo, useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useMemberPopup } from '@/components/MemberPopup'
@@ -13,7 +13,7 @@ import { BOARD_CONFIGS, type BoardItem } from '@/lib/boards'
 import { getWeekStart, getWeeks, getWeekLabel, BOARD_COLORS, groupsToProjects, countsAsAcceptedWork, blocksWorkCapacity, vrijOwnHours, type Project, type TeamMember } from '@/lib/workload'
 import { placePlanningBars } from '@/lib/planningBarLayout'
 import { positionHoursPopover } from '@/lib/planningHoursPopover'
-import { groupPlanningHours } from '@/lib/planningHoursBreakdown'
+import { groupPlanningHours, nestPlanningHours } from '@/lib/planningHoursBreakdown'
 import { planningBarInk } from '@/lib/planningBarContrast'
 import { setVrijDaysFromProjects, isVrijDayForMember } from '@/lib/vrijDays'
 import { vrijHoursForOverlap } from '@/lib/freeCapacity'
@@ -424,6 +424,15 @@ function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClo
   })
   const groupLabels = { work: 'Werk', meeting: 'Meetings', free: 'Vrij' }
   const groupColors = { work: 'var(--accent)', meeting: CAT_COLOR.meeting, free: CAT_COLOR.vrij }
+  const itemLink = (project: Project, label: string = project.name, heading = false) => (
+    <button type="button" aria-haspopup="dialog" onClick={() => onOpenItem(project)}
+      style={{ border: 0, padding: 0, background: 'transparent', color: 'inherit', font: 'inherit',
+        fontWeight: heading ? 700 : 'inherit', cursor: 'pointer', textAlign: 'left',
+        textDecoration: 'underline', textUnderlineOffset: 2, overflowWrap: 'anywhere' }}>
+      {label}
+    </button>
+  )
+  const agendaName = (project: Project) => getBoardConfig(project.board)?.name ?? project.board
   const format = (n: number) => n.toLocaleString('nl-NL', { maximumFractionDigits: 1 })
   const date = (d: Date) => d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })
   const period = date(col.rangeStart) === date(col.rangeEnd)
@@ -454,21 +463,30 @@ function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClo
                 </span>
               </th>
             </tr>
-            {rows.map(({ contribution: { project, hours }, percent }) => (
-              <tr key={project.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                <td style={{ padding: '5px 8px 6px 0', width: '100%', overflowWrap: 'anywhere' }}>
-                  <button type="button" aria-haspopup="dialog" onClick={() => onOpenItem(project)}
-                    style={{ border: 0, padding: 0, background: 'transparent', color: 'inherit', font: 'inherit',
-                      cursor: 'pointer', textAlign: 'left', textDecoration: 'underline', textUnderlineOffset: 2, overflowWrap: 'anywhere' }}>
-                    {project.name}
-                  </button>
-                  <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{[getBoardConfig(project.board)?.name ?? project.board, project.parentName !== project.name ? project.parentName : null].filter(Boolean).join(' · ')}</div>
-                  <div aria-hidden style={{ height: 3, marginTop: 4, background: 'var(--border)', borderRadius: 2, overflow: 'hidden' }}>
-                    <div style={{ width: `${percent}%`, minWidth: percent > 0 ? 2 : 0, height: '100%', background: groupColors[key] }} />
-                  </div>
-                </td>
-                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{format(hours)} u</td>
-              </tr>
+            {nestPlanningHours(rows, ({ contribution: { project } }) => ({
+              id: project.id, parent: project.parentProject,
+            })).map(({ id, parent, rows: itemRows }) => (
+              <Fragment key={id}>
+                {parent && <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                  <td colSpan={2} style={{ padding: '6px 0 4px', overflowWrap: 'anywhere' }}>
+                    {itemLink(parent, parent.name, true)}
+                    <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{agendaName(parent)}</div>
+                  </td>
+                </tr>}
+                {itemRows.map(({ contribution: { project, hours }, percent }) => (
+                  <tr key={project.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                    <td style={{ padding: `5px 8px 6px ${parent ? 14 : 0}px`, width: '100%', overflowWrap: 'anywhere' }}>
+                      {parent && <span aria-hidden style={{ marginRight: 5, color: 'var(--text-secondary)' }}>↳</span>}
+                      {itemLink(project, parent && project.id === parent.id ? 'Uren op hoofditem' : project.name)}
+                      {!parent && <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{agendaName(project)}</div>}
+                      <div aria-hidden style={{ height: 3, marginTop: 4, background: 'var(--border)', borderRadius: 2, overflow: 'hidden' }}>
+                        <div style={{ width: `${percent}%`, minWidth: percent > 0 ? 2 : 0, height: '100%', background: groupColors[key] }} />
+                      </div>
+                    </td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{format(hours)} u</td>
+                  </tr>
+                ))}
+              </Fragment>
             ))}
           </tbody>
         ))}
