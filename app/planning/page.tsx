@@ -13,6 +13,7 @@ import { BOARD_CONFIGS, type BoardItem } from '@/lib/boards'
 import { getWeekStart, getWeeks, getWeekLabel, BOARD_COLORS, groupsToProjects, countsAsAcceptedWork, blocksWorkCapacity, vrijOwnHours, type Project, type TeamMember } from '@/lib/workload'
 import { placePlanningBars } from '@/lib/planningBarLayout'
 import { positionHoursPopover } from '@/lib/planningHoursPopover'
+import { groupPlanningHours } from '@/lib/planningHoursBreakdown'
 import { planningBarInk } from '@/lib/planningBarContrast'
 import { setVrijDaysFromProjects, isVrijDayForMember } from '@/lib/vrijDays'
 import { vrijHoursForOverlap } from '@/lib/freeCapacity'
@@ -414,6 +415,15 @@ function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClo
     }
   }, [anchor, contributions.length])
   const total = contributionTotal(contributions)
+  const overrides = loadCategoryOverrides()
+  const groups = groupPlanningHours(contributions, ({ project }) => {
+    const override = overrides[project.id]
+    if (blocksWorkCapacity(project, override)) return 'free'
+    return effectiveCategory({ name: project.name, hours: project.estHours, source: project.source }, override) === 'meeting'
+      ? 'meeting' : 'work'
+  })
+  const groupLabels = { work: 'Werk', meeting: 'Meetings', free: 'Vrij' }
+  const groupColors = { work: 'var(--accent)', meeting: CAT_COLOR.meeting, free: CAT_COLOR.vrij }
   const format = (n: number) => n.toLocaleString('nl-NL', { maximumFractionDigits: 1 })
   const date = (d: Date) => d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })
   const period = date(col.rangeStart) === date(col.rangeEnd)
@@ -434,22 +444,34 @@ function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClo
           style={{ border: '1px solid var(--border)', background: 'var(--bg-hover)', color: 'inherit', borderRadius: 6, padding: '4px 9px', cursor: 'pointer' }}>×</button>
       </div>
       <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
-        <thead><tr><th scope="col">Item</th><th scope="col" style={{ textAlign: 'right' }}>Uren</th></tr></thead>
-        <tbody>
-          {[...contributions].sort((a, b) => b.hours - a.hours).map(({ project, hours }) => (
-            <tr key={project.id} style={{ borderTop: '1px solid var(--border)' }}>
-              <td style={{ padding: '5px 8px 5px 0', overflowWrap: 'anywhere' }}>
-                <button type="button" aria-haspopup="dialog" onClick={() => onOpenItem(project)}
-                  style={{ border: 0, padding: 0, background: 'transparent', color: 'inherit', font: 'inherit',
-                    cursor: 'pointer', textAlign: 'left', textDecoration: 'underline', textUnderlineOffset: 2, overflowWrap: 'anywhere' }}>
-                  {project.name}
-                </button>
-                <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{[getBoardConfig(project.board)?.name ?? project.board, project.parentName].filter(Boolean).join(' · ')}</div>
-              </td>
-              <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{format(hours)}</td>
+        {groups.map(({ key, rows }) => (
+          <tbody key={key}>
+            <tr style={{ background: 'var(--bg-hover)' }}>
+              <th scope="rowgroup" colSpan={2} style={{ padding: '5px 6px', fontSize: 12 }}>
+                <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span><span aria-hidden style={{ display: 'inline-block', background: groupColors[key], width: 7, height: 7, borderRadius: '50%', marginRight: 6 }} />{groupLabels[key]}</span>
+                  <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{format(contributionTotal(rows.map(row => row.contribution)))} u</span>
+                </span>
+              </th>
             </tr>
-          ))}
-        </tbody>
+            {rows.map(({ contribution: { project, hours }, percent }) => (
+              <tr key={project.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                <td style={{ padding: '5px 8px 6px 0', width: '100%', overflowWrap: 'anywhere' }}>
+                  <button type="button" aria-haspopup="dialog" onClick={() => onOpenItem(project)}
+                    style={{ border: 0, padding: 0, background: 'transparent', color: 'inherit', font: 'inherit',
+                      cursor: 'pointer', textAlign: 'left', textDecoration: 'underline', textUnderlineOffset: 2, overflowWrap: 'anywhere' }}>
+                    {project.name}
+                  </button>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{[getBoardConfig(project.board)?.name ?? project.board, project.parentName !== project.name ? project.parentName : null].filter(Boolean).join(' · ')}</div>
+                  <div aria-hidden style={{ height: 3, marginTop: 4, background: 'var(--border)', borderRadius: 2, overflow: 'hidden' }}>
+                    <div style={{ width: `${percent}%`, minWidth: percent > 0 ? 2 : 0, height: '100%', background: groupColors[key] }} />
+                  </div>
+                </td>
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{format(hours)} u</td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
         <tfoot><tr style={{ borderTop: '1px solid var(--border)' }}>
           <th scope="row" style={{ paddingTop: 8 }}>Totaal</th>
           <td style={{ textAlign: 'right', fontWeight: 700, paddingTop: 8 }}>{format(total)}</td>
