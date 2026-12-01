@@ -619,6 +619,18 @@ function discardRetiredBoardCache(boardName: string): void {
   window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
 }
 
+function sameConfirmedValue(actual: unknown, expected: unknown): boolean {
+  if (actual === expected) return true
+  // JSONB can return the keys of a subitem object in a different order.
+  // Compare the values, while still checking the order of the subitems array.
+  const normalize = (_key: string, value: unknown): unknown => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+    const record = value as Record<string, unknown>
+    return Object.fromEntries(Object.keys(record).sort().map(key => [key, record[key]]))
+  }
+  return JSON.stringify(actual ?? null, normalize) === JSON.stringify(expected ?? null, normalize)
+}
+
 async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], preferRemoteConflicts = false): Promise<boolean> {
   const fail = (message: string): false => {
     if (typeof window !== 'undefined') {
@@ -854,18 +866,17 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
     // terugleest. Zo wissen we de dirty-vlag nooit op een stille no-op.
     const confirmed = new Map(((writeResult.data ?? []) as Array<Record<string, unknown>>)
       .map(row => [String(row.id), row]))
-    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
     for (const expected of safeRows) {
       const actual = confirmed.get(String(expected.id))
       if (!actual) return fail(`Opslaan van '${String(expected.name ?? 'item')}' kon niet worden bevestigd.`)
       const fields = ['name', 'owner_ids', 'status', 'start_date', 'end_date', 'deadline', 'est_hours', 'notes', 'subitems'] as const
-      if (fields.some(field => !same(actual[field], expected[field]))) {
+      if (fields.some(field => !sameConfirmedValue(actual[field], expected[field]))) {
         return fail(`Opslaan van '${String(expected.name ?? 'item')}' week af van de gevraagde wijziging.`)
       }
       const expectedExtra = (expected.extra ?? {}) as Record<string, unknown>
       const actualExtra = (actual.extra ?? {}) as Record<string, unknown>
       for (const flag of ['nameOverride', 'datesOverride', 'hoursOverride', 'notesOverride', 'deadlineOverride', 'statusOverride'] as const) {
-        if (flag in expectedExtra && !same(actualExtra[flag], expectedExtra[flag])) {
+        if (flag in expectedExtra && !sameConfirmedValue(actualExtra[flag], expectedExtra[flag])) {
           return fail(`Opslaan van '${String(expected.name ?? 'item')}' is niet volledig bevestigd.`)
         }
       }
