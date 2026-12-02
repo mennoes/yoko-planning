@@ -35,6 +35,7 @@ export default function LoginPage() {
   const [mode,     setMode]     = useState<Mode>('password')
   const [email,    setEmail]    = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [isNew,    setIsNew]    = useState(false)
   const [loading,  setLoading]  = useState(false)
   const [message,  setMessage]  = useState<{ text: string; ok: boolean } | null>(null)
@@ -55,51 +56,95 @@ export default function LoginPage() {
     return raw
   }
 
-  async function handleMagicLink() {
-    if (!email) return
-    setLoading(true); setMessage(null)
-    const { error } = await supabase!.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } })
-    setLoading(false)
-    if (error) setMessage({ text: humanAuthError(error.message), ok: false })
-    else       setMessage({ text: `Check je e-mail (${email}) voor de loginlink!`, ok: true })
+  function submittedValue(form: HTMLFormElement | undefined, field: 'email' | 'password', fallback: string): string {
+    if (!form) return fallback
+    const value = new FormData(form).get(field)
+    return typeof value === 'string' ? value : fallback
   }
 
-  async function handlePassword() {
-    if (!email || !password) return
+  async function handleMagicLink(form?: HTMLFormElement) {
+    const submittedEmail = submittedValue(form, 'email', email).trim()
+    setEmail(submittedEmail)
+    if (!submittedEmail) {
+      setMessage({ text: 'Vul je e-mailadres in.', ok: false })
+      return
+    }
+    if (!supabase) {
+      setMessage({ text: 'Inloggen is momenteel niet beschikbaar. Probeer het later opnieuw.', ok: false })
+      return
+    }
     setLoading(true); setMessage(null)
-    const fn = isNew ? supabase!.auth.signUp : supabase!.auth.signInWithPassword
-    const { error } = await fn.call(supabase!.auth, { email, password })
-    setLoading(false)
-    if (error) setMessage({ text: humanAuthError(error.message), ok: false })
-    else if (isNew) setMessage({ text: 'Account aangemaakt! Check je e-mail om te bevestigen.', ok: true })
-    else window.location.href = safeNext
+    try {
+      const { error } = await supabase.auth.signInWithOtp({ email: submittedEmail, options: { emailRedirectTo: window.location.origin } })
+      if (error) setMessage({ text: humanAuthError(error.message), ok: false })
+      else       setMessage({ text: `Check je e-mail (${submittedEmail}) voor de loginlink.`, ok: true })
+    } catch {
+      setMessage({ text: 'De loginserver reageert niet. Controleer je verbinding en probeer opnieuw.', ok: false })
+    } finally {
+      setLoading(false)
+    }
   }
 
-  async function handleReset() {
-    if (!email) { setMessage({ text: 'Vul eerst je e-mailadres in.', ok: false }); return }
+  async function handlePassword(form?: HTMLFormElement) {
+    // Lees bij submit ook rechtstreeks uit het formulier. iOS/Android en
+    // sommige wachtwoordmanagers tonen autofill soms wel in het veld zonder
+    // Reacts onChange af te vuren; voorheen stopte de knop dan geruisloos.
+    const submittedEmail = submittedValue(form, 'email', email).trim()
+    const submittedPassword = submittedValue(form, 'password', password)
+    setEmail(submittedEmail)
+    setPassword(submittedPassword)
+    if (!submittedEmail || !submittedPassword) {
+      setMessage({ text: !submittedEmail ? 'Vul je e-mailadres in.' : 'Vul je wachtwoord in.', ok: false })
+      return
+    }
+    if (!supabase) {
+      setMessage({ text: 'Inloggen is momenteel niet beschikbaar. Probeer het later opnieuw.', ok: false })
+      return
+    }
     setLoading(true); setMessage(null)
-    const { error } = await supabase!.auth.resetPasswordForEmail(email, {
+    try {
+      const result = isNew
+        ? await supabase.auth.signUp({ email: submittedEmail, password: submittedPassword })
+        : await supabase.auth.signInWithPassword({ email: submittedEmail, password: submittedPassword })
+      if (result.error) setMessage({ text: humanAuthError(result.error.message), ok: false })
+      else if (isNew) setMessage({ text: 'Account aangemaakt. Check je e-mail om te bevestigen.', ok: true })
+      else if (!result.data.session) setMessage({ text: 'Inloggen lukte niet volledig. Probeer het nog een keer.', ok: false })
+      else window.location.assign(safeNext)
+    } catch {
+      setMessage({ text: 'De loginserver reageert niet. Controleer je verbinding en probeer opnieuw.', ok: false })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleReset(form?: HTMLFormElement) {
+    const submittedEmail = submittedValue(form, 'email', email).trim()
+    setEmail(submittedEmail)
+    if (!submittedEmail) { setMessage({ text: 'Vul eerst je e-mailadres in.', ok: false }); return }
+    if (!supabase) { setMessage({ text: 'Inloggen is momenteel niet beschikbaar. Probeer het later opnieuw.', ok: false }); return }
+    setLoading(true); setMessage(null)
+    const { error } = await supabase.auth.resetPasswordForEmail(submittedEmail, {
       redirectTo: `${window.location.origin}/auth/reset`,
     })
     setLoading(false)
     if (error) setMessage({ text: humanAuthError(error.message), ok: false })
-    else setMessage({ text: `Reset-link verstuurd naar ${email}. Check je inbox.`, ok: true })
+    else setMessage({ text: `Reset-link verstuurd naar ${submittedEmail}. Check je inbox.`, ok: true })
   }
 
   const inp: React.CSSProperties = {
-    width: '100%', padding: '10px 14px', borderRadius: 8,
+    width: '100%', minHeight: 48, padding: '11px 13px', borderRadius: 10,
     border: '1px solid var(--border)', background: 'var(--bg-card)',
     color: 'var(--text-primary)', fontSize: 14, outline: 'none', boxSizing: 'border-box',
   }
   const btn: React.CSSProperties = {
-    width: '100%', padding: '11px', borderRadius: 8, border: 'none',
+    width: '100%', minHeight: 50, padding: '11px', borderRadius: 10, border: 'none',
     background: 'var(--accent)', color: '#000', fontSize: 15, fontWeight: 800, letterSpacing: '-0.01em',
     cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.7 : 1,
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-base)' }}>
-      <div style={{ width: 380, padding: '40px 36px', background: 'var(--bg-card)', borderRadius: 16, border: '1px solid var(--border)', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}>
+    <div style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'var(--bg-base)' }}>
+      <main style={{ width: '100%', maxWidth: 400, padding: 'clamp(24px, 8vw, 40px) clamp(20px, 7vw, 36px)', background: 'var(--bg-card)', borderRadius: 18, border: '1px solid var(--border)', boxShadow: '0 20px 60px rgba(0,0,0,0.15)' }}>
 
         {/* Logo — centered */}
         <div style={{ marginBottom: 28, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -109,11 +154,11 @@ export default function LoginPage() {
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--sup-yellow)', letterSpacing: '0.32em', textTransform: 'uppercase', marginTop: 8 }}>PLANNING</div>
         </div>
 
-        <h1 style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px', textAlign: 'center' }}>Inloggen</h1>
-        <p style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', margin: '0 0 24px' }}>Studio Yoko planning tool</p>
+        <h1 style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', margin: '0 0 6px', textAlign: 'center' }}>Welkom terug</h1>
+        <p style={{ fontSize: 14, color: 'var(--text-muted)', textAlign: 'center', margin: '0 0 22px' }}>Log in bij de Studio Yoko planning</p>
 
         {/* Mode tabs */}
-        <div style={{ display: 'flex', background: 'var(--overlay-medium)', borderRadius: 8, padding: 3, marginBottom: 20 }}>
+        <div aria-label="Kies een inlogmethode" style={{ display: 'flex', background: 'var(--overlay-medium)', borderRadius: 10, padding: 3, marginBottom: 10 }}>
           {(['magic', 'password'] as Mode[]).map(m => (
             <button key={m} onClick={() => setMode(m)}
               style={{ flex: 1, padding: '7px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600,
@@ -121,44 +166,62 @@ export default function LoginPage() {
                 color: mode === m ? 'var(--text-primary)' : 'var(--text-muted)',
                 boxShadow: mode === m ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
               }}>
-              {m === 'magic' ? '✉️ Magic link' : '🔑 Wachtwoord'}
+              {m === 'magic' ? 'E-maillink' : 'Wachtwoord'}
             </button>
           ))}
         </div>
+        <p style={{ minHeight: 36, margin: '0 0 12px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5, lineHeight: 1.4 }}>
+          {mode === 'password' ? 'Gebruik je e-mailadres en wachtwoord.' : 'Je ontvangt een eenmalige inloglink per e-mail.'}
+        </p>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-            placeholder="E-mailadres" style={inp}
-            onKeyDown={e => e.key === 'Enter' && (mode === 'magic' ? handleMagicLink() : handlePassword())} />
+        <form onSubmit={event => {
+          event.preventDefault()
+          if (!loading) void (mode === 'magic' ? handleMagicLink(event.currentTarget) : handlePassword(event.currentTarget))
+        }} style={{ display: 'flex', flexDirection: 'column', gap: 13 }} noValidate>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, color: 'var(--text-secondary)', fontSize: 13, fontWeight: 700 }}>
+            E-mailadres
+            <input name="email" type="email" value={email} onChange={e => setEmail(e.target.value)}
+              autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false}
+              placeholder="naam@studioyoko.nl" style={inp} />
+          </label>
 
           {mode === 'password' && (
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)}
-              placeholder="Wachtwoord" style={inp}
-              onKeyDown={e => e.key === 'Enter' && handlePassword()} />
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, color: 'var(--text-secondary)', fontSize: 13, fontWeight: 700 }}>
+              Wachtwoord
+              <span style={{ position: 'relative', display: 'block' }}>
+                <input name="password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)}
+                  autoComplete={isNew ? 'new-password' : 'current-password'} placeholder="Je wachtwoord"
+                  style={{ ...inp, paddingRight: 70 }} />
+                <button type="button" onClick={() => setShowPassword(show => !show)} aria-label={showPassword ? 'Wachtwoord verbergen' : 'Wachtwoord tonen'}
+                  style={{ position: 'absolute', right: 7, top: 6, bottom: 6, border: 0, borderRadius: 7, padding: '0 8px', background: 'transparent', color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                  {showPassword ? 'Verberg' : 'Toon'}
+                </button>
+              </span>
+            </label>
           )}
 
-          <button onClick={mode === 'magic' ? handleMagicLink : handlePassword} disabled={loading} style={btn}>
+          <button type="submit" disabled={loading} aria-busy={loading} style={btn}>
             {loading ? 'Even wachten…' : mode === 'magic' ? 'Stuur loginlink' : isNew ? 'Account aanmaken' : 'Inloggen'}
           </button>
 
           {mode === 'password' && (
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-              <button onClick={() => setIsNew(n => !n)}
+              <button type="button" onClick={() => { setIsNew(n => !n); setMessage(null) }}
                 style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 12, padding: 0 }}>
                 {isNew ? 'Al een account? Inloggen' : 'Nog geen account? Registreren'}
               </button>
               {!isNew && (
-                <button onClick={handleReset}
+                <button type="button" onClick={event => void handleReset(event.currentTarget.form ?? undefined)}
                   style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 12, padding: 0, fontWeight: 600, textDecoration: 'underline' }}>
                   Wachtwoord instellen / vergeten
                 </button>
               )}
             </div>
           )}
-        </div>
+        </form>
 
         {message && (
-          <div style={{ marginTop: 16, padding: '10px 14px', borderRadius: 8, fontSize: 13, lineHeight: 1.5,
+          <div role="status" aria-live="polite" style={{ marginTop: 16, padding: '11px 13px', borderRadius: 9, fontSize: 13, lineHeight: 1.5,
             background: message.ok ? 'rgba(0,200,117,0.1)' : 'rgba(226,68,92,0.1)',
             color: message.ok ? '#037f4c' : '#C4453A',
             border: `1px solid ${message.ok ? 'rgba(0,200,117,0.3)' : 'rgba(226,68,92,0.3)'}`,
@@ -168,7 +231,7 @@ export default function LoginPage() {
         )}
 
         <ThemePicker />
-      </div>
+      </main>
     </div>
   )
 }
