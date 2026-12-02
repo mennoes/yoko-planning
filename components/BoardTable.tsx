@@ -34,7 +34,7 @@ import {
   toggleReaction, type CommentThread,
 } from '@/lib/commentsStore'
 import { addRule as addSubitemRule } from '@/lib/subitemRules'
-import { loadGroups, saveGroups, subscribeRemoteBoard, softDeleteItem, hardDeleteItems, softDeleteGroup, pullBoardFromRemote, markItemInProgress, isItemInProgress, purgeNieuwItemPlaceholders, moveItemToBoard, persistItemNesting, persistGoogleSubitemPromotion } from '@/lib/boardStore'
+import { loadGroups, saveGroups, boardUndo, restoreTrashItem, subscribeRemoteBoard, softDeleteItem, hardDeleteItems, softDeleteGroup, pullBoardFromRemote, markItemInProgress, isItemInProgress, purgeNieuwItemPlaceholders, moveItemToBoard, persistItemNesting, persistGoogleSubitemPromotion } from '@/lib/boardStore'
 import { routeOmdenkenNow } from '@/lib/googleClient'
 import { supabase } from '@/lib/supabase'
 import { MentionTextarea } from './MentionTextarea'
@@ -2803,10 +2803,7 @@ export function LinkedItemDetailDrawer({ boardId, parentItemId, subitemId, onClo
         ? { ...sub, ...mergeDetailPatch({ ...subitemAsItem(sub), ...sub, externalLink: sub.externalLink ?? undefined, source: sub.source ?? item.source }, patch) } as SubItem : sub) }
     }) }))
     saveGroups(boardId, next)
-    pushUndo(() => {
-      const current = loadGroups(boardId, [])
-      saveGroups(boardId, current.map(group => ({ ...group, items: group.items.map(item => item.id === parentItemId ? previous : item) })))
-    }, 'Item bijgewerkt')
+    pushUndo(boardUndo(boardId, latest), 'Item bijgewerkt')
   }
   return <GroupCtx.Provider value={{ color: group.color, boardName: config.name, groupName: group.name }}>
     <ItemDetailDrawer item={item} cols={config.columns.filter(col => !col.hidden)} accentColor={group.color}
@@ -3461,7 +3458,9 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
     // Snapshot voor undo — alleen bij geen-bulk en als er daadwerkelijk
     // iets verandert. Subitem-edits (onUpdate met subitems-array) doen we
     // ook mee, anders is een uren-correctie niet terug te draaien.
-    const snapshot = { ...group, items: group.items.map(i => ({ ...i, subitems: i.subitems ? [...i.subitems] : i.subitems })) }
+    // De hele, ongefilterde agenda van vlak vóór deze wijziging: basis voor
+    // een 'ongedaan maken' dat alleen deze ene wijziging terugdraait.
+    const boardBefore = loadGroups(boardId, [])
     onUpdateGroup({
       ...group,
       items: group.items.map(i => {
@@ -3539,7 +3538,7 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
       label = `${target} bijgewerkt`
     }
     // Niet bij bulk — daar is undo via BulkActionBar al iets aparts.
-    if (!bulk) pushUndo(() => onUpdateGroup(snapshot), label)
+    if (!bulk) pushUndo(boardUndo(boardId, boardBefore), label)
   }
   function deleteItem(itemId: string) {
     const removed = group.items.find(i => i.id === itemId)
@@ -3557,6 +3556,7 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
       if (!confirmed) return
     }
     const snapshot = { ...group, items: [...group.items] }
+    const boardBefore = loadGroups(boardId, [])
     onUpdateGroup({ ...group, items: group.items.filter(i => i.id !== itemId) })
     // Lege 'Nieuw item' placeholders: hard-delete (atomair, geen prullenbak —
     // er staat niks in om te herstellen). Echte items: soft-delete via de
@@ -3576,7 +3576,12 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
     } else {
       softDeleteItem(itemId, boardId).then(restoreOnFailure).catch(() => restoreOnFailure(false))
     }
-    pushUndo(() => onUpdateGroup(snapshot), removed ? `'${removed.name}' verwijderd` : 'Item verwijderd')
+    const undoDelete = boardUndo(boardId, boardBefore)
+    pushUndo(() => {
+      undoDelete()
+      // Online staat de rij in de papierbak; daar moet 'ie ook weer uit.
+      restoreTrashItem(itemId).then(() => pullBoardFromRemote(boardId)).catch(() => {})
+    }, removed ? `'${removed.name}' verwijderd` : 'Item verwijderd')
     void idx
   }
   function moveItem(itemId: string, dir: -1 | 1) {
@@ -5477,7 +5482,7 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
       })
       return { ...g, items }
     }))
-    pushUndo(() => onChange(snapshot), `'${sub.name || 'Subitem'}' verplaatst naar '${doelNaam}'`)
+    pushUndo(boardUndo(boardId, snapshot), `'${sub.name || 'Subitem'}' verplaatst naar '${doelNaam}'`)
   }
 
   async function unnestSubitemHere(subitemId: string, parentItemId: string, fromGroupId: string, toGroupId: string) {
@@ -5555,7 +5560,7 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
       }
       return next
     }))
-    pushUndo(() => onChange(snapshot), `'${sub.name || 'Subitem'}' is nu een los item`)
+    pushUndo(boardUndo(boardId, snapshot), `'${sub.name || 'Subitem'}' is nu een los item`)
   }
 
   // Sleep een item van de ene groep naar de andere. Aangeroepen vanuit de
@@ -5857,7 +5862,12 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
       // Zelfde regel als de losse verwijderknop: mislukt 't, zet alles terug.
       softDeleteItem(id, boardId).then(ok => { if (!ok) onChange(snapshot) }).catch(() => onChange(snapshot))
     }
-    pushUndo(() => onChange(snapshot), `${count} item${count === 1 ? '' : 's'} verwijderd`)
+    const undoBulkDelete = boardUndo(boardId, snapshot)
+    pushUndo(() => {
+      undoBulkDelete()
+      void Promise.all(topLevelIdsToDelete.map(id => restoreTrashItem(id).catch(() => false)))
+        .then(() => pullBoardFromRemote(boardId)).catch(() => {})
+    }, `${count} item${count === 1 ? '' : 's'} verwijderd`)
     clearSelection()
   }
   function toggleSort(key: string) {
@@ -6205,7 +6215,7 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
             const snapshot=groups
             onChange(changeDeadline(groups,itemId,subitemId,date))
             void logItemActivity(itemId,'wijzigde de deadline',date,{field:'deadline',boardId,after:date})
-            pushUndo(()=>onChange(snapshot),'Deadline gewijzigd')
+            pushUndo(boardUndo(boardId,snapshot),'Deadline gewijzigd')
           }}
           onMoveItem={(itemId, startDate, endDate, subitemId) => {
             // Datums verzetten vanuit de tijdlijn. Alleen start/eind — geen
@@ -6232,7 +6242,7 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
               { field: 'startDate', boardId, itemName: item.name,
                 before: { startDate: doel.startDate, endDate: doel.endDate },
                 after:  { startDate, endDate } })
-            pushUndo(() => onChange(snapshot), `'${doel.name || 'Item'}' verzet`)
+            pushUndo(boardUndo(boardId, snapshot), `'${doel.name || 'Item'}' verzet`)
           }} />
       )}
       <div style={weergave === 'tijdlijn'

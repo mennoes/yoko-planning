@@ -8,6 +8,7 @@ import { preserveStoredHistory } from './googleMeetingHistory'
 import { emitBoardSaveStatus } from './boardSaveStatus'
 import { logItemActivity } from './itemActivity'
 import { mergeBoardRowAgainstRemote } from './boardRowMerge'
+import { revertBoardChange } from './boardUndo'
 
 // Filtert dubbele subitems eruit. Door historische sync-bugs én oude
 // migraties van Google-id-vormen (it_g_{ev.id} → it_g_{iCalUID}) konden
@@ -256,7 +257,38 @@ export function saveGroups(boardName: string, groups: BoardGroup[], options: { b
   }))
 }
 
+/** Maakt een 'ongedaan maken' voor de actie die zojuist is opgeslagen.
+ *  Aanroepen ná saveGroups, met de staat van vlak vóór de actie. Bij het
+ *  uitvoeren draait alleen die ene actie terug in de dan actuele agenda;
+ *  wat collega's intussen wijzigden blijft staan. */
+export function boardUndo(boardName: string, before: BoardGroup[]): () => void {
+  const after = loadGroups(boardName, [])
+  return () => saveGroups(boardName, revertBoardChange(loadGroups(boardName, []), before, after))
+}
+
 // ─── Remote sync ─────────────────────────────────────────────────────────────
+// Verschil tussen de databaseklok en de klok van dit apparaat (ms). Wie het
+// laatst schreef wordt bepaald met `updated_at`; sinds migratie 0046 zet de
+// database die zelf. De eigen 'wijziging staat klaar sinds'-stempel komt van
+// dit apparaat en rekenen we hiermee om, zodat een computer waarvan de klok
+// voor- of achterloopt geen conflicten meer onterecht wint of verliest.
+const CLOCK_OFFSET_KEY = 'yoko-server-clock-offset'
+function serverClockOffset(): number {
+  try {
+    const value = Number(localStorage.getItem(CLOCK_OFFSET_KEY))
+    return Number.isFinite(value) ? value : 0
+  } catch { return 0 }
+}
+function noteServerClock(serverIso: unknown, requestedAt: number, receivedAt: number): void {
+  const server = typeof serverIso === 'string' ? Date.parse(serverIso) : NaN
+  if (!Number.isFinite(server)) return
+  // De database stempelt ergens tussen versturen en ontvangen.
+  const offset = Math.round(server - (requestedAt + receivedAt) / 2)
+  // Zonder migratie 0046 is `updated_at` onze eigen kloktijd van vlak vóór
+  // het versturen; dat geeft hooguit de netwerkvertraging en telt als 0.
+  try { localStorage.setItem(CLOCK_OFFSET_KEY, String(Math.abs(offset) < 5000 ? 0 : offset)) } catch {}
+}
+
 type GoogleDbRow = {
   id?: string
   source?: string | null
@@ -832,7 +864,7 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
       // veranderd. Een laptop van gisteren kan zo nooit een latere Done-
       // status of timeline van de werk-pc terugzetten.
       const remoteWinsConflicts = preferRemoteConflicts
-        || (Number.isFinite(remoteUpdatedAt) && pendingSince > 0 && remoteUpdatedAt > pendingSince)
+        || (Number.isFinite(remoteUpdatedAt) && pendingSince > 0 && remoteUpdatedAt > pendingSince + serverClockOffset())
       safeRows[index] = mergeBoardRowAgainstRemote(row, baselineRow, stored, remoteWinsConflicts)
     }
 
@@ -855,7 +887,8 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
         dismissed,
       )
     }
-    const columns = 'id, name, owner_ids, status, start_date, end_date, deadline, est_hours, notes, subitems, extra'
+    const columns = 'id, name, owner_ids, status, start_date, end_date, deadline, est_hours, notes, subitems, extra, updated_at'
+    const requestedAt = Date.now()
     let writeResult = safeRows.length > 0
       ? await supabase.from('board_items').upsert(safeRows, { onConflict: 'id' })
           .select(columns)
@@ -896,6 +929,7 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
     // terugleest. Zo wissen we de dirty-vlag nooit op een stille no-op.
     const confirmed = new Map(((writeResult.data ?? []) as Array<Record<string, unknown>>)
       .map(row => [String(row.id), row]))
+    if (safeRows.length > 0) noteServerClock(confirmed.get(String(safeRows[0].id))?.updated_at, requestedAt, Date.now())
     for (const expected of safeRows) {
       const actual = confirmed.get(String(expected.id))
       if (!actual) return fail(`Opslaan van '${String(expected.name ?? 'item')}' kon niet worden bevestigd.`)

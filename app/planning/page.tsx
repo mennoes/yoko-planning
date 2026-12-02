@@ -8,7 +8,7 @@ import Link from 'next/link'
 import { useMemberPopup } from '@/components/MemberPopup'
 import { useUndo } from '@/components/UndoContext'
 import teamData          from '@/data/team.json'
-import { loadGroups, saveGroups, addDays, BOARD_NAMES, moveItemToBoard, subscribeRemoteBoard, pullBoardFromRemote, softDeleteItem, restoreTrashItem } from '@/lib/boardStore'
+import { loadGroups, saveGroups, boardUndo, addDays, BOARD_NAMES, moveItemToBoard, subscribeRemoteBoard, pullBoardFromRemote, softDeleteItem, restoreTrashItem } from '@/lib/boardStore'
 import { BOARD_CONFIGS, type BoardItem } from '@/lib/boards'
 import { getWeekStart, getWeeks, getWeekLabel, BOARD_COLORS, groupsToProjects, countsAsAcceptedWork, blocksWorkCapacity, vrijOwnHours, type Project, type TeamMember } from '@/lib/workload'
 import { placePlanningBars } from '@/lib/planningBarLayout'
@@ -5398,10 +5398,8 @@ export default function PlanningPage() {
     }
     setAllGroups(prev => ({ ...prev, ...updates }))
     logActivity('Mass-shift toegepast', `${shiftPicked.size} project(en)`, `${shiftDays > 0 ? '+' : ''}${shiftDays} dagen`)
-    pushUndo(() => {
-      for (const [board, groups] of Object.entries(before)) saveGroups(board, groups)
-      setAllGroups(prev => ({ ...prev, ...before }))
-    })
+    const undoShift = Object.entries(before).map(([board, groups]) => boardUndo(board, groups))
+    pushUndo(() => { for (const undo of undoShift) undo() })
     setShiftOpen(false); setShiftPicked(new Set())
   }
 
@@ -5965,10 +5963,7 @@ export default function PlanningPage() {
         body:        project.name,
       }).catch(() => {})
     }
-    pushUndo(() => {
-      saveGroups(boardName, before)
-      setAllGroups(prev => ({ ...prev, [boardName]: before }))
-    }, `'${project.name}': ${fromName} → ${toName}`)
+    pushUndo(boardUndo(boardName, before), `'${project.name}': ${fromName} → ${toName}`)
   }
   function handleDeadlineChange(project:Project,date:string) {
     const board=project.board
@@ -5984,7 +5979,7 @@ export default function PlanningPage() {
     saveGroups(board,next)
     setAllGroups(prev=>({...prev,[board]:next}))
     void logItemActivity(itemId,'wijzigde de deadline',date,{field:'deadline',boardId:board,after:date})
-    pushUndo(()=>{saveGroups(board,before);setAllGroups(prev=>({...prev,[board]:before}))},'Deadline gewijzigd')
+    pushUndo(boardUndo(board,before),'Deadline gewijzigd')
   }
 
   function handleDetailUpdate(project: Project, newStart: string | null, newEnd: string | null, extra?: Partial<{ estHours: number; notes: string; contactpersoon: string; journal: import("@/lib/boards").JournalEntry[]; ownerHours: Record<string, number>; ownerIds: string[]; links: import("@/lib/boards").ItemLink[]; startTime: string | null; endTime: string | null; status: string; hiddenFromPlanning: boolean }> & Record<string, unknown>) {
@@ -6065,11 +6060,8 @@ export default function PlanningPage() {
       return { ...prev, startDate: newStart, endDate: newEnd, ...colorPatch,
         ...(extra ? { ownerIds: extra.ownerIds ?? prev.ownerIds, estHours: extra.estHours ?? prev.estHours, ownerHours: extra.ownerHours ?? prev.ownerHours, status: (extra.status as Project['status']) ?? prev.status } : {}) }
     })
-    pushUndo(() => {
-      saveGroups(boardName, before)
-      setAllGroups(prev => ({ ...prev, [boardName]: before }))
-      setDetailProject(null)
-    })
+    const undoUpdate = boardUndo(boardName, before)
+    pushUndo(() => { setDetailProject(null); undoUpdate() })
   }
 
   // Same per-member completion events as Home and To do's. Do not change
@@ -6161,10 +6153,11 @@ export default function PlanningPage() {
     if (isTopLevelRemoval) softDeleteItem(origItemId, boardName).catch(() => {})
     logActivity('Project verwijderd', project.name)
     setDetailProject(null)
+    const undoDelete = boardUndo(boardName, before)
     pushUndo(() => {
-      saveGroups(boardName, before)
-      setAllGroups(prev => ({ ...prev, [boardName]: before }))
-      if (isTopLevelRemoval) restoreTrashItem(origItemId).catch(() => {})
+      undoDelete()
+      // De rij staat online in de papierbak; pas na herstel dáár is 'ie terug.
+      if (isTopLevelRemoval) restoreTrashItem(origItemId).then(() => pullBoardFromRemote(boardName)).catch(() => {})
     }, `'${project.name}' verwijderd`)
   }
 
@@ -6193,10 +6186,7 @@ export default function PlanningPage() {
     setAllGroups(prev => ({ ...prev, [boardName]: groupsAfter }))
     logActivity('Project gedupliceerd', cloneName)
     setDetailProject(null)
-    pushUndo(() => {
-      saveGroups(boardName, groupsBefore)
-      setAllGroups(prev => ({ ...prev, [boardName]: groupsBefore }))
-    }, `'${cloneName}' gedupliceerd`)
+    pushUndo(boardUndo(boardName, groupsBefore), `'${cloneName}' gedupliceerd`)
   }
 
   // Breedte van de namenkolom is instelbaar: lange namen en de extra
