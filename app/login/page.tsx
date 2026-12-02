@@ -25,11 +25,10 @@ export default function LoginPage() {
     if (!supabase) return
     supabase.auth.getSession().then(({ data }) => {
       if (data.session?.user) router.replace(safeNext)
+    }).catch(() => {
+      // Het formulier blijft bruikbaar; een bestaande sessie herkennen is
+      // alleen een gemak en mag een nieuwe login nooit blokkeren.
     })
-    const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_IN' && session?.user) router.replace(safeNext)
-    })
-    return () => data.subscription.unsubscribe()
   }, [router, safeNext])
 
   const [mode,     setMode]     = useState<Mode>('password')
@@ -62,6 +61,25 @@ export default function LoginPage() {
     return typeof value === 'string' ? value : fallback
   }
 
+  async function authRequest<T>(request: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('AUTH_TIMEOUT')), 12_000)
+    })
+    try {
+      return await Promise.race([request, timeout])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
+  function authRequestError(error: unknown): string {
+    if (error instanceof Error && error.message === 'AUTH_TIMEOUT') {
+      return 'Inloggen bleef hangen in de mobiele browser. Sluit andere Yoko-tabbladen en probeer opnieuw.'
+    }
+    return 'De loginserver reageert niet. Controleer je verbinding en probeer opnieuw.'
+  }
+
   async function handleMagicLink(form?: HTMLFormElement) {
     const submittedEmail = submittedValue(form, 'email', email).trim()
     setEmail(submittedEmail)
@@ -75,11 +93,11 @@ export default function LoginPage() {
     }
     setLoading(true); setMessage(null)
     try {
-      const { error } = await supabase.auth.signInWithOtp({ email: submittedEmail, options: { emailRedirectTo: window.location.origin } })
+      const { error } = await authRequest(supabase.auth.signInWithOtp({ email: submittedEmail, options: { emailRedirectTo: window.location.origin } }))
       if (error) setMessage({ text: humanAuthError(error.message), ok: false })
       else       setMessage({ text: `Check je e-mail (${submittedEmail}) voor de loginlink.`, ok: true })
-    } catch {
-      setMessage({ text: 'De loginserver reageert niet. Controleer je verbinding en probeer opnieuw.', ok: false })
+    } catch (error) {
+      setMessage({ text: authRequestError(error), ok: false })
     } finally {
       setLoading(false)
     }
@@ -103,15 +121,15 @@ export default function LoginPage() {
     }
     setLoading(true); setMessage(null)
     try {
-      const result = isNew
-        ? await supabase.auth.signUp({ email: submittedEmail, password: submittedPassword })
-        : await supabase.auth.signInWithPassword({ email: submittedEmail, password: submittedPassword })
+      const result = await authRequest(isNew
+        ? supabase.auth.signUp({ email: submittedEmail, password: submittedPassword })
+        : supabase.auth.signInWithPassword({ email: submittedEmail, password: submittedPassword }))
       if (result.error) setMessage({ text: humanAuthError(result.error.message), ok: false })
       else if (isNew) setMessage({ text: 'Account aangemaakt. Check je e-mail om te bevestigen.', ok: true })
       else if (!result.data.session) setMessage({ text: 'Inloggen lukte niet volledig. Probeer het nog een keer.', ok: false })
       else window.location.assign(safeNext)
-    } catch {
-      setMessage({ text: 'De loginserver reageert niet. Controleer je verbinding en probeer opnieuw.', ok: false })
+    } catch (error) {
+      setMessage({ text: authRequestError(error), ok: false })
     } finally {
       setLoading(false)
     }

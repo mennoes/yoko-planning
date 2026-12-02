@@ -19,6 +19,8 @@ test('login never fails silently when fields or the server are unavailable', () 
   assert.match(login, /Vul je wachtwoord in\./)
   assert.match(login, /De loginserver reageert niet\./)
   assert.match(login, /role="status" aria-live="polite"/)
+  assert.match(login, /AUTH_TIMEOUT/)
+  assert.match(login, /Inloggen bleef hangen in de mobiele browser\./)
 })
 
 test('the login card fits a narrow mobile viewport and exposes submit progress', () => {
@@ -26,4 +28,9 @@ test('the login card fits a narrow mobile viewport and exposes submit progress',
   assert.match(login, /width: '100%', maxWidth: 400/)
   assert.match(login, /type="submit" disabled=\{loading\} aria-busy=\{loading\}/)
   assert.match(login, /Wachtwoord tonen/)
+})
+
+test('the login page does not navigate from a second auth-state callback', () => {
+  assert.doesNotMatch(login, /onAuthStateChange/)
+  assert.match(login, /Promise\.race\(\[request, timeout\]\)/)
 })

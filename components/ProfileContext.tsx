@@ -107,7 +107,11 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         clearAuthCache()
         setIsAuthenticated(true)
         registerLoginDevice(session)
-        loadFromSupabase(session.user.id)
+        // Geen Supabase-query starten binnen de auth-callback zelf. Auth-js
+        // houdt hier nog een browserslot vast; vooral iOS/PWA kon daardoor
+        // signInWithPassword eindeloos laten wachten. De volgende task draait
+        // pas nadat de SIGNED_IN-callback en het slot volledig klaar zijn.
+        window.setTimeout(() => { void loadFromSupabase(session.user.id) }, 0)
       }
       if (event === 'TOKEN_REFRESHED' && session?.user) {
         // Token refresh kan op een nieuw user-id wijzen (zeldzaam) en in
