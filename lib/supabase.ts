@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type LockFunc } from '@supabase/supabase-js'
 
 const url    = process.env.NEXT_PUBLIC_SUPABASE_URL  ?? ''
 const key    = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ''
@@ -12,8 +12,25 @@ const bypass = process.env.NEXT_PUBLIC_BYPASS_AUTH === 'true'
 // turned on.
 const hasConfig = !!(url && key)
 
+// Auth-js gebruikt normaal de Web Locks API om meerdere tabbladen rond één
+// sessie te synchroniseren. Op mobiele Safari/Chrome en geïnstalleerde PWA's
+// kan zo'n lock na backgrounden als zombie blijven hangen; daarna wacht elke
+// login oneindig zonder request of foutmelding. Mobiel heeft meer aan een
+// werkende sessie dan aan cross-tab serialisatie, dus daar voeren we de auth-
+// handeling direct uit. Desktop behoudt de standaard veilige tab-lock.
+const skipMobileAuthLock = typeof window !== 'undefined' && (
+  /Android|iPhone|iPad|iPod/i.test(window.navigator.userAgent)
+  || window.matchMedia?.('(display-mode: standalone)').matches
+)
+const directAuthLock: LockFunc = async (_name, _acquireTimeout, fn) => fn()
+
 export const supabase = hasConfig
-  ? createClient(url, key, { auth: { flowType: 'implicit', persistSession: true, autoRefreshToken: true } })
+  ? createClient(url, key, { auth: {
+      flowType: 'implicit',
+      persistSession: true,
+      autoRefreshToken: true,
+      ...(skipMobileAuthLock ? { lock: directAuthLock } : {}),
+    } })
   : null
 
 export const hasSupabase  = hasConfig                    // legacy export — keep

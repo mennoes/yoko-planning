@@ -91,7 +91,7 @@ export default function LoginPage() {
       setMessage({ text: 'Inloggen is momenteel niet beschikbaar. Probeer het later opnieuw.', ok: false })
       return
     }
-    setLoading(true); setMessage(null)
+    setLoading(true); setMessage({ text: 'Loginlink aanvragen…', ok: true })
     try {
       const { error } = await authRequest(supabase.auth.signInWithOtp({ email: submittedEmail, options: { emailRedirectTo: window.location.origin } }))
       if (error) setMessage({ text: humanAuthError(error.message), ok: false })
@@ -119,7 +119,7 @@ export default function LoginPage() {
       setMessage({ text: 'Inloggen is momenteel niet beschikbaar. Probeer het later opnieuw.', ok: false })
       return
     }
-    setLoading(true); setMessage(null)
+    setLoading(true); setMessage({ text: 'Inloggen… je sessie wordt veilig opgeslagen.', ok: true })
     try {
       const result = await authRequest(isNew
         ? supabase.auth.signUp({ email: submittedEmail, password: submittedPassword })

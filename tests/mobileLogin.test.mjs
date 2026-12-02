@@ -21,6 +21,7 @@ test('login never fails silently when fields or the server are unavailable', () 
   assert.match(login, /role="status" aria-live="polite"/)
   assert.match(login, /AUTH_TIMEOUT/)
   assert.match(login, /Inloggen bleef hangen in de mobiele browser\./)
+  assert.match(login, /Inloggen… je sessie wordt veilig opgeslagen\./)
 })
 
 test('the login card fits a narrow mobile viewport and exposes submit progress', () => {
