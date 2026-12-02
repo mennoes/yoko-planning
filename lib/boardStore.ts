@@ -8,6 +8,7 @@ import { preserveStoredHistory } from './googleMeetingHistory'
 import { emitBoardSaveStatus } from './boardSaveStatus'
 import { logItemActivity } from './itemActivity'
 import { mergeBoardRowAgainstRemote } from './boardRowMerge'
+import { revertBoardChange } from './boardUndo'
 
 // Filtert dubbele subitems eruit. Door historische sync-bugs én oude
 // migraties van Google-id-vormen (it_g_{ev.id} → it_g_{iCalUID}) konden
@@ -211,6 +212,7 @@ export function saveGroups(boardName: string, groups: BoardGroup[], options: { b
           localStorage.removeItem(dirtyKey(boardName))
           try { sessionStorage.removeItem(dirtySessionKey(boardName)) } catch {}
           emitBoardSaveStatus({ boardName, state: 'saved' })
+          schedulePull(boardName)
         }
       }).catch(error => emitBoardSaveStatus({
         boardName,
@@ -243,6 +245,10 @@ export function saveGroups(boardName: string, groups: BoardGroup[], options: { b
       localStorage.removeItem(dirtyKey(boardName))
       try { sessionStorage.removeItem(dirtySessionKey(boardName)) } catch {}
       emitBoardSaveStatus({ boardName, state: 'saved' })
+      // De save heeft online alleen onze eigen velden geschreven. Haal daarna
+      // de samengevoegde staat op, zodat wijzigingen van collega's die
+      // tijdens het bewerken binnenkwamen ook hier zichtbaar worden.
+      schedulePull(boardName)
     }
   }).catch(error => emitBoardSaveStatus({
     boardName,
@@ -251,7 +257,38 @@ export function saveGroups(boardName: string, groups: BoardGroup[], options: { b
   }))
 }
 
+/** Maakt een 'ongedaan maken' voor de actie die zojuist is opgeslagen.
+ *  Aanroepen ná saveGroups, met de staat van vlak vóór de actie. Bij het
+ *  uitvoeren draait alleen die ene actie terug in de dan actuele agenda;
+ *  wat collega's intussen wijzigden blijft staan. */
+export function boardUndo(boardName: string, before: BoardGroup[]): () => void {
+  const after = loadGroups(boardName, [])
+  return () => saveGroups(boardName, revertBoardChange(loadGroups(boardName, []), before, after))
+}
+
 // ─── Remote sync ─────────────────────────────────────────────────────────────
+// Verschil tussen de databaseklok en de klok van dit apparaat (ms). Wie het
+// laatst schreef wordt bepaald met `updated_at`; sinds migratie 0046 zet de
+// database die zelf. De eigen 'wijziging staat klaar sinds'-stempel komt van
+// dit apparaat en rekenen we hiermee om, zodat een computer waarvan de klok
+// voor- of achterloopt geen conflicten meer onterecht wint of verliest.
+const CLOCK_OFFSET_KEY = 'yoko-server-clock-offset'
+function serverClockOffset(): number {
+  try {
+    const value = Number(localStorage.getItem(CLOCK_OFFSET_KEY))
+    return Number.isFinite(value) ? value : 0
+  } catch { return 0 }
+}
+function noteServerClock(serverIso: unknown, requestedAt: number, receivedAt: number): void {
+  const server = typeof serverIso === 'string' ? Date.parse(serverIso) : NaN
+  if (!Number.isFinite(server)) return
+  // De database stempelt ergens tussen versturen en ontvangen.
+  const offset = Math.round(server - (requestedAt + receivedAt) / 2)
+  // Zonder migratie 0046 is `updated_at` onze eigen kloktijd van vlak vóór
+  // het versturen; dat geeft hooguit de netwerkvertraging en telt als 0.
+  try { localStorage.setItem(CLOCK_OFFSET_KEY, String(Math.abs(offset) < 5000 ? 0 : offset)) } catch {}
+}
+
 type GoogleDbRow = {
   id?: string
   source?: string | null
@@ -483,7 +520,12 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
   }
 
   // A request started before an edit must never replace that edit on arrival.
-  if (localStorage.getItem(dirtyKey(boardName)) || localStorage.getItem(key(boardName)) !== localAtReadStart) return false
+  if (localStorage.getItem(dirtyKey(boardName)) || localStorage.getItem(key(boardName)) !== localAtReadStart) {
+    // Niet weggooien: de wijziging van de collega staat nog steeds online.
+    // Probeer het opnieuw zodra de eigen save is afgerond.
+    schedulePull(boardName, LOCAL_WRITE_LOCK_MS)
+    return false
+  }
   if (groups.length === 0) return false  // remote is empty — keep local fallback
   // Stempel de tijd waarop we de remote-staat hebben gezien. pushBoard-
   // ToRemote gebruikt die als cutoff voor stale-deletes — rijen NA deze
@@ -567,6 +609,14 @@ export function pushBoardToRemote(boardName: string, groups: BoardGroup[], optio
     const raw = localStorage.getItem(dirtyKey(boardName)) ? localStorage.getItem(key(boardName)) : null
     const latest = raw ? JSON.parse(raw) as BoardGroup[] : groups
     const ok = await pushBoardSnapshot(boardName, latest, options.preferRemoteConflicts === true)
+    // Wat zojuist is bevestigd, is de nieuwe baseline, ook als er intussen
+    // alweer een nieuwere lokale wijziging klaarstaat. Anders ziet de
+    // volgende save onze eigen vorige save aan voor een wijziging van iemand
+    // anders en kan die een tweede snelle edit op hetzelfde veld terugdraaien.
+    // (Een opgeruimde, verwijderde agenda heeft geen cache meer.)
+    if (ok && raw && localStorage.getItem(key(boardName)) !== null) {
+      localStorage.setItem(pulledKey(boardName), raw)
+    }
     // `latest` kan nieuwer zijn dan het snapshot van deze queued caller.
     // Als juist die nieuwste staat succesvol is opgeslagen, is de write
     // geslaagd. De saveGroups-caller wist dirty alleen wanneer zijn eigen
@@ -660,12 +710,22 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
     }
   }
 
-  // Upsert groups
+  // Upsert groups — alleen wat we zelf hebben gewijzigd t.o.v. de laatst
+  // geziene online staat. Eerder schreef iedere item-save álle groepen
+  // opnieuw weg, waardoor een verouderde tab de hernoemde, verplaatste of
+  // ingeklapte groep van een collega stilletjes terugzette.
+  const baselineGroups = new Map<string, string>()
+  try {
+    const raw = localStorage.getItem(pulledKey(boardName))
+    if (raw) (JSON.parse(raw) as BoardGroup[]).forEach((g, gi) => {
+      baselineGroups.set(g.id, JSON.stringify([g.name, g.color ?? '#9aadbd', g.collapsed ?? false, gi]))
+    })
+  } catch {}
   const groupRows = groups.map((g, gi) => ({
     id: g.id, board_id: boardName, name: g.name,
     color: g.color ?? '#9aadbd', collapsed: g.collapsed ?? false, position: gi,
-  }))
-  if (groupRows.length > 0) {
+  })).filter(row => baselineGroups.get(row.id) !== JSON.stringify([row.name, row.color, row.collapsed, row.position]))
+  if (groups.length > 0) {
     const parentState = await ensureBoardParentExists(boardName)
     if (parentState === 'retired') {
       discardRetiredBoardCache(boardName)
@@ -675,8 +735,10 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
       return fail(`Agenda '${boardName}' voorbereiden mislukt; de groepen zijn niet opgeslagen.`)
     }
   }
-  const { error: gErr } = await supabase.from('board_groups').upsert(groupRows, { onConflict: 'id' })
-  if (gErr) return fail(`Groepen opslaan mislukt: ${gErr.message}`)
+  if (groupRows.length > 0) {
+    const { error: gErr } = await supabase.from('board_groups').upsert(groupRows, { onConflict: 'id' })
+    if (gErr) return fail(`Groepen opslaan mislukt: ${gErr.message}`)
+  }
 
   // Upsert items — maar alleen die we DAADWERKELIJK gewijzigd hebben
   // t.o.v. onze pulled-baseline. Eerder pushten we elke item uit de
@@ -802,7 +864,7 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
       // veranderd. Een laptop van gisteren kan zo nooit een latere Done-
       // status of timeline van de werk-pc terugzetten.
       const remoteWinsConflicts = preferRemoteConflicts
-        || (Number.isFinite(remoteUpdatedAt) && pendingSince > 0 && remoteUpdatedAt > pendingSince)
+        || (Number.isFinite(remoteUpdatedAt) && pendingSince > 0 && remoteUpdatedAt > pendingSince + serverClockOffset())
       safeRows[index] = mergeBoardRowAgainstRemote(row, baselineRow, stored, remoteWinsConflicts)
     }
 
@@ -825,7 +887,8 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
         dismissed,
       )
     }
-    const columns = 'id, name, owner_ids, status, start_date, end_date, deadline, est_hours, notes, subitems, extra'
+    const columns = 'id, name, owner_ids, status, start_date, end_date, deadline, est_hours, notes, subitems, extra, updated_at'
+    const requestedAt = Date.now()
     let writeResult = safeRows.length > 0
       ? await supabase.from('board_items').upsert(safeRows, { onConflict: 'id' })
           .select(columns)
@@ -866,6 +929,7 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
     // terugleest. Zo wissen we de dirty-vlag nooit op een stille no-op.
     const confirmed = new Map(((writeResult.data ?? []) as Array<Record<string, unknown>>)
       .map(row => [String(row.id), row]))
+    if (safeRows.length > 0) noteServerClock(confirmed.get(String(safeRows[0].id))?.updated_at, requestedAt, Date.now())
     for (const expected of safeRows) {
       const actual = confirmed.get(String(expected.id))
       if (!actual) return fail(`Opslaan van '${String(expected.name ?? 'item')}' kon niet worden bevestigd.`)
@@ -1282,15 +1346,16 @@ export async function persistGoogleSubitemPromotion(
   return !parentError
 }
 
-const channelByBoard: Record<string, ReturnType<NonNullable<typeof supabase>['channel']>> = {}
+type BoardChannel = { channel: ReturnType<NonNullable<typeof supabase>['channel']>; refs: number }
+const channelByBoard: Record<string, BoardChannel> = {}
 
 // Debounce realtime-triggered pulls. 150ms is genoeg om een batch
 // (zoals Google-sync van 50 items) te dedupen zonder zichtbare delay
 // voor een enkele timeline-edit. Eerder stond dit op 600ms — dat voelde
 // na elke collega-edit traag.
 const pullTimers: Record<string, ReturnType<typeof setTimeout>> = {}
-// Per-bord write-lock: na een lokale save (delete, edit, prune) blokkeren
-// we realtime-pulls 3 seconden lang. Anders kan een pull binnen 150ms een
+// Per-bord write-lock: na een lokale save (delete, edit, prune) stellen
+// we realtime-pulls 3 seconden uit. Anders kan een pull binnen 150ms een
 // item-rij ophalen vlak voordat softDeleteItem de deleted_at heeft gezet
 // — de rij komt dan even terug en verdwijnt pas na de volgende sync.
 // Vooral merkbaar bij batch-deletes (pruning van lege 'Nieuw item' rijen).
@@ -1299,24 +1364,49 @@ const LOCAL_WRITE_LOCK_MS = 3000
 export function markBoardLocalWrite(boardName: string): void {
   lastLocalWriteAt[boardName] = Date.now()
 }
-function schedulePull(boardName: string) {
-  if (pullTimers[boardName]) return
+function schedulePull(boardName: string, delayMs = 150) {
+  if (typeof window === 'undefined' || pullTimers[boardName]) return
   pullTimers[boardName] = setTimeout(() => {
     delete pullTimers[boardName]
-    if (Date.now() - (lastLocalWriteAt[boardName] ?? 0) < LOCAL_WRITE_LOCK_MS) return
+    // Uitstellen, niet overslaan. Eerder verviel de pull hier helemaal: een
+    // wijziging van een collega die binnen 3 seconden na een eigen edit
+    // binnenkwam, was dan pas zichtbaar bij het volgende realtime-event.
+    const lockLeft = LOCAL_WRITE_LOCK_MS - (Date.now() - (lastLocalWriteAt[boardName] ?? 0))
+    if (lockLeft > 0) { schedulePull(boardName, lockLeft + 50); return }
     pullBoardFromRemote(boardName).catch(() => {})
-  }, 150)
+  }, delayMs)
 }
 
+// Eén kanaal per bord, gedeeld door alle afnemers (AppShell, Planning,
+// het detailpaneel). Het kanaal sluit pas wanneer de láátste afnemer stopt.
+// Zonder deze telling sloot de pagina die het kanaal toevallig als eerste
+// opende 'm bij het wegnavigeren ook voor de rest van de app, en kwamen
+// wijzigingen van collega's daarna niet meer live binnen.
 export function subscribeRemoteBoard(boardName: string): () => void {
   if (!supabase) return () => {}
-  if (channelByBoard[boardName]) return () => {}
-  const ch = supabase.channel(`board:${boardName}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'board_items',  filter: `board_id=eq.${boardName}` }, () => schedulePull(boardName))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'board_groups', filter: `board_id=eq.${boardName}` }, () => schedulePull(boardName))
-    .subscribe()
-  channelByBoard[boardName] = ch
-  return () => { supabase!.removeChannel(ch); delete channelByBoard[boardName] }
+  let entry = channelByBoard[boardName]
+  if (!entry) {
+    const channel = supabase.channel(`board:${boardName}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'board_items',  filter: `board_id=eq.${boardName}` }, () => schedulePull(boardName))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'board_groups', filter: `board_id=eq.${boardName}` }, () => schedulePull(boardName))
+      .subscribe(status => {
+        // Events van vóór de (her)verbinding worden niet nagestuurd — na een
+        // slapende laptop of een weggevallen wifi dus één keer bijlezen.
+        if (status === 'SUBSCRIBED') schedulePull(boardName)
+      })
+    entry = channelByBoard[boardName] = { channel, refs: 0 }
+  }
+  entry.refs += 1
+  const owned = entry
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    owned.refs -= 1
+    if (owned.refs > 0 || channelByBoard[boardName] !== owned) return
+    delete channelByBoard[boardName]
+    void supabase!.removeChannel(owned.channel)
+  }
 }
 
 // ─── Move one item to another board ───────────────────────────────────────────

@@ -48,3 +48,49 @@ test('een latere remote edit wint wanneer beide apparaten dezelfde velden wijzig
   assert.equal(merged.end_date, '2026-12-12')
   assert.equal(merged.extra.datesOverride, true)
 })
+
+test('twee collega\'s die elk een ander subitem aanpassen behouden allebei hun wijziging', () => {
+  const sub = (id, status, startDate) => ({ id, name: id, status, startDate, endDate: startDate, ownerIds: [] })
+  const baseline = { id: 'ad', subitems: [sub('a', '', '2026-12-01'), sub('b', '', '2026-12-02')], extra: {} }
+  const local = { ...baseline, subitems: [sub('a', '', '2026-12-01'), sub('b', '', '2026-12-09')] }
+  const remote = { ...baseline, subitems: [sub('a', 'Done', '2026-12-01'), sub('b', '', '2026-12-02')] }
+
+  const merged = mergeBoardRowAgainstRemote(local, baseline, remote)
+
+  assert.equal(merged.subitems.find(s => s.id === 'a').status, 'Done')
+  assert.equal(merged.subitems.find(s => s.id === 'b').startDate, '2026-12-09')
+})
+
+test('een door een collega toegevoegd subitem overleeft een lokale subitem-edit, een lokaal verwijderd subitem blijft weg', () => {
+  const sub = (id, name = id) => ({ id, name, status: '', startDate: null, endDate: null, ownerIds: [] })
+  const baseline = { id: 'ad', subitems: [sub('a'), sub('b')], extra: {} }
+  const local = { ...baseline, subitems: [sub('a', 'hernoemd')] }
+  const remote = { ...baseline, subitems: [sub('a'), sub('b'), sub('c')] }
+
+  const merged = mergeBoardRowAgainstRemote(local, baseline, remote)
+
+  assert.equal(merged.subitems.map(s => s.id).join(','), 'a,c')
+  assert.equal(merged.subitems[0].name, 'hernoemd')
+})
+
+test('een andere sleutelvolgorde uit JSONB telt niet als wijziging van een collega', () => {
+  const baseline = { id: 'ad', subitems: [{ id: 'a', name: 'Edit', status: '', startDate: '2026-12-01' }], extra: {} }
+  const local = { ...baseline, subitems: [{ id: 'a', name: 'Edit', status: 'Done', startDate: '2026-12-01' }] }
+  const remote = { ...baseline, subitems: [{ startDate: '2026-12-01', status: '', name: 'Edit', id: 'a' }] }
+
+  // remoteWinsConflicts: online wint alleen bij een échte wijziging aan beide kanten.
+  const merged = mergeBoardRowAgainstRemote(local, baseline, remote, true)
+
+  assert.equal(merged.subitems[0].status, 'Done')
+})
+
+test('bij voorrang voor online wint de collega alleen op het subitem-veld dat beide wijzigden', () => {
+  const baseline = { id: 'ad', subitems: [{ id: 'a', name: 'Edit', status: '', estHours: 2 }], extra: {} }
+  const local = { ...baseline, subitems: [{ id: 'a', name: 'Edit', status: 'Stuck', estHours: 6 }] }
+  const remote = { ...baseline, subitems: [{ id: 'a', name: 'Edit', status: 'Done', estHours: 2 }] }
+
+  const merged = mergeBoardRowAgainstRemote(local, baseline, remote, true)
+
+  assert.equal(merged.subitems[0].status, 'Done')
+  assert.equal(merged.subitems[0].estHours, 6)
+})
