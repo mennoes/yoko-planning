@@ -973,6 +973,8 @@ function DraggableBar({ project, memberId, team, left, width, colW, small, laneH
       window.removeEventListener('mouseup', onUp)
       if (typeof window !== 'undefined') {
         (window as unknown as { __yokoDragActive?: boolean }).__yokoDragActive = false
+        // Na de eigen drag-save: updates die tijdens het slepen binnenkwamen.
+        window.setTimeout(resumeBoardRefresh, 0)
       }
       if (!dragRef.current) return
       const targetId = reassignRef.current
@@ -2757,6 +2759,7 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
             window.removeEventListener('mouseup', onUp)
             if (typeof window !== 'undefined') {
               (window as unknown as { __yokoDragActive?: boolean }).__yokoDragActive = false
+              window.setTimeout(resumeBoardRefresh, 0)
             }
             onDragMove(b.p, origStart, origEnd)
             clearHL()
@@ -3181,6 +3184,37 @@ function MeetingCluster({ meetings, width, height, onPick }: { meetings: Project
 }
 
 // ─── Detail panel ─────────────────────────────────────────────────────────────
+/** Basis voor iedere save: de actuele opgeslagen staat, niet de React-state.
+ *  Tijdens een open detailpaneel of een sleepactie slaat de planning
+ *  binnenkomende updates bewust over; `allGroups` kan dan achterlopen op wat
+ *  een collega intussen heeft gewijzigd. Wie die verouderde kopie opslaat,
+ *  zet het werk van die collega terug. */
+function latestGroups(boardName: string, rendered: Record<string, BoardGroup[]>): BoardGroup[] {
+  return loadGroups(boardName, rendered[boardName] ?? [])
+}
+
+/** Een planningbalk voor een subitem heet `{itemId}__si{index}`, met de index
+ *  uit de getoonde staat. In de actuele staat kan dat subitem op een andere
+ *  plek staan (subitems worden op datum gesorteerd opgeslagen). Zoek 'm
+ *  daarom op id terug; -1 wanneer het subitem intussen is verwijderd. */
+function currentSubIndex(project: Project, rendered: BoardGroup[], latest: BoardGroup[], parentId: string, index: number): number {
+  const parentIn = (groups: BoardGroup[]) => {
+    for (const group of groups) for (const item of group.items) if (item.id === parentId) return item
+    return undefined
+  }
+  const id = project.completionSubitemId ?? parentIn(rendered)?.subitems?.[index]?.id
+  if (!id) return index
+  return (parentIn(latest)?.subitems ?? []).findIndex(sub => sub.id === id)
+}
+
+/** Haalt de overgeslagen updates in zodra detailpaneel en sleepactie klaar zijn. */
+function resumeBoardRefresh(): void {
+  const w = window as unknown as { __yokoDragActive?: boolean; __yokoDetailOpen?: boolean; __yokoRefreshSkipped?: boolean }
+  if (w.__yokoDragActive || w.__yokoDetailOpen || !w.__yokoRefreshSkipped) return
+  w.__yokoRefreshSkipped = false
+  window.dispatchEvent(new CustomEvent('yoko-board-update'))
+}
+
 function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicate, onDelete }: {
   project: Project
   allGroups: Record<string, BoardGroup[]>
@@ -3971,12 +4005,14 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
                     onChange={(e) => {
                       const targetGroupId = e.target.value
                       if (!targetGroupId || targetGroupId === currentGroup.id) return
-                      const item = currentGroup.items.find(i => i.id === rawItemId)
-                      if (!item) return
-                      const nextGroups = boardGroups.map(g => {
-                        if (g.id === currentGroup.id) return { ...g, items: g.items.filter(i => i.id !== rawItemId) }
-                        if (g.id === targetGroupId)   return { ...g, items: [...g.items, item] }
-                        return g
+                      // Verplaats in de actuele staat; het paneel toont een momentopname.
+                      const latest = loadGroups(project.board, boardGroups)
+                      const item = latest.flatMap(g => g.items).find(i => i.id === rawItemId)
+                      if (!item || !latest.some(g => g.id === targetGroupId)) return
+                      const nextGroups = latest.map(g => {
+                        const without = g.items.filter(i => i.id !== rawItemId)
+                        if (g.id === targetGroupId) return { ...g, items: [...without, item] }
+                        return without.length === g.items.length ? g : { ...g, items: without }
                       })
                       saveGroups(project.board, nextGroups)
                     }}
@@ -4708,6 +4744,7 @@ export default function PlanningPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return
     (window as unknown as { __yokoDetailOpen?: boolean }).__yokoDetailOpen = detailProject !== null
+    if (detailProject === null) resumeBoardRefresh()
     return () => { (window as unknown as { __yokoDetailOpen?: boolean }).__yokoDetailOpen = false }
   }, [detailProject])
   // Klik-positie van de laatste bar-klik. Detail-popup positioneert zich
@@ -5193,7 +5230,10 @@ export default function PlanningPage() {
       // Niet refreshen tijdens een drag of open detail-panel — anders
       // snapt allGroups halverwege weg en raakt de input/de drag z'n
       // staat kwijt.
-      if (w.__yokoDragActive || w.__yokoDetailOpen) return
+      if (w.__yokoDragActive || w.__yokoDetailOpen) {
+        (w as { __yokoRefreshSkipped?: boolean }).__yokoRefreshSkipped = true
+        return
+      }
       refresh()
     }
     window.addEventListener('yoko-board-update', onBoardUpdate)
@@ -5341,8 +5381,8 @@ export default function PlanningPage() {
       const board = project.board
       const itemId = project.id.slice(board.length + 2)
       if (!updates[board]) {
-        updates[board] = (allGroups[board] ?? []).map(g => ({ ...g, items: g.items.map(i => ({ ...i })) }))
-        before[board]  = allGroups[board] ?? []
+        before[board]  = latestGroups(board, allGroups)
+        updates[board] = before[board].map(g => ({ ...g, items: g.items.map(i => ({ ...i })) }))
       }
       for (const g of updates[board]) {
         for (const i of g.items) {
@@ -5793,13 +5833,15 @@ export default function PlanningPage() {
     // de date-update dan op de juiste subitem, niet op de parent.
     const subMatch = rawId.match(/^(.+)__si(\d+)$/)
     const apply = (s: string | null, e: string | null) => {
-      const groups = (allGroups[boardName] ?? []).map(g => ({
+      const latest = latestGroups(boardName, allGroups)
+      const subIndex = subMatch ? currentSubIndex(project, allGroups[boardName] ?? [], latest, subMatch[1], Number(subMatch[2])) : -1
+      const groups = latest.map(g => ({
         ...g,
         items: g.items.map(i => {
           if (subMatch) {
             if (i.id !== subMatch[1]) return i
             const subs = (i.subitems ?? []).map((sub, idx) =>
-              idx === Number(subMatch[2])
+              idx === subIndex
                 ? { ...sub, startDate: s, endDate: e }
                 : sub,
             )
@@ -5832,13 +5874,15 @@ export default function PlanningPage() {
       startTime: project.startTime ?? null, endTime: project.endTime ?? null,
     }
     const apply = (s: string, e: string, st: string | null, et: string | null) => {
-      const groups = (allGroups[boardName] ?? []).map(g => ({
+      const latest = latestGroups(boardName, allGroups)
+      const subIndex = subMatch ? currentSubIndex(project, allGroups[boardName] ?? [], latest, subMatch[1], Number(subMatch[2])) : -1
+      const groups = latest.map(g => ({
         ...g,
         items: g.items.map(i => {
           if (subMatch) {
             if (i.id !== subMatch[1]) return i
             const subs = (i.subitems ?? []).map((sub, idx) =>
-              idx === Number(subMatch[2])
+              idx === subIndex
                 ? { ...sub, startDate: s, endDate: e, startTime: st, endTime: et }
                 : sub,
             )
@@ -5863,19 +5907,20 @@ export default function PlanningPage() {
     const boardName  = project.board
     const rawId      = project.id.slice(boardName.length + 2)
     const subMatch   = rawId.match(/^(.+)__si(\d+)$/)
-    const before = allGroups[boardName] ?? []
+    const before = latestGroups(boardName, allGroups)
     const apply = (replaceFrom: string, replaceWith: string) => {
       const swapOwners = (prev: string[]) => {
         const hasNew = prev.includes(replaceWith)
         return prev.flatMap(o => o === replaceFrom ? (hasNew ? [] : [replaceWith]) : [o])
       }
-      const groups = (allGroups[boardName] ?? []).map(g => ({
+      const latest = latestGroups(boardName, allGroups)
+      const groups = latest.map(g => ({
         ...g,
         items: g.items.map(i => {
           // Subitem-afgeleide drag → eigenaar op de juiste subitem swappen.
           if (subMatch) {
             if (i.id !== subMatch[1]) return i
-            const idx = Number(subMatch[2])
+            const idx = currentSubIndex(project, allGroups[boardName] ?? [], latest, subMatch[1], Number(subMatch[2]))
             const subs = (i.subitems ?? []).map((sub, j) => {
               if (j !== idx) return sub
               const prev = sub.ownerIds ?? []
@@ -5956,11 +6001,13 @@ export default function PlanningPage() {
     // de update op de juiste plek landt (subitem-object i.p.v. top-level).
     const subMatch   = rawIdPart.match(/^(.+)__si(\d+)$/)
     const parentId   = subMatch ? subMatch[1] : rawIdPart
-    const subIdx     = subMatch ? parseInt(subMatch[2], 10) : -1
-    const isSubitem  = subIdx >= 0
+    const isSubitem  = !!subMatch
     // A second checkbox click can arrive before React has rendered the first.
     // Merge into the latest saved snapshot, not the previous render's board.
     const before = loadGroups(boardName, allGroups[boardName] ?? [])
+    const subIdx     = subMatch
+      ? currentSubIndex(project, allGroups[boardName] ?? [], before, parentId, parseInt(subMatch[2], 10))
+      : -1
     const updatedGroups = before.map(g => ({
       ...g,
       items: g.items.map(i => {
@@ -6045,7 +6092,7 @@ export default function PlanningPage() {
   function handleDetailDelete(project: Project) {
     const boardName = project.board
     let   origItemId = project.id.slice(boardName.length + 2)
-    const before = allGroups[boardName] ?? []
+    const before = latestGroups(boardName, allGroups)
     if (before.length === 0) {
       // Board niet geladen — niets te doen. Sluit alleen de popup.
       setDetailProject(null)
@@ -6068,7 +6115,7 @@ export default function PlanningPage() {
     const isTopLevelRemoval = !siMatch
     if (siMatch) {
       const parentId = siMatch[1]
-      const subIdx   = parseInt(siMatch[2], 10)
+      const subIdx   = currentSubIndex(project, allGroups[boardName] ?? [], before, parentId, parseInt(siMatch[2], 10))
       groupsAfter = before.map(g => ({
         ...g,
         items: g.items.map(i => {
@@ -6124,7 +6171,7 @@ export default function PlanningPage() {
   function handleDetailDuplicate(project: Project) {
     const boardName = project.board
     const origItemId = project.id.slice(boardName.length + 2)
-    const groupsBefore = allGroups[boardName] ?? []
+    const groupsBefore = latestGroups(boardName, allGroups)
     const newCloneId = 'd-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
     let cloneName = project.name
     const groupsAfter = groupsBefore.map(g => {
@@ -7643,7 +7690,7 @@ export default function PlanningPage() {
           allGroups={allGroups}
           onClose={() => { setNewItemOpen(false); setNewItemDefaults(null) }}
           onCreate={(boardName, item, groupId) => {
-            const cur = allGroups[boardName] ?? []
+            const cur = latestGroups(boardName, allGroups)
             // Specifieke groep gekozen? Drop daar. Anders eerste groep,
             // of een nieuwe als 't bord leeg is.
             let next: BoardGroup[]
