@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const planning = readFileSync(new URL('../app/planning/page.tsx', import.meta.url), 'utf8')
+const styles = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8')
 
 test('planning workload circles use larger view presets', () => {
   assert.match(planning, /return \{ cs: 90, or: 41, hh: 116, av: 58 \}/)
@@ -25,10 +26,17 @@ test('the cell and its item breakdown use the same contributions and total', () 
 })
 
 test('meetings use compact clickable rows without parent headings or bars', () => {
-  const compact = planning.match(/key === 'meeting' \? rows\.map([\s\S]*?) : nestPlanningHours/)?.[1]
+  const compact = planning.match(/key === 'meeting' \? rows\.map([\s\S]*?) : projects\.map/)?.[1]
   assert.ok(compact)
-  assert.match(compact, /itemLink\(project, project\.name, 'compact'\)/)
-  assert.match(compact, /format\(hours\)/)
-  assert.doesNotMatch(compact, /parent|percent|agendaName/)
-  assert.match(planning, /variant === 'compact' \? \{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'/)
+  assert.match(compact, /itemRow\(project, hours\)/)
+  assert.doesNotMatch(compact, /parent|comparison|agendaName/)
+  assert.match(styles, /\.planning-hours-section--meeting \.planning-hours-label \{.*text-overflow: ellipsis/)
+})
+
+test('hours popover uses a capacity summary and clickable, nested project rows without underlines', () => {
+  const popover = planning.split('function WorkloadBreakdown')[1].split('const WorkloadCell')[0]
+  assert.match(popover, /planning-hours-capacity[\s\S]*planning-hours-meter/)
+  assert.match(popover, /itemRow\(parent \?\? [\s\S]*planning-hours-children[\s\S]*itemRow\(project, hours,/)
+  assert.match(popover, /aria-haspopup="dialog" onClick=\{\(\) => onOpenItem\(project\)\}/)
+  assert.match(styles, /\.planning-hours-row \{[^}]*text-decoration: none/)
 })

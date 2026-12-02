@@ -2,7 +2,7 @@
 
 import { changeDeadline } from '@/lib/changeDeadline'
 import PlanningDeadlines from '@/components/PlanningDeadlines'
-import { Fragment, memo, useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react'
+import { Fragment, memo, useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useMemberPopup } from '@/components/MemberPopup'
@@ -423,91 +423,64 @@ function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClo
       ? 'meeting' : 'work'
   })
   const groupLabels = { work: 'Werk', meeting: 'Meetings', free: 'Vrij' }
-  const groupColors = { work: 'var(--accent)', meeting: CAT_COLOR.meeting, free: CAT_COLOR.vrij }
-  const itemLink = (project: Project, label: string = project.name, variant: 'normal' | 'heading' | 'compact' = 'normal') => (
-    <button type="button" aria-haspopup="dialog" onClick={() => onOpenItem(project)}
-      title={variant === 'compact' ? label : undefined}
-      style={{ border: 0, padding: 0, background: 'transparent', color: 'inherit', font: 'inherit',
-        fontWeight: variant === 'heading' ? 700 : 'inherit', cursor: 'pointer', textAlign: 'left',
-        textDecoration: 'underline', textUnderlineOffset: 2, overflowWrap: 'anywhere',
-        ...(variant === 'compact' ? { minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : {}),
-      }}>
-      {label}
-    </button>
-  )
+  const groupColors = { work: CAT_COLOR.maken, meeting: CAT_COLOR.meeting, free: CAT_COLOR.vrij }
   const agendaName = (project: Project) => getBoardConfig(project.board)?.name ?? project.board
   const format = (n: number) => n.toLocaleString('nl-NL', { maximumFractionDigits: 1 })
+  const sections = groups.map(({ key, rows }) => ({
+    key, rows, total: rows.reduce((sum, { contribution }) => sum + contribution.hours, 0),
+    projects: key === 'meeting' ? [] : nestPlanningHours(rows, ({ contribution: { project } }) => ({
+      id: project.id, parent: project.parentProject,
+    })).map(item => ({ ...item, hours: item.rows.reduce((sum, { contribution }) => sum + contribution.hours, 0) }))
+      .sort((a, b) => b.hours - a.hours),
+  }))
+  const workloadScale = Math.max(1, capacity, sections.reduce((sum, section) => sum + section.total, 0))
+  const itemRow = (project: Project, hours: number, label = project.name, comparison?: number) => (
+    <button type="button" className="planning-hours-row" aria-haspopup="dialog" onClick={() => onOpenItem(project)}
+      title={`${project.name} · ${agendaName(project)}`}>
+      <span className="planning-hours-label">{label}</span>
+      {comparison !== undefined && <span className="planning-hours-comparison" aria-hidden="true">
+        <span style={{ width: `${comparison}%` }} />
+      </span>}
+      <span className="planning-hours-number">{format(hours)} u</span>
+    </button>
+  )
   const date = (d: Date) => d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })
   const period = date(col.rangeStart) === date(col.rangeEnd)
     ? date(col.rangeStart) : `${date(col.rangeStart)} – ${date(col.rangeEnd)}`
   return (
-    <div ref={ref} popover="auto" role="dialog" aria-labelledby="planning-hours-title"
-      onToggle={event => { if (event.newState === 'closed') onClose() }}
-      style={{ position: 'fixed', inset: 'auto', margin: 0, boxSizing: 'border-box',
-        width: 'min(352px, calc(100vw - 16px))', maxHeight: 'min(380px, calc(100dvh - 16px))', overflowY: 'auto',
-        padding: 12, borderRadius: 9, border: '1px solid var(--border-strong)',
-        background: 'var(--bg-base)', color: 'var(--text-primary)', boxShadow: '0 6px 22px #0003' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
-        <div>
-          <h2 id="planning-hours-title" style={{ margin: 0, fontSize: 15 }}>{member.name} · {period} {col.rangeStart.getFullYear()}</h2>
-          <p style={{ margin: '4px 0 10px', fontSize: 12, color: 'var(--text-secondary)' }}>{format(total)} uur ingepland · {format(capacity)} uur capaciteit</p>
+    <div ref={ref} popover="auto" role="dialog" aria-labelledby="planning-hours-title" className="planning-hours"
+      onToggle={event => { if (event.newState === 'closed') onClose() }}>
+      <header className="planning-hours-header">
+        <h2 id="planning-hours-title">{member.name}<small>{period} {col.rangeStart.getFullYear()}</small></h2>
+        <button type="button" className="planning-hours-close" aria-label="Sluit urenspecificatie" onClick={() => ref.current?.hidePopover()}>×</button>
+      </header>
+      <div className="planning-hours-content">
+        <p className="planning-hours-capacity"><strong>{format(total)}</strong><span>/ {format(capacity)} uur</span></p>
+        <div className="planning-hours-meter" aria-hidden="true">
+          {sections.map(({ key, total }) => <span key={key} style={{ width: `${total / workloadScale * 100}%`, background: groupColors[key] }} />)}
         </div>
-        <button type="button" autoFocus aria-label="Sluit urenspecificatie" onClick={() => ref.current?.hidePopover()}
-          style={{ border: '1px solid var(--border)', background: 'var(--bg-hover)', color: 'inherit', borderRadius: 6, padding: '4px 9px', cursor: 'pointer' }}>×</button>
-      </div>
-      <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
-        {groups.map(({ key, rows }) => (
-          <tbody key={key}>
-            <tr style={{ background: 'var(--bg-hover)' }}>
-              <th scope="rowgroup" colSpan={2} style={{ padding: '5px 6px', fontSize: 12 }}>
-                <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                  <span><span aria-hidden style={{ display: 'inline-block', background: groupColors[key], width: 7, height: 7, borderRadius: '50%', marginRight: 6 }} />{groupLabels[key]}</span>
-                  <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{format(contributionTotal(rows.map(row => row.contribution)))} u</span>
-                </span>
-              </th>
-            </tr>
-            {key === 'meeting' ? rows.map(({ contribution: { project, hours } }) => (
-              <tr key={project.id}>
-                <td colSpan={2} style={{ padding: '2px 6px' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 8,
-                    alignItems: 'baseline', fontSize: 12, lineHeight: 1.35, color: 'var(--text-secondary)' }}>
-                    {itemLink(project, project.name, 'compact')}
-                    <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{format(hours)} u</span>
-                  </div>
-                </td>
-              </tr>
-            )) : nestPlanningHours(rows, ({ contribution: { project } }) => ({
-              id: project.id, parent: project.parentProject,
-            })).map(({ id, parent, rows: itemRows }) => (
-              <Fragment key={id}>
-                {parent && <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                  <td colSpan={2} style={{ padding: '6px 0 4px', overflowWrap: 'anywhere' }}>
-                    {itemLink(parent, parent.name, 'heading')}
-                    <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{agendaName(parent)}</div>
-                  </td>
-                </tr>}
-                {itemRows.map(({ contribution: { project, hours }, percent }) => (
-                  <tr key={project.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: `5px 8px 6px ${parent ? 14 : 0}px`, width: '100%', overflowWrap: 'anywhere' }}>
-                      {parent && <span aria-hidden style={{ marginRight: 5, color: 'var(--text-secondary)' }}>↳</span>}
-                      {itemLink(project, parent && project.id === parent.id ? 'Uren op hoofditem' : project.name)}
-                      {!parent && <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{agendaName(project)}</div>}
-                      <div aria-hidden style={{ height: 3, marginTop: 4, background: 'var(--border)', borderRadius: 2, overflow: 'hidden' }}>
-                        <div style={{ width: `${percent}%`, minWidth: percent > 0 ? 2 : 0, height: '100%', background: groupColors[key] }} />
-                      </div>
-                    </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{format(hours)} u</td>
-                  </tr>
-                ))}
-              </Fragment>
-            ))}
-          </tbody>
+        {sections.map(({ key, rows, projects, total: sectionTotal }) => (
+          <section className={`planning-hours-section planning-hours-section--${key}`} key={key}
+            style={{ '--planning-hours-category': groupColors[key] } as CSSProperties}>
+            <h3><span>{groupLabels[key]}</span><span className="planning-hours-number">{format(sectionTotal)} u</span></h3>
+            <ul className="planning-hours-list">
+              {key === 'meeting' ? rows.map(({ contribution: { project, hours } }) => (
+                <li key={project.id}>{itemRow(project, hours)}</li>
+              )) : projects.map(({ id, parent, rows: itemRows, hours }) => (
+                <li key={id} className="planning-hours-project">
+                  {itemRow(parent ?? itemRows[0].contribution.project, hours, undefined,
+                    key === 'work' && projects.length > 1 && projects[0].hours > 0 ? hours / projects[0].hours * 100 : undefined)}
+                  {parent && <ul className="planning-hours-children">
+                    {itemRows.map(({ contribution: { project, hours } }) => (
+                      <li key={project.id}>{itemRow(project, hours, project.id === parent.id ? 'Uren op hoofditem' : project.name)}</li>
+                    ))}
+                  </ul>}
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-        <tfoot><tr style={{ borderTop: '1px solid var(--border)' }}>
-          <th scope="row" style={{ paddingTop: 8 }}>Totaal</th>
-          <td style={{ textAlign: 'right', fontWeight: 700, paddingTop: 8 }}>{format(total)}</td>
-        </tr></tfoot>
-      </table>
+      </div>
     </div>
   )
 }
