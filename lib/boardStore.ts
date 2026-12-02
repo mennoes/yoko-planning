@@ -1364,10 +1364,34 @@ const LOCAL_WRITE_LOCK_MS = 3000
 export function markBoardLocalWrite(boardName: string): void {
   lastLocalWriteAt[boardName] = Date.now()
 }
+// Realtime-events komen per gewijzigde rij binnen. Eén save van een collega
+// kan er tientallen opleveren; die bundelen we tot één keer bijlezen.
+const REALTIME_PULL_DELAY_MS = 1200
+// Borden die wijzigden terwijl dit tabblad op de achtergrond stond. Een
+// verborgen tabblad leest niets bij: dat scheelt databaseverkeer voor
+// iedereen die de planner de hele dag open heeft staan. Zodra het tabblad
+// weer in beeld komt, halen we precies deze borden één keer op.
+const stalePulls = new Set<string>()
+let staleListenerInstalled = false
+function pullWhenVisibleAgain(boardName: string) {
+  stalePulls.add(boardName)
+  if (staleListenerInstalled) return
+  staleListenerInstalled = true
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return
+    const boards = [...stalePulls]
+    stalePulls.clear()
+    boards.forEach(name => schedulePull(name))
+  })
+}
 function schedulePull(boardName: string, delayMs = 150) {
   if (typeof window === 'undefined' || pullTimers[boardName]) return
   pullTimers[boardName] = setTimeout(() => {
     delete pullTimers[boardName]
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      pullWhenVisibleAgain(boardName)
+      return
+    }
     // Uitstellen, niet overslaan. Eerder verviel de pull hier helemaal: een
     // wijziging van een collega die binnen 3 seconden na een eigen edit
     // binnenkwam, was dan pas zichtbaar bij het volgende realtime-event.
@@ -1387,8 +1411,8 @@ export function subscribeRemoteBoard(boardName: string): () => void {
   let entry = channelByBoard[boardName]
   if (!entry) {
     const channel = supabase.channel(`board:${boardName}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'board_items',  filter: `board_id=eq.${boardName}` }, () => schedulePull(boardName))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'board_groups', filter: `board_id=eq.${boardName}` }, () => schedulePull(boardName))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'board_items',  filter: `board_id=eq.${boardName}` }, () => schedulePull(boardName, REALTIME_PULL_DELAY_MS))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'board_groups', filter: `board_id=eq.${boardName}` }, () => schedulePull(boardName, REALTIME_PULL_DELAY_MS))
       .subscribe(status => {
         // Events van vóór de (her)verbinding worden niet nagestuurd — na een
         // slapende laptop of een weggevallen wifi dus één keer bijlezen.
