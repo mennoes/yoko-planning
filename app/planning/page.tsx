@@ -424,11 +424,14 @@ function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClo
   })
   const groupLabels = { work: 'Werk', meeting: 'Meetings', free: 'Vrij' }
   const groupColors = { work: 'var(--accent)', meeting: CAT_COLOR.meeting, free: CAT_COLOR.vrij }
-  const itemLink = (project: Project, label: string = project.name, heading = false) => (
+  const itemLink = (project: Project, label: string = project.name, variant: 'normal' | 'heading' | 'compact' = 'normal') => (
     <button type="button" aria-haspopup="dialog" onClick={() => onOpenItem(project)}
+      title={variant === 'compact' ? label : undefined}
       style={{ border: 0, padding: 0, background: 'transparent', color: 'inherit', font: 'inherit',
-        fontWeight: heading ? 700 : 'inherit', cursor: 'pointer', textAlign: 'left',
-        textDecoration: 'underline', textUnderlineOffset: 2, overflowWrap: 'anywhere' }}>
+        fontWeight: variant === 'heading' ? 700 : 'inherit', cursor: 'pointer', textAlign: 'left',
+        textDecoration: 'underline', textUnderlineOffset: 2, overflowWrap: 'anywhere',
+        ...(variant === 'compact' ? { minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : {}),
+      }}>
       {label}
     </button>
   )
@@ -463,13 +466,23 @@ function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClo
                 </span>
               </th>
             </tr>
-            {nestPlanningHours(rows, ({ contribution: { project } }) => ({
+            {key === 'meeting' ? rows.map(({ contribution: { project, hours } }) => (
+              <tr key={project.id}>
+                <td colSpan={2} style={{ padding: '2px 6px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 8,
+                    alignItems: 'baseline', fontSize: 12, lineHeight: 1.35, color: 'var(--text-secondary)' }}>
+                    {itemLink(project, project.name, 'compact')}
+                    <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{format(hours)} u</span>
+                  </div>
+                </td>
+              </tr>
+            )) : nestPlanningHours(rows, ({ contribution: { project } }) => ({
               id: project.id, parent: project.parentProject,
             })).map(({ id, parent, rows: itemRows }) => (
               <Fragment key={id}>
                 {parent && <tr style={{ borderBottom: '1px solid var(--border)' }}>
                   <td colSpan={2} style={{ padding: '6px 0 4px', overflowWrap: 'anywhere' }}>
-                    {itemLink(parent, parent.name, true)}
+                    {itemLink(parent, parent.name, 'heading')}
                     <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{agendaName(parent)}</div>
                   </td>
                 </tr>}
