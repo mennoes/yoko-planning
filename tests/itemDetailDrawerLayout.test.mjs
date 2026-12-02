@@ -37,3 +37,11 @@ test('a main item exposes its subitems with owners, dates, status and hours', ()
   assert.match(board, /fmtRange\(sub\.startDate, sub\.endDate\)/)
   assert.match(board, /updateDetailSubitem\(sub\.id, \{ status \}\)/)
 })
+
+test('a subitem can open its main item and return without leaving the drawer', () => {
+  assert.match(board, /const \[showParent, setShowParent\] = useState\(false\)/)
+  assert.match(board, /Bekijk hoofditem: \$\{parent\?\.name \?\? 'Hoofditem'\}/)
+  assert.match(board, /Terug naar \$\{sub\.name\}/)
+  assert.match(board, /data-testid="detail-parent-navigation"/)
+  assert.match(board, /minHeight: 44/)
+})

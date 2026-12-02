@@ -2056,6 +2056,10 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
   const [showDetail, setShowDetail] = useState(false)
   // Subitem-detail: zelfde drawer als parent items, maar voor één subitem.
   const [openSub, setOpenSub] = useState<SubItem | null>(null)
+  // Vanuit een subitem kun je het hoofditem bekijken zonder je plek kwijt
+  // te raken. Dezelfde drawer wisselt van inhoud; terug brengt je exact bij
+  // het subitem waar je vandaan kwam.
+  const [showParentFromSub, setShowParentFromSub] = useState(false)
   useEffect(() => {
     const refresh = () => {
       const threads = loadCommentsFor('board-item:' + item.id)
@@ -2430,16 +2434,24 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
             onUpdate({ subitems: [...updated, ...hidden], ...(patch ?? {}) })
           }} />
       )}
-      {showDetail && (
+      {showDetail && !openSub && (
         <ItemDetailDrawer item={effectiveItem} cols={cols} accentColor={item.color ?? accentColor}
           onUpdate={onUpdate} onClose={() => { setShowDetail(false); if (openRequest?.id === item.id) onCloseRequest?.() }} />
       )}
-      {openSub && (
+      {openSub && showParentFromSub && (
+        <ItemDetailDrawer key={`parent-from-${openSub.id}`} item={effectiveItem} cols={cols} accentColor={item.color ?? accentColor}
+          navigationAction={{ label: `Terug naar ${openSub.name}`, direction: 'back', onClick: () => setShowParentFromSub(false) }}
+          onUpdate={onUpdate}
+          onClose={() => { setOpenSub(null); setShowParentFromSub(false); if (openRequest?.id === item.id) onCloseRequest?.() }} />
+      )}
+      {openSub && !showParentFromSub && (
         <ItemDetailDrawer
+          key={`subitem-${openSub.id}`}
           item={{ ...subitemAsItem(openSub), ownerIds: (openSub.ownerIds ?? []).some(id => id && id !== 'unassigned') ? openSub.ownerIds : item.ownerIds }}
           parentItemId={item.id}
           parentStatus={item.status}
           parentName={item.name}
+          navigationAction={{ label: `Bekijk hoofditem: ${item.name}`, direction: 'up', onClick: () => setShowParentFromSub(true) }}
           cols={cols}
           accentColor={item.color ?? accentColor}
           onUpdate={u => {
@@ -2458,7 +2470,7 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
             onUpdate({ subitems: nextSubs })
             setOpenSub(prev => prev ? { ...prev, ...subFields } : prev)
           }}
-          onClose={() => { setOpenSub(null); if (openRequest?.id === item.id) onCloseRequest?.() }} />
+          onClose={() => { setOpenSub(null); setShowParentFromSub(false); if (openRequest?.id === item.id) onCloseRequest?.() }} />
       )}
     </>
   )
@@ -2759,8 +2771,10 @@ export function LinkedItemDetailDrawer({ boardId, parentItemId, subitemId, onClo
   boardId: string; parentItemId: string; subitemId?: string; onClose: () => void
 }) {
   const [groups, setGroups] = useState(() => loadGroups(boardId, []))
+  const [showParent, setShowParent] = useState(false)
   const { pushUndo } = useUndo()
   const { members: liveTeam } = useTeam()
+  useEffect(() => setShowParent(false), [boardId, parentItemId, subitemId])
   useEffect(() => {
     const refresh = () => setGroups(loadGroups(boardId, []))
     const changed = (event: Event) => {
@@ -2776,12 +2790,13 @@ export function LinkedItemDetailDrawer({ boardId, parentItemId, subitemId, onClo
   const group = groups.find(group => group.items.some(item => item.id === parentItemId))
   const parent = group?.items.find(item => item.id === parentItemId)
   const sub = subitemId ? parent?.subitems?.find(sub => sub.id === subitemId) : undefined
+  const shownSub = sub && !showParent ? sub : undefined
   const dates = parent ? itemDatums(parent) : null
   const activeIds = new Set(liveTeam.filter(member => !member.hidden && !member.inactive).map(member => member.id))
-  const item = sub ? {
-    ...subitemAsItem(sub), ...sub, source: sub.source ?? parent?.source,
-    ownerIds: sub.ownerIds?.some(id => id && id !== 'unassigned') ? sub.ownerIds : parent!.ownerIds,
-    externalLink: sub.externalLink ?? parent!.externalLink,
+  const item = shownSub ? {
+    ...subitemAsItem(shownSub), ...shownSub, source: shownSub.source ?? parent?.source,
+    ownerIds: shownSub.ownerIds?.some(id => id && id !== 'unassigned') ? shownSub.ownerIds : parent!.ownerIds,
+    externalLink: shownSub.externalLink ?? parent!.externalLink,
   } : parent ? { ...parent,
     ...(dates?.bron === 'subitems' ? { startDate: dates.startDate, endDate: dates.endDate, __datumsUitSubitems: true } : {}),
     ...(parent.subitems?.length ? { ownerIds: relevantOwnerRollup(parent, activeIds).displayOwnerIds } : {}),
@@ -2795,29 +2810,35 @@ export function LinkedItemDetailDrawer({ boardId, parentItemId, subitemId, onClo
     // Read the latest snapshot, so updates from another open view are retained.
     const latest = loadGroups(boardId, [])
     const previous = latest.flatMap(group => group.items).find(item => item.id === parentItemId)
-    if (!previous || (subitemId && !previous.subitems?.some(sub => sub.id === subitemId))) return
+    if (!previous || (shownSub && !previous.subitems?.some(sub => sub.id === shownSub.id))) return
     const next = latest.map(group => ({ ...group, items: group.items.map(item => {
       if (item.id !== parentItemId) return item
-      if (!subitemId) return mergeDetailPatch(item, patch)
-      return { ...item, subitems: item.subitems?.map(sub => sub.id === subitemId
+      if (!shownSub) return mergeDetailPatch(item, patch)
+      return { ...item, subitems: item.subitems?.map(sub => sub.id === shownSub.id
         ? { ...sub, ...mergeDetailPatch({ ...subitemAsItem(sub), ...sub, externalLink: sub.externalLink ?? undefined, source: sub.source ?? item.source }, patch) } as SubItem : sub) }
     }) }))
     saveGroups(boardId, next)
     pushUndo(boardUndo(boardId, latest), 'Item bijgewerkt')
   }
   return <GroupCtx.Provider value={{ color: group.color, boardName: config.name, groupName: group.name }}>
-    <ItemDetailDrawer item={item} cols={config.columns.filter(col => !col.hidden)} accentColor={group.color}
-      parentItemId={sub ? parentItemId : undefined} parentName={sub ? parent?.name : undefined}
-      parentStatus={sub ? parent?.status : undefined} agendaHref={agendaHref} onUpdate={update} onClose={onClose} />
+    <ItemDetailDrawer key={shownSub ? `subitem-${shownSub.id}` : `parent-${parentItemId}`}
+      item={item} cols={config.columns.filter(col => !col.hidden)} accentColor={group.color}
+      parentItemId={shownSub ? parentItemId : undefined} parentName={shownSub ? parent?.name : undefined}
+      parentStatus={shownSub ? parent?.status : undefined} agendaHref={agendaHref}
+      navigationAction={subitemId && sub ? (shownSub
+        ? { label: `Bekijk hoofditem: ${parent?.name ?? 'Hoofditem'}`, direction: 'up', onClick: () => setShowParent(true) }
+        : { label: `Terug naar ${sub.name}`, direction: 'back', onClick: () => setShowParent(false) }) : undefined}
+      onUpdate={update} onClose={onClose} />
   </GroupCtx.Provider>
 }
 
-function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentItemId, parentStatus, parentName, agendaHref }: {
+function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentItemId, parentStatus, parentName, agendaHref, navigationAction }: {
   agendaHref?: string
   item: BoardItem; cols: ColumnDef[]; accentColor?: string
   parentItemId?: string; parentStatus?: string
   /** De naam van het hoofditem, als dit venster een subitem toont. */
   parentName?: string
+  navigationAction?: { label: string; direction: 'up' | 'back'; onClick: () => void }
   onUpdate: (u: Partial<BoardItem>) => void
   onClose: () => void
 }) {
@@ -3041,6 +3062,24 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
                 </span>
               )}
             </div>
+            {navigationAction && (
+              <button type="button" data-testid="detail-parent-navigation" onClick={navigationAction.onClick}
+                aria-label={navigationAction.label}
+                style={{
+                  width: '100%', minHeight: 44, margin: '0 0 10px', padding: '8px 11px',
+                  display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left',
+                  border: `1px solid color-mix(in srgb, ${accent} 40%, var(--border-light))`, borderRadius: 8,
+                  background: `color-mix(in srgb, ${accent} 10%, var(--bg-card))`, color: 'var(--text-primary)',
+                  cursor: 'pointer', font: 'inherit', fontSize: 13.5, fontWeight: 750, lineHeight: 1.25,
+                }}>
+                <span aria-hidden style={{ color: accent, fontSize: 17, lineHeight: 1, flexShrink: 0 }}>
+                  {navigationAction.direction === 'back' ? '←' : '↑'}
+                </span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {navigationAction.label}
+                </span>
+              </button>
+            )}
             {editName && !isGoogle ? (
               <input autoFocus value={nameDraft}
                 onChange={e => setNameDraft(e.target.value)}
