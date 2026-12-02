@@ -67,13 +67,13 @@ test('een collega-wijziging vlak na een eigen edit wordt uitgesteld, niet overge
 
 test('na een herverbinding en na een bevestigde save wordt de agenda bijgelezen', () => {
   assert.match(store, /if \(status === 'SUBSCRIBED'\) schedulePull\(boardName\)/)
-  assert.match(store, /emitBoardSaveStatus\(\{ boardName, state: 'saved' \}\)\n\s+(\/\/.*\n\s+)*schedulePull\(boardName\)/)
-  assert.match(store, /schedulePull\(boardName, LOCAL_WRITE_LOCK_MS\)\n\s+return false/)
+  assert.match(store, /emitBoardSaveStatus\(\{ boardName, state: 'saved' \}\)\r?\n\s+(\/\/.*\r?\n\s+)*schedulePull\(boardName\)/)
+  assert.match(store, /schedulePull\(boardName, LOCAL_WRITE_LOCK_MS\)\r?\n\s+return false/)
 })
 
 test('een item-save schrijft alleen zelf gewijzigde groepen en schuift de baseline op', () => {
   assert.match(store, /\.filter\(row => baselineGroups\.get\(row\.id\) !== JSON\.stringify\(\[row\.name, row\.color, row\.collapsed, row\.position\]\)\)/)
-  assert.match(store, /if \(ok && raw && localStorage\.getItem\(key\(boardName\)\) !== null\) \{\n\s+localStorage\.setItem\(pulledKey\(boardName\), raw\)/)
+  assert.match(store, /if \(ok && raw && localStorage\.getItem\(key\(boardName\)\) !== null\) \{\r?\n\s+localStorage\.setItem\(pulledKey\(boardName\), raw\)/)
 })
 
 test('Planning slaat nooit de mogelijk verouderde React-state van een agenda op', () => {
