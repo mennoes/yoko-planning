@@ -23,3 +23,12 @@ test('the cell and its item breakdown use the same contributions and total', () 
   assert.match(planning, /onBreakdown\?\.\(event\.currentTarget\)/)
   assert.match(planning, /onOpenItem=\{project => \{ setHoursSelection\(null\); openDetail\(project\) \}\}/)
 })
+
+test('meetings use compact clickable rows without parent headings or bars', () => {
+  const compact = planning.match(/key === 'meeting' \? rows\.map([\s\S]*?) : nestPlanningHours/)?.[1]
+  assert.ok(compact)
+  assert.match(compact, /itemLink\(project, project\.name, 'compact'\)/)
+  assert.match(compact, /format\(hours\)/)
+  assert.doesNotMatch(compact, /parent|percent|agendaName/)
+  assert.match(planning, /variant === 'compact' \? \{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'/)
+})
