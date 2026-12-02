@@ -2495,42 +2495,14 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
     return { items: packed, numLanes: lanes.length }
   }
 
-  // Vrij-events trekken we uit de lane-pack zodat ze geen rij vergroten —
-  // ze worden los gerenderd over de volle hoogte van de container, achter
-  // de andere events.
-  const projectAllSingles = finalBars
-  const isVrijBar = (b: SingleBar) => blocksWorkCapacity(b.p, overrides[b.p.id])
-  // Hele-dag items: één enkele dag waarop het project (bijna) een volle
-  // werkdag duurt. Die renderen we als full-height achtergrond-blok zodat
-  // je in één oogopslag ziet dat de dag 'op slot' staat — vergelijkbaar
-  // met vrij-events maar zonder de groene styling.
-  const isFullDayBar = (b: SingleBar): boolean => {
-    const p = b.p
-    if (!p.startDate || !p.endDate) return false
-    if (p.startDate !== p.endDate) return false
-    const hrs = Number(p.estHours) || 0
-    // ≥6 uur = praktisch hele dag — een 8u-project van 0.1u marge moet
-    // ook full-height tonen (Google-events spreken soms van 7.8u i.p.v. 8).
-    if (hrs >= 6) return true
-    // All-day Google event: geen start/eind-tijd gezet en source=google
-    // → behandel als hele dag ongeacht estHours (kan 0 zijn als Google
-    // niet duidelijk een duur communiceert).
-    if (p.source === 'google' && !p.startTime && !p.endTime) return true
-    return false
+  // Vrij ligt op een eigen laag, zonder mee te stapelen met projecten.
+  // finalBars bevat al uitsluitend de balken die in beeld zijn.
+  const projectItems: SingleBar[] = []
+  const vrijBars: SingleBar[] = []
+  for (const bar of finalBars) {
+    if (blocksWorkCapacity(bar.p, overrides[bar.p.id])) vrijBars.push(bar)
+    else projectItems.push(bar)
   }
-  // (vrijBars werd vroeger apart full-height gerenderd; nu door gewone
-  // bar-packing met geforceerde 8u/dag → 100% lane-hoogte.)
-  void projectAllSingles
-  // Hele-dag-flag is alleen nog nodig voor isVrijBar; full-day-projecten
-  // gaan nu via de gewone bar-packing zodat hun hoogte proportioneel is.
-  void isFullDayBar
-  // Meetings + reguliere projecten DELEN één lane-stack (gap-aware pack).
-  // Vrij-events daarentegen halen we UIT de pack: ze renderen full-height
-  // achtergrond-blokken zodat één blik meteen laat zien dat de dag(en) op
-  // slot staan. Vroeger vielen ze samen met projecten in dezelfde lane
-  // waardoor de groene 'vrij-tape' visueel wegzakte tussen andere bars.
-  const projectItems = projectAllSingles.filter(b => !isVrijBar(b))
-  const vrijBars: SingleBar[] = projectAllSingles.filter(b => isVrijBar(b))
   const projectPacked = packLanes(projectItems)
   const projectLanes  = projectPacked.numLanes
 
@@ -2637,9 +2609,14 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
     BAR_GAP_S,
   )
   const emptyViewportHeight = Math.max(8, Math.round(10 * RS))
-  const height = packedBottom > 0
+  const projectHeight = packedBottom > 0
     ? packedBottom + BAR_GAP_S + meetingSummaryHeight
     : Math.max(emptyViewportHeight, meetingSummaryHeight + BAR_GAP_S * 2)
+  const vrijTop = 2 + meetingSummaryHeight
+  const vrijHeight = Math.max(20, BASELINE_AVAIL_H)
+  // Bij alleen Vrij is er geen gepackte balk om de rij open te houden.
+  // Reserveer precies de getekende hoogte, zonder een extra lane toe te voegen.
+  const height = Math.max(projectHeight, vrijBars.length ? vrijTop + vrijHeight : 0)
 
   return (
     <div>
@@ -2673,15 +2650,9 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
             onOpen={onBarClick} onDone={p => onMarkDone(p, memberId)} />
         )
       })}
-      {/* Meetings hangen nu bovenop project-balken — geen aparte divider
-          meer nodig. */}
-      {/* Vrij-balken renderen we als volledige-hoogte achtergrond per
-          dag(en), met lage z-index zodat andere events er bovenop staan.
-          Vrij-bars maken we HEEL nadrukkelijk: groene tint, full-height,
-          duidelijke palmboom, BOVEN alle andere bars en boven de
-          vandaag-lijn. 't is je vrije dag — die mag niet wegvallen
-          onder een meeting-pill. */}
-      {vrijBars.filter(b => b.left < viewportEnd && b.left + b.width > viewportStart).map(b => {
+      {/* Vrij-blokken hebben hun eigen laag en een vaste werkdaghoogte,
+          los van de stapeling van werk en meetings. */}
+      {vrijBars.map(b => {
         // Vrij-bars zijn óók sleepbaar — Google-gesynchroniseerde events
         // blijven read-only (bewerk via Google Calendar). Inline drag-flow
         // i.p.v. DraggableBar omdat we de full-height groene tape-styling
@@ -2779,8 +2750,7 @@ function TimelineBars({ onDeadlineChange, memberId, projects, team, cols, colW, 
               // uitkomt — een vaste absolute maat i.p.v. 100% van de
               // (wisselende) rij-hoogte, anders zou vrij op een drukke
               // dag ineens hoger ogen dan op een rustige dag.
-               position: 'absolute', top: 2 + meetingSummaryHeight,
-              height: Math.max(20, BASELINE_AVAIL_H),
+              position: 'absolute', top: vrijTop, height: vrijHeight,
               // Laat ook Vrij-balken met hun echte geometrie achter de
               // sticky naamkolom schuiven. Een viewport-clamp maakte hier
               // anders opnieuw een zichtbare nep-rand bij iedere scroll.

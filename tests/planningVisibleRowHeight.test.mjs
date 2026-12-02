@@ -69,5 +69,11 @@ test('off-screen bars are culled while partial bars slide naturally behind the n
   assert.match(source, /renderWidth: b\.width/)
   assert.match(source, /start: b\.visibleLeft/)
   assert.match(source, /hideStartHandle=\{b\.clippedStart\}/)
-  assert.match(source, /vrijBars\.filter\(b => b\.left < viewportEnd && b\.left \+ b\.width > viewportStart\)/)
+  assert.match(source, /const finalBars: Bar\[\] = viewportBars\.map/)
+  assert.match(source, /for \(const bar of finalBars\) \{\s*if \(blocksWorkCapacity\(bar\.p, overrides\[bar\.p\.id\]\)\) vrijBars\.push\(bar\)/)
+})
+
+test('only visible leave reserves the same space as its rendered bar', () => {
+  assert.match(source, /const height = Math\.max\(projectHeight, vrijBars\.length \? vrijTop \+ vrijHeight : 0\)/)
+  assert.match(source, /position: 'absolute', top: vrijTop, height: vrijHeight/)
 })
