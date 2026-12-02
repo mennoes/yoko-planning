@@ -23,7 +23,7 @@ test('the item popup groups planning separately from team and hours', () => {
 
 test('the item popup uses a compact owner distribution and description', () => {
   assert.match(board, /data-testid="compact-owner-distribution"/)
-  assert.match(board, /size=\{72\}/)
+  assert.match(board, /size=\{isMobile \? 60 : 68\}/)
   assert.match(board, /Verdeling opgeteld uit de subitems/)
   assert.match(board, /rows=\{3\}/)
   assert.match(board, /minHeight: 78/)
@@ -43,5 +43,12 @@ test('a subitem can open its main item and return without leaving the drawer', (
   assert.match(board, /Bekijk hoofditem: \$\{parent\?\.name \?\? 'Hoofditem'\}/)
   assert.match(board, /Terug naar \$\{sub\.name\}/)
   assert.match(board, /data-testid="detail-parent-navigation"/)
-  assert.match(board, /minHeight: 44/)
+  assert.match(board, /minHeight: isMobile \? 40 : 42/)
+})
+
+test('the mobile item popup keeps its first screen compact', () => {
+  assert.match(board, /<CelSchaalCtx\.Provider value=\{isMobile \? 0\.9 : 1\}>/)
+  assert.match(board, /width: isMobile \? '100vw'/)
+  assert.match(board, /padding: isMobile \? '9px 10px 14px'/)
+  assert.match(board, /alignItems: 'start'/)
 })

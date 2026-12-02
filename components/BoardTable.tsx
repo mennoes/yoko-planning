@@ -2624,6 +2624,7 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
    *  het uren-veld ernaast, zonder te zeggen waarom. */
   nietVerdeeld?: number
 }) {
+  const isMobile = useIsMobile()
   const { getPhoto } = useTeamPhotos()
   const { members: liveTeam } = useTeam()
   const completedOwners = useCompletedOwners(completionTarget, owners)
@@ -2689,12 +2690,12 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
   }
 
   return (
-    <div data-testid="compact-owner-distribution" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border-light)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+    <div data-testid="compact-owner-distribution" style={{ marginTop: isMobile ? 6 : 8, paddingTop: isMobile ? 6 : 8, borderTop: '1px solid var(--border-light)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 10 }}>
         <DistributionPie
           segments={segments}
           total={total}
-          size={72}
+          size={isMobile ? 60 : 68}
           interactive={!uitSubitems}
           showAvatars
           innerLabel={`${round1(total)}u`}
@@ -2708,7 +2709,7 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
             const val = live[oid] ?? 0
             const pct = total > 0 ? Math.round((val / total) * 100) : 0
             return (
-              <div key={oid} style={{ display: 'flex', alignItems: 'center', gap: 7, minHeight: 26, fontSize: 12.5 }}>
+              <div key={oid} style={{ display: 'flex', alignItems: 'center', gap: 7, minHeight: isMobile ? 23 : 26, fontSize: isMobile ? 12 : 12.5 }}>
                 <span style={{ width: 8, height: 8, borderRadius: 2, background: m.color ?? '#9aa3ad', flexShrink: 0 }} />
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)' }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
@@ -2758,7 +2759,7 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
           )}
         </div>
       </div>
-      <div style={{ marginTop: 7, fontSize: 10.5, color: 'var(--text-muted)' }}>
+      <div style={{ marginTop: isMobile ? 4 : 7, fontSize: 10.5, color: 'var(--text-muted)' }}>
         {uitSubitems ? 'Verdeling opgeteld uit de subitems' : 'Sleep de taart of vul uren per owner in'}
       </div>
     </div>
@@ -2842,6 +2843,7 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
   onUpdate: (u: Partial<BoardItem>) => void
   onClose: () => void
 }) {
+  const isMobile = useIsMobile()
   const itemId   = item.id
   const itemText = item.name
   const { profile } = useProfile()
@@ -2995,13 +2997,13 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
   }
 
   const propertyCard = (col: ColumnDef) => (
-    <div key={col.key} style={{ display: 'flex', flexDirection: 'column', gap: 6,
-      minWidth: 0, padding: '9px 11px', borderRadius: 8, background: 'var(--bg-card)',
+    <div key={col.key} style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 3 : 5,
+      minWidth: 0, padding: isMobile ? '7px 8px' : '8px 10px', borderRadius: 8, background: 'var(--bg-card)',
       border: '1px solid var(--border-light)' }}>
-      <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+      <span style={{ fontSize: isMobile ? 10 : 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
         {col.key === 'status' ? 'Status' : col.key === 'timeline' ? 'Timeline' : col.label}
       </span>
-      <div style={{ minHeight: 32, display: 'flex', alignItems: 'center', fontSize: 15 }}>
+      <div style={{ minHeight: isMobile ? 27 : 30, display: 'flex', alignItems: 'center', fontSize: isMobile ? 13.5 : 14.5 }}>
         <Cell item={vensterItem} col={col} onUpdate={onUpdate} avatarSize={32} />
       </div>
       {col.key === 'status' && <PersonalCompletionSection
@@ -3021,10 +3023,10 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
     <>
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', zIndex: 9000 }} />
       {/* Compacte velden met dezelfde schaal in het hele detailvenster. */}
-      <CelSchaalCtx.Provider value={1.05}>
+      <CelSchaalCtx.Provider value={isMobile ? 0.9 : 1}>
       <div role="dialog" aria-label="Itemdetails" aria-modal="true" onClick={e => e.stopPropagation()} style={{
         position: 'fixed', top: 0, right: 0, bottom: 0,
-        width: `min(${breedte}px, 96vw)`, zIndex: 9001,
+        width: isMobile ? '100vw' : `min(${breedte}px, 96vw)`, zIndex: 9001,
         background: 'var(--bg-base)', borderLeft: '1px solid var(--border)',
         display: 'flex', flexDirection: 'column', overflow: 'hidden',
         boxShadow: '-12px 0 40px rgba(0,0,0,0.35)',
@@ -3038,18 +3040,18 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
             cursor: 'ew-resize', zIndex: 2 }} />
         {/* Header */}
         <div style={{
-          padding: '18px 22px 14px', borderBottom: '1px solid var(--border)',
-          display: 'flex', alignItems: 'flex-start', gap: 14,
+          padding: isMobile ? '11px 12px 9px' : '15px 18px 12px', borderBottom: '1px solid var(--border)',
+          display: 'flex', alignItems: 'flex-start', gap: isMobile ? 8 : 11,
           background: 'var(--bg-card)',
         }}>
           <div style={{ width: 5, alignSelf: 'stretch', borderRadius: 3, background: accent, flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
+            <div style={{ marginBottom: isMobile ? 5 : 8, display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 8, minWidth: 0, flexWrap: 'wrap' }}>
               <span style={{ color: 'var(--text-muted)', fontSize: 10, fontWeight: 850, textTransform: 'uppercase', letterSpacing: '0.1em', flexShrink: 0 }}>Agenda</span>
               {agendaHref ? (
                 <Link href={agendaHref} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 8px', borderRadius: 6,
                   background: `color-mix(in srgb, ${accent} 18%, var(--bg-hover))`, color: 'var(--text-primary)',
-                  fontSize: 15, lineHeight: 1.2, fontWeight: 800, textDecoration: 'none' }}>
+                  fontSize: isMobile ? 13.5 : 14.5, lineHeight: 1.2, fontWeight: 800, textDecoration: 'none' }}>
                   {boardName}<span aria-hidden style={{ fontSize: 12 }}>↗</span>
                 </Link>
               ) : <strong style={{ color: 'var(--text-primary)', fontSize: 15 }}>{boardName}</strong>}
@@ -3066,11 +3068,11 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
               <button type="button" data-testid="detail-parent-navigation" onClick={navigationAction.onClick}
                 aria-label={navigationAction.label}
                 style={{
-                  width: '100%', minHeight: 44, margin: '0 0 10px', padding: '8px 11px',
+                  width: '100%', minHeight: isMobile ? 40 : 42, margin: `0 0 ${isMobile ? 6 : 8}px`, padding: isMobile ? '6px 9px' : '7px 10px',
                   display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left',
                   border: `1px solid color-mix(in srgb, ${accent} 40%, var(--border-light))`, borderRadius: 8,
                   background: `color-mix(in srgb, ${accent} 10%, var(--bg-card))`, color: 'var(--text-primary)',
-                  cursor: 'pointer', font: 'inherit', fontSize: 13.5, fontWeight: 750, lineHeight: 1.25,
+                  cursor: 'pointer', font: 'inherit', fontSize: isMobile ? 12.5 : 13.5, fontWeight: 750, lineHeight: 1.2,
                 }}>
                 <span aria-hidden style={{ color: accent, fontSize: 17, lineHeight: 1, flexShrink: 0 }}>
                   {navigationAction.direction === 'back' ? '←' : '↑'}
@@ -3088,11 +3090,11 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
                   if (e.key === 'Enter') { onUpdate({ name: nameDraft }); setEditName(false) }
                   if (e.key === 'Escape') { setNameDraft(item.name); setEditName(false) }
                 }}
-                style={{ ...editInput, fontSize: 22, fontWeight: 700, width: '100%' }} />
+                style={{ ...editInput, fontSize: isMobile ? 19 : 21, fontWeight: 700, width: '100%' }} />
             ) : (
               <h2 onClick={() => { if (!isGoogle) { setNameDraft(item.name); setEditName(true) } }}
                 title={isGoogle ? 'Bewerk in Google Calendar' : 'Klik om te bewerken'}
-                style={{ margin: 0, fontSize: 22, fontWeight: 700, color: 'var(--text-primary)',
+                style={{ margin: 0, fontSize: isMobile ? 19 : 21, fontWeight: 700, color: 'var(--text-primary)',
                   cursor: isGoogle ? 'default' : 'text', lineHeight: 1.22, letterSpacing: '-0.01em' }}>
                 {item.name}
               </h2>
@@ -3105,25 +3107,25 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
         </div>
 
         {/* Body: properties + comments */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px 22px' }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '9px 10px 14px' : '14px 18px 18px' }}>
           {/* Eén compacte samenvatting. Links staat wanneer/waar de klus
               zit; rechts staan owners, totaaluren en hun verdeling bij
               elkaar. Op een smaller venster vallen de blokken vanzelf
               onder elkaar. */}
           <div data-testid="item-detail-summary" style={{
             display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 330px), 1fr))',
-            gap: 10, alignItems: 'start', marginBottom: 14,
+            gap: isMobile ? 6 : 8, alignItems: 'start', marginBottom: isMobile ? 9 : 12,
           }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: isMobile ? 5 : 7, alignItems: 'start' }}>
               {planningPropertyCols.map(propertyCard)}
             </div>
 
             {(ownerColumn || estHoursColumn) && (
               <section data-testid="item-team-hours" style={{
-                minWidth: 0, padding: '10px 12px', borderRadius: 9,
+                minWidth: 0, padding: isMobile ? '7px 8px' : '9px 11px', borderRadius: 9,
                 background: 'var(--bg-card)', border: '1px solid var(--border-light)',
               }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: isMobile ? 4 : 7 }}>
                   <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                     Team &amp; uren
                   </span>
@@ -3131,19 +3133,19 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
                     {Math.round(volledig.totaal * 10) / 10}u
                   </strong>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 1fr) minmax(88px, auto)', gap: 10, alignItems: 'start' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 1fr) minmax(72px, auto)', gap: isMobile ? 6 : 9, alignItems: 'start' }}>
                   {ownerColumn && (
                     <div style={{ minWidth: 0 }}>
                       <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Owners</div>
-                      <div style={{ minHeight: 34, display: 'flex', alignItems: 'center' }}>
-                        <Cell item={vensterItem} col={ownerColumn} onUpdate={onUpdate} avatarSize={30} />
+                      <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center' }}>
+                        <Cell item={vensterItem} col={ownerColumn} onUpdate={onUpdate} avatarSize={isMobile ? 27 : 30} />
                       </div>
                     </div>
                   )}
                   {estHoursColumn && (
                     <div style={{ minWidth: 88 }}>
                       <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Est time</div>
-                      <div style={{ minHeight: 34, display: 'flex', alignItems: 'center', fontSize: 14 }}>
+                      <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center', fontSize: isMobile ? 13 : 14 }}>
                         <Cell item={vensterItem} col={estHoursColumn} onUpdate={onUpdate} />
                       </div>
                     </div>
