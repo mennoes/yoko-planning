@@ -17,7 +17,6 @@ import {
   disconnectGoogle, syncGoogleNow, cleanupGoogleDuplicates, importBoardsFromBundle,
   type GoogleConnection, type GoogleCalAvailable,
 } from '@/lib/googleClient'
-import { BOARD_CONFIGS } from '@/lib/boards'
 import { pullBoardFromRemote, BOARD_NAMES, moveItemToBoard, loadGroups, saveGroups, loadTrash, restoreTrashItem, type TrashItem } from '@/lib/boardStore'
 import type { BoardGroup } from '@/lib/boards'
 import {
@@ -1200,7 +1199,7 @@ function GoogleConnector() {
     setBusy(false)
   }
 
-  const boards = Object.values(BOARD_CONFIGS).map(b => ({ id: b.id, label: b.name }))
+  const boards = getBoards().map(b => ({ id: b.id, label: b.name }))
 
   return (
     <div style={{ marginBottom: 18 }}>
@@ -1245,6 +1244,7 @@ function GoogleConnector() {
                 fontSize: 11, marginBottom: 8, lineHeight: 1.35 }}>
                 Events worden via routing-regels automatisch over álle borden
                 verdeeld ({boards.map(b => b.label).join(', ')}).
+                {boards.some(b => b.id === 'dienjaar') && ' Een organisator of deelnemer met een @itorium.org-adres koppelt een meeting aan Itorium, tenzij de meeting al handmatig is geplaatst.'}
               </div>
 
               <div style={{ display: 'flex', gap: 6 }}>

@@ -4,7 +4,9 @@ import type { SubItem } from './boards'
 
 export type MeetingRoute = { boardId: string; reason: 'participants' | 'title' | 'fallback' | 'conflict' }
 type RoutingRule = { pattern: string; board_id: string }
+const ITORIUM_BOARD = 'dienjaar' // The agenda was renamed; its stored ID did not change.
 const ORGANIZATIONS: Record<string, string> = {
+  'itorium.org': ITORIUM_BOARD,
   'universiteitvannederland.nl': 'nederland',
   'universiteitvanvlaanderen.be': 'vlaanderen',
   'pnpmedia.nl': 'pnp',
@@ -39,6 +41,8 @@ export function routeGoogleMeeting(events: GoogleEvent[], rules: RoutingRule[], 
       }
     }
   }
+  // An Itorium invitation belongs on its own agenda even on joint productions.
+  if (participantBoards.has(ITORIUM_BOARD)) return { boardId: ITORIUM_BOARD, reason: 'participants' }
   const title = ` ${words(events[events.length - 1]?.summary ?? '')} `
   const titleBoards = [...rules, ...TITLE_RULES]
     .filter(r => available.has(r.board_id) && words(r.pattern).length >= 3 && title.includes(` ${words(r.pattern)} `))
@@ -60,11 +64,12 @@ export function routeGoogleMeeting(events: GoogleEvent[], rules: RoutingRule[], 
     : { boardId: 'yoko', reason: 'fallback' }
 }
 
-/** Automatische titelregels mogen bestaande items migreren, maar nooit een
- * expliciete drag/drop-keuze van de gebruiker terugdraaien. */
+/** Explicit placement wins; a title rule or Itorium invitation may correct
+ * the automatic destination of an existing standalone meeting or series. */
 export function resolveMeetingBoard(existingBoard: string | null | undefined, route: MeetingRoute, placementLocked = false): string {
   if (existingBoard && placementLocked) return existingBoard
-  return route.reason === 'title' ? route.boardId : (existingBoard ?? route.boardId)
+  if (route.reason === 'title' || (route.reason === 'participants' && route.boardId === ITORIUM_BOARD)) return route.boardId
+  return existingBoard ?? route.boardId
 }
 
 export type MeetingParent = {

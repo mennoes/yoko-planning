@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { routeGoogleMeeting, resolveMeetingBoard, findMeetingProject, nestedMeetingId, mergeNestedMeetings, saveNestedMeetings, loadMeetingPlacement, syncedOccurrenceOwners, isAcceptedCalendarResponse } from '../lib/googleMeetingRouting.ts'
 
-const boards = new Set(['yoko', 'nederland', 'vlaanderen', 'pnp', 'omdenken'])
+const boards = new Set(['yoko', 'nederland', 'vlaanderen', 'pnp', 'omdenken', 'dienjaar'])
 const event = (summary = 'Overleg', emails = [], patch = {}) => ({
   id: 'event-1', iCalUID: 'shared-event', summary,
   start: { dateTime: '2026-09-01T10:00:00+02:00' }, end: { dateTime: '2026-09-01T11:00:00+02:00' },
@@ -19,6 +19,23 @@ const sub = (patch = {}) => ({
   estHours: 1, source: 'google', externalLink: 'https://calendar.google.com/event?eid=example', ...patch,
 })
 const route = (...events) => routeGoogleMeeting(events, [], boards)
+
+test('Itorium participants and organizers select the Itorium agenda, including across series instances', () => {
+  const expected = { boardId: 'dienjaar', reason: 'participants' }
+  assert.deepEqual(route(event('UvNL overleg', ['a@universiteitvannederland.nl', ' B@ITORIUM.ORG '])), expected)
+  assert.deepEqual(route(event('Intake', [], { organizer: { email: 'a@itorium.org' } })), expected)
+  assert.deepEqual(route(event('Sessie', ['a@team.itorium.org']), event('Sessie')), expected)
+  assert.equal(resolveMeetingBoard('yoko', expected), 'dienjaar')
+  assert.equal(resolveMeetingBoard('yoko', expected, true), 'yoko')
+})
+
+test('Itorium routing ignores non-participants, lookalikes and a missing destination', () => {
+  assert.equal(route(event('Overleg', ['x@nietitorium.org', 'x@itorium.org.example'])).boardId, 'yoko')
+  assert.equal(route(event('Overleg', [], { attendees: [
+    { email: 'a@itorium.org', responseStatus: 'declined' }, { email: 'zaal@itorium.org', resource: true },
+  ] })).boardId, 'yoko')
+  assert.equal(routeGoogleMeeting([event('Overleg', ['x@itorium.org'])], [], new Set(['yoko'])).boardId, 'yoko')
+})
 
 test('organization domains choose their agenda, regardless of capitalization', () => {
   assert.equal(route(event('Overleg', ['LOES@UNIVERSITEITVANNEDERLAND.NL'])).boardId, 'nederland')
