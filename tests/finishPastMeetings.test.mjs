@@ -1,0 +1,55 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import * as archive from '../lib/googleMeetingArchive.ts'
+
+const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+function load(source, deps) {
+  const exports = {}
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  runInNewContext(code, { exports, require: name => deps[name] })
+  return exports
+}
+const workloadCategory = load(read('lib/workloadCategory.ts'), { './supabase': {}, './sync': {} })
+const birthday = read('lib/workload.ts').split('export function isBirthdayReminder')[1].split('\n}\n')[0]
+const workload = load(`export function isBirthdayReminder${birthday}\n}`, {})
+const { pastMeetingChanges } = load(read('lib/finishPastMeetings.ts'), {
+  './googleMeetingArchive': archive, './workloadCategory': workloadCategory, './workload': workload,
+  './systemItemActivity': {},
+})
+const cutoff = archive.googleMeetingArchiveCutoff(new Date('2026-12-03T11:00:00Z'))
+const parent = { id: 'm', board_id: 'yoko', name: 'Weekstart', source: 'google', status: '', end_date: '2026-11-29' }
+const occurrence = { id: 's', name: 'Weekstart', source: 'google', endDate: '2026-11-29', estHours: 0.5 }
+const check = (row, categories = new Map(), group = 'Meetings & doorlopend') => pastMeetingChanges(row, cutoff, categories, group)
+
+test('only meetings older than three full days are closed', () => {
+  assert.equal(check(parent).patch.status, 'Done')
+  assert.equal(check({ ...parent, end_date: '2026-11-30' }).closeParent, false)
+  assert.equal(check({ ...parent, end_date: null }).closeParent, false)
+  assert.equal(check({ ...parent, status: 'Done' }).closeParent, false)
+})
+
+test('only old meeting occurrences close and a future occurrence keeps its parent open', () => {
+  const future = { ...occurrence, id: 'future', endDate: '2026-12-10', status: 'Done' }
+  const work = { ...occurrence, id: 'work', source: 'manual', name: 'Animatie uitwerken' }
+  const result = check({ ...parent, subitems: [occurrence, future, work] })
+  assert.equal(result.closeParent, false)
+  assert.equal(result.changedSubs.length, 1)
+  assert.equal(result.patch.subitems[0].status, 'Done')
+  assert.equal(result.patch.subitems[0].estHours, 0.5)
+  assert.equal(result.patch.subitems[1], future)
+  assert.equal(result.patch.subitems[2], work)
+  assert.equal(check({ ...parent, subitems: [occurrence] }).closeParent, true)
+})
+
+test('manual meeting classification, leave and explicit overrides are respected', () => {
+  assert.equal(check({ ...parent, source: 'manual' }).closeParent, true)
+  assert.equal(check({ ...parent, source: 'manual', name: 'Brainstorm' }, new Map([['yoko__m', 'meeting']])).closeParent, true)
+  assert.equal(check({ ...parent, name: 'Michel jarig!' }).closeParent, false)
+  assert.equal(check(parent, new Map(), 'Vrij').closeParent, false)
+  assert.equal(check({ ...parent, status: 'Stuck' }).closeParent, false)
+  assert.equal(check({ ...parent, extra: { statusOverride: 'active' } }).closeParent, false)
+  assert.equal(check({ ...parent, source: 'manual', extra: { autoFinishedMeetingDate: parent.end_date } }).closeParent, false)
+})

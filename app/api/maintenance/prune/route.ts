@@ -12,6 +12,7 @@
 
 import { NextRequest } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
+import { finishPastMeetingsOnSync } from '@/lib/finishPastMeetings'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -42,6 +43,12 @@ async function run(req: NextRequest) {
   }
   // RPC returns an array van 1 row met de counts.
   const row = Array.isArray(data) && data.length > 0 ? data[0] as Record<string, number> : null
+  // Deze historische route laat pruning zonder secret toe. Laat de nieuwe
+  // statusactie nooit door een niet-geverifieerde cron-aanroep starten.
+  const finishedMeetings = secret ? await finishPastMeetingsOnSync(supabaseAdmin).catch(error => {
+    console.error('[past-meetings]', error)
+    return null
+  }) : null
   return Response.json({
     ok: true,
     at: new Date().toISOString(),
@@ -49,5 +56,6 @@ async function run(req: NextRequest) {
     activityPruned:  row?.activity_pruned  ?? 0,
     itemsPurged:     row?.items_purged     ?? 0,
     groupsPurged:    row?.groups_purged    ?? 0,
+    finishedMeetings,
   })
 }

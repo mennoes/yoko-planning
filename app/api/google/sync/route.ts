@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { syncCalendarsForUser } from '@/lib/googleSync'
+import { finishPastMeetingsOnSync } from '@/lib/finishPastMeetings'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -16,7 +17,11 @@ export async function POST(req: NextRequest) {
 
   try {
     const results = await syncCalendarsForUser(supabaseAdmin, data.user.id)
-    return Response.json({ ok: true, results })
+    const finishedMeetings = await finishPastMeetingsOnSync(supabaseAdmin).catch(error => {
+      console.error('[past-meetings]', error)
+      return null
+    })
+    return Response.json({ ok: true, results, finishedMeetings })
   } catch (e) {
     return Response.json({ ok: false, error: String(e).slice(0, 200) }, { status: 500 })
   }

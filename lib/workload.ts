@@ -563,7 +563,7 @@ export function memberContributions(
     .filter(c => c.hours > 0)
 }
 
-function isBirthdayReminder(name: string): boolean {
+export function isBirthdayReminder(name: string): boolean {
   // Herken agendatitels, geen deelwoorden zoals "verjaardagscampagne".
   const title = name.trim().replace(/[\s\p{P}\p{S}\uFE0F]+$/gu, '')
   return /(?:^|[\s(])(?:jarig+|verjaardag|birthday)$/iu.test(title)
