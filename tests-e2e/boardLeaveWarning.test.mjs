@@ -20,7 +20,8 @@ test('Home blijft vrij toegankelijk; alleen eigen open wijzigingen waarschuwen b
         await dialog.accept()
       })
       if (ownEdit) {
-        await page.getByRole('button', { name: '+ Nieuwe groep', exact: true }).first().click()
+        await page.getByRole('button', { name: 'Toevoegen aan agenda' }).click()
+        await page.getByRole('button', { name: 'Nieuwe groep', exact: true }).click()
         assert.ok(await page.evaluate(() => localStorage.getItem('yoko-board-yoko-dirty')))
       }
       await page.getByRole('link', { name: 'Home', exact: true }).first().click()

@@ -57,7 +57,8 @@ async function openAgenda({ available = true } = {}) {
 test('zonder sleutel op de server is er geen tabblad om te laten uitschrijven', { skip: skip ?? false }, async () => {
   const page = await openAgenda({ available: false })
   // De knop blijft: het sjabloon werkt altijd, ook zonder sleutel.
-  await page.getByRole('button', { name: /Item aanmaken/ }).first().click()
+  await page.getByRole('button', { name: 'Toevoegen aan agenda' }).click()
+  await page.getByRole('button', { name: 'Item met subitems', exact: true }).click()
   await page.waitForTimeout(400)
   assert.equal(await page.getByRole('tab', { name: 'Laten uitschrijven' }).count(), 0)
   await page.close()
@@ -65,7 +66,8 @@ test('zonder sleutel op de server is er geen tabblad om te laten uitschrijven', 
 
 test('een voorstel is eerst te zien en komt pas na Aanmaken op het bord', { skip: skip ?? false }, async () => {
   const page = await openAgenda()
-  await page.getByRole('button', { name: /Item aanmaken/ }).first().click()
+  await page.getByRole('button', { name: 'Toevoegen aan agenda' }).click()
+  await page.getByRole('button', { name: 'Item met subitems', exact: true }).click()
   await page.waitForTimeout(400)
   await page.getByRole('tab', { name: 'Laten uitschrijven' }).click()
   await page.waitForTimeout(300)
@@ -76,10 +78,10 @@ test('een voorstel is eerst te zien en komt pas na Aanmaken op het bord', { skip
   await page.getByRole('button', { name: 'Maak een voorstel' }).click()
   await page.waitForSelector('[data-ai-voorstel]')
 
-  const voorstel = await page.locator('[data-ai-voorstel]').innerText()
-  assert.match(voorstel, /NKO Explainer/)
-  assert.match(voorstel, /Script/)
-  assert.match(voorstel, /Animatie/)
+  const voorstel = page.locator('[data-ai-voorstel]')
+  assert.equal(await voorstel.getByLabel('Naam hoofditem').inputValue(), 'NKO Explainer')
+  assert.equal(await voorstel.getByLabel('Naam subitem 1').inputValue(), 'Script')
+  assert.equal(await voorstel.getByLabel('Naam subitem 2').inputValue(), 'Animatie')
 
   // Kijken is nog niets veranderen.
   const voorAanmaken = await page.evaluate(() =>
@@ -87,7 +89,7 @@ test('een voorstel is eerst te zien en komt pas na Aanmaken op het bord', { skip
   assert.equal(voorAanmaken, 2, 'het bord heeft nog alleen z\'n eigen items')
 
   // Eén subitem weglaten en dan pas aanmaken.
-  await page.getByRole('button', { name: 'Animatie weglaten' }).click()
+  await page.getByRole('button', { name: 'Animatie verwijderen' }).click()
   await page.getByRole('button', { name: 'Aanmaken', exact: true }).click()
   await page.waitForTimeout(900)
 

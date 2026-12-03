@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useMemo, createContext, useContext, type ReactNode } from 'react'
+import { useState, useEffect, useRef, useMemo, useId, createContext, useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 // Note: bewust GEEN useSearchParams uit next/navigation — die zet de hele
 // pagina in CSR-bailout en breekt `next build` voor de dynamische
@@ -267,6 +267,7 @@ function MobileCreateItemSheet({ kind, groups, onClose, onCreate }: {
   const [estHours, setEstHours] = useState('')
   const [notes, setNotes] = useState('')
   const defaultGroupId = groups?.find(group => !group.name.toLowerCase().trim().startsWith('done'))?.id ?? groups?.[0]?.id ?? ''
+  const isMobile = useIsMobile()
   const [groupId, setGroupId] = useState(defaultGroupId)
   const inferredWeekKey = useRef('')
 
@@ -338,16 +339,16 @@ function MobileCreateItemSheet({ kind, groups, onClose, onCreate }: {
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={title}
-      style={{ position: 'fixed', inset: 0, zIndex: 12000, display: 'flex', alignItems: 'flex-end' }}>
+      style={{ position: 'fixed', inset: 0, zIndex: 12000, display: 'flex', justifyContent: 'center', alignItems: isMobile ? 'flex-end' : 'center' }}>
       <button type="button" aria-label="Sluiten" onClick={onClose}
         style={{ position: 'absolute', inset: 0, border: 0, background: 'rgba(11, 18, 32, 0.52)' }} />
       <form onSubmit={submit} style={{
-        position: 'relative', width: '100%', maxHeight: '92dvh', overflowY: 'auto',
+        position: 'relative', width: '100%', maxWidth: isMobile ? undefined : 520, maxHeight: '92dvh', overflowY: 'auto',
         WebkitOverflowScrolling: 'touch', background: 'var(--bg-card)',
-        borderRadius: '20px 20px 0 0', boxShadow: '0 -16px 50px rgba(0,0,0,0.28)',
+        borderRadius: isMobile ? '20px 20px 0 0' : 16, boxShadow: '0 -16px 50px rgba(0,0,0,0.28)',
         padding: '10px 18px calc(18px + env(safe-area-inset-bottom))',
       }}>
-        <div aria-hidden style={{ width: 42, height: 4, borderRadius: 4, background: 'var(--border-strong)', margin: '0 auto 12px' }} />
+        {isMobile && <div aria-hidden style={{ width: 42, height: 4, borderRadius: 4, background: 'var(--border-strong)', margin: '0 auto 12px' }} />}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 20, color: 'var(--text-primary)' }}>{title}</h2>
@@ -5139,6 +5140,8 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
   const [trashOpen,     setTrashOpen]    = useState(false)
   const [recoveryOpen,  setRecoveryOpen] = useState(false)
   const [mobileBoardCreateOpen, setMobileBoardCreateOpen] = useState(false)
+  const createMenuId = useId()
+  const createMenuRef = useRef<HTMLDivElement>(null)
 
   function resizeCol(key: string, newWidth: number) {
     const updated = { ...colWidths, [key]: Math.max(60, newWidth) }
@@ -5184,6 +5187,7 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
       }],
     } : group))
     setMobileBoardCreateOpen(false)
+    void logItemCreated(newId, values.name, boardId)
   }
 
   const hasFilter = !!(search || agendaFilters.length || filterFrom || filterUntil)
@@ -5888,21 +5892,6 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
               ↓ CSV
             </button>
           )}
-          {/* Het sjabloon werkt altijd; laten uitschrijven door een model
-              verschijnt als tabblad zodra daar een sleutel voor staat. */}
-          {!isMobile && groups.length > 0 && (
-            <button onClick={() => setAiOpen(true)} className="yoko-control-button"
-              title="Item met subitems, datums en uren in één keer"
-              style={{ padding: '7px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-              <IconSpark size={13} style={{ marginRight: 5, verticalAlign: '-2px', color: 'var(--accent)' }} />Item aanmaken
-            </button>
-          )}
-          {!isMobile && (
-            <button onClick={addGroup} className="yoko-primary-button"
-              style={{ padding: '7px 14px', borderRadius: 6, fontSize: 13, fontWeight: 600, background: 'var(--bg-card)', border: '1px solid var(--border)', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-              + Nieuwe groep
-            </button>
-          )}
           {isMobile && (
             <button ref={moreBtnRef} onClick={() => setMoreOpen(v => !v)} className={moreOpen ? 'yoko-primary-button' : 'yoko-control-button'}
               title="Meer acties"
@@ -5917,14 +5906,6 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
             <PortalDropdown anchor={moreBtnRef} onClose={() => setMoreOpen(false)}>
               <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8,
                 boxShadow: '0 8px 24px rgba(0,0,0,0.12)', padding: 6, minWidth: 220 }}>
-                <button onClick={() => { addGroup(); setMoreOpen(false) }}
-                  style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 8,
-                    padding: '9px 12px', background: 'none', border: 'none', cursor: 'pointer',
-                    color: 'var(--text-primary)', fontSize: 14, fontWeight: 600, textAlign: 'left', borderRadius: 6 }}
-                  onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
-                  onMouseLeave={e => (e.currentTarget.style.background = 'none')}>
-                  + Nieuwe groep
-                </button>
                 <div style={{ position: 'relative', margin: '4px 6px 6px' }}>
                   <span style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none', display: 'inline-flex' }}>
                     <IconSearch size={14} />
@@ -6054,13 +6035,14 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
 
       </div>
 
-      {isMobile && mobileBoardCreateOpen && (
+      {mobileBoardCreateOpen && (
         <MobileCreateItemSheet kind="item" groups={groups} onClose={() => setMobileBoardCreateOpen(false)} onCreate={createMobileBoardItem} />
       )}
 
       {!mobileBoardCreateOpen && !aiOpen && (
-        <button type="button" onClick={() => { setPlanGroupId(null); setAiOpen(true) }}
-          aria-label="Nieuw item" title="Nieuw item"
+        <>
+        <button type="button" popoverTarget={createMenuId}
+          aria-label="Toevoegen aan agenda" title="Toevoegen aan agenda"
           style={{
             position: 'fixed', right: 16,
             bottom: 'max(20px, calc(env(safe-area-inset-bottom) + 12px))',
@@ -6072,6 +6054,19 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
           }}>
           +
         </button>
+        <div ref={createMenuRef} id={createMenuId} popover="auto" role="group" aria-label="Toevoegen aan agenda" className="agenda-create-menu">
+          {!groups.length && <small>Maak eerst een groep aan.</small>}
+          <button type="button" disabled={!groups.length} onClick={() => {
+            createMenuRef.current?.hidePopover(); setMobileBoardCreateOpen(true)
+          }}>Nieuw item</button>
+          <button type="button" disabled={!groups.length} onClick={() => {
+            createMenuRef.current?.hidePopover(); setPlanGroupId(null); setAiOpen(true)
+          }}>Item met subitems</button>
+          <button type="button" onClick={() => {
+            createMenuRef.current?.hidePopover(); addGroup()
+          }}>Nieuwe groep</button>
+        </div>
+        </>
       )}
 
       <BoardActivityDrawer

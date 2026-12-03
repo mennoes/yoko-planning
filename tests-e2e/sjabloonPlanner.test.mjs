@@ -27,7 +27,8 @@ async function openPlanner({ aiAan = false } = {}) {
   await page.goto(BASE_URL + '/projects/yoko', { waitUntil: 'networkidle' })
   await page.waitForSelector('[data-item-id]')
   await page.waitForTimeout(800)
-  await page.getByRole('button', { name: /Item aanmaken/ }).first().click()
+  await page.getByRole('button', { name: 'Toevoegen aan agenda' }).click()
+  await page.getByRole('button', { name: 'Item met subitems', exact: true }).click()
   await page.waitForTimeout(400)
   return page
 }
@@ -253,7 +254,8 @@ test('met een sleutel leest het model de mail, en vallen we anders terug op de r
   }, JSON.stringify(boardFixture()))
   await page.goto(BASE_URL + '/projects/yoko', { waitUntil: 'networkidle' })
   await page.waitForSelector('[data-item-id]')
-  await page.getByRole('button', { name: /Item aanmaken/ }).first().click()
+  await page.getByRole('button', { name: 'Toevoegen aan agenda' }).click()
+  await page.getByRole('button', { name: 'Item met subitems', exact: true }).click()
   await page.waitForTimeout(400)
 
   const mail = 'Hoi, graag een explainer. Uiterlijk 11 december 2026.\n- Script schrijven (2 dagen)'

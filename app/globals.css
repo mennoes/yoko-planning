@@ -366,6 +366,7 @@ select:focus {
 @keyframes board-save-pulse { to { opacity: .35; transform: scale(.75); } }
 @media (max-width: 700px) {
   .board-save-indicator { top: auto; right: 12px; bottom: 14px; left: 12px; max-width: none; }
+  body:has(.agenda-create-menu) .board-save-indicator { right: 82px; }
 }
 
 /* Quiet handles, visible on hover and keyboard focus. */
@@ -577,3 +578,26 @@ select:focus {
 .planning-hours-children .planning-hours-row::before { display: none; }
 .planning-hours-section--meeting .planning-hours-row::before { width: 5px; height: 5px; }
 .planning-hours-section--meeting .planning-hours-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agenda-create-menu {
+  position: fixed;
+  inset: auto 16px max(82px, calc(env(safe-area-inset-bottom) + 74px)) auto;
+  margin: 0;
+  padding: 5px;
+  width: min(212px, calc(100vw - 32px));
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 6px 24px rgba(0,0,0,.2);
+}
+.agenda-create-menu button, .agenda-create-menu small {
+  display: block; width: 100%; padding: 10px 12px; text-align: left;
+}
+.agenda-create-menu button {
+  min-height: 44px; border: 0; border-radius: 8px; background: transparent;
+  color: inherit; font: inherit; font-size: 14px; cursor: pointer;
+}
+.agenda-create-menu button:enabled:is(:hover, :focus-visible) { background: var(--bg-hover); }
+.agenda-create-menu button:disabled, .agenda-create-menu small { color: var(--text-muted); }
+.agenda-create-menu button:disabled { cursor: default; }
