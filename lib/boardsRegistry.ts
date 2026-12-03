@@ -110,19 +110,9 @@ const FALLBACK: BoardConfig[] = [
 
 let cached: BoardConfig[] | null = null
 let localRevision = 0
-
-// Zorgt dat de vaste gedeelde agenda's (incl. Omdenken)
-// nooit stil verdwijnen — niet als de localStorage-cache corrupt/incompleet
-// is, en niet als een remote pull van de 'boards'-tabel toevallig zonder
-// (een van) hen terugkomt. Zonder dit brak een corrupte cache zowel de
-// Planning-weergave (BOARD_NAMES mist het bord → geen items) als de eigen
-// bord-pagina (BOARD_CONFIGS[id] is undefined → page crasht meteen, vóór
-// de Sidebar zelfs maar rendert). Eigen/extra borden van de gebruiker
-// blijven gewoon staan; we vullen alleen aan wat ontbreekt.
-function withCoreBoards(boards: BoardConfig[]): BoardConfig[] {
-  const missing = FALLBACK.filter(f => !boards.some(b => b.id === f.id))
-  return missing.length > 0 ? [...boards, ...missing] : boards
-}
+let registryConfirmed = false
+let registryRead: Promise<boolean> | undefined
+export function hasConfirmedBoardRegistry(): boolean { return registryConfirmed }
 
 function readCache(): BoardConfig[] {
   if (isOnDemoRoute()) return DEMO_FALLBACK
@@ -132,8 +122,8 @@ function readCache(): BoardConfig[] {
     const raw = localStorage.getItem(LS_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as BoardConfig[]
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        cached = withCoreBoards(parsed)
+      if (Array.isArray(parsed)) {
+        cached = parsed
         return cached
       }
     }
@@ -266,7 +256,14 @@ export function onBoardsRegistryUpdate(handler: () => void): () => void {
 
 type Row = { id: string; name: string; emoji: string | null; color: string | null; columns: ColumnDef[] | null; position: number | null }
 
-export async function pullBoardsFromRemote(): Promise<boolean> {
+export function pullBoardsFromRemote(): Promise<boolean> {
+  if (registryRead) return registryRead
+  const task = refreshBoardsFromRemote().finally(() => { registryRead = undefined })
+  registryRead = task
+  return task
+}
+
+async function refreshBoardsFromRemote(): Promise<boolean> {
   const revision = localRevision
   if (isOnDemoRoute()) return false
   if (!supabase) return false
@@ -277,57 +274,19 @@ export async function pullBoardsFromRemote(): Promise<boolean> {
     .order('position', { ascending: true })
   if (error || !data || revision !== localRevision) return false
 
-  // Maak ontbrekende vaste agenda's eerst ook echt remote aan. Alleen lokaal
-  // aanvullen is onvoldoende: board_groups heeft een FK naar boards en een
-  // verplaatsing naar zo'n lokaal-only agenda faalt dan alsnog.
-  const rawRemoteRows = data as Row[]
-  // De database is de bron van waarheid voor ELKE bordnaam. Geen speciale
-  // naam-migraties hier: als iemand een agenda hernoemt, moet precies die
-  // gekozen waarde bij iedere volgende pull en refresh terugkomen.
-  let remoteRows = rawRemoteRows
-  // Een vroege Omdenken-config is zonder Dagen aangemaakt. Migreer die
-  // bestaande gedeelde agenda één keer; nieuwe agenda's krijgen Dagen via
-  // defaultColumnsForNewBoard hieronder.
-  const oldOmdenken = remoteRows.find(row => row.id === 'omdenken')
-  if (oldOmdenken && !(oldOmdenken.columns ?? []).some(col => col.key === 'dagen')) {
-    const columns = [...(oldOmdenken.columns ?? []), { key: 'dagen', label: 'Dagen', type: 'number' as const, width: 70 }]
-    const { error: migrationError } = await supabase.from('boards').update(withStamp({ columns })).eq('id', 'omdenken')
-    if (!migrationError) remoteRows = remoteRows.map(row => row.id === 'omdenken' ? { ...row, columns } : row)
-  }
-  const missing = FALLBACK.filter(f => !remoteRows.some(r => r.id === f.id))
-  if (missing.length > 0) {
-    const seedRows = () => missing.map((cfg, index) => withStamp({
-      id: cfg.id,
-      name: cfg.name,
-      emoji: cfg.emoji,
-      color: cfg.color,
-      columns: cfg.columns,
-      position: remoteRows.length + index,
-    }))
-    let seed = await supabase.from('boards').upsert(seedRows(), { onConflict: 'id' })
-    if (isMissingUpdatedAt(seed.error)) {
-      boardsUpdatedAtSupported = false
-      seed = await supabase.from('boards').upsert(seedRows(), { onConflict: 'id' })
+  // Een geslaagde online lijst is gezaghebbend, óók als die leeg is.
+  // Een leesactie mag nooit een verdwenen agenda opnieuw aanmaken.
+  const boards: BoardConfig[] = (data as Row[]).map(r => {
+    let columns = Array.isArray(r.columns) ? r.columns : []
+    if (r.id === 'omdenken' && !columns.some(col => col.key === 'dagen')) {
+      columns = [...columns, { key: 'dagen', label: 'Dagen', type: 'number', width: 70 }]
     }
-    if (seed.error) return false
-  }
-
-  const seededRows: Row[] = [
-    ...remoteRows,
-    ...missing.map((cfg, index) => ({
-      id: cfg.id, name: cfg.name, emoji: cfg.emoji, color: cfg.color,
-      columns: cfg.columns, position: remoteRows.length + index,
-    })),
-  ]
-  const boards: BoardConfig[] = withCoreBoards(seededRows.map(r => ({
-    id:      r.id,
-    name:    r.name ?? r.id,
-    emoji:   r.emoji ?? '📋',
-    color:   r.color ?? '#888',
-    columns: Array.isArray(r.columns) ? r.columns : [],
-  })))
+    return { id: r.id, name: r.name ?? r.id, emoji: r.emoji ?? '📋', color: r.color ?? '#888', columns }
+  })
   const next = JSON.stringify(boards)
-  if (typeof window !== 'undefined' && localStorage.getItem(LS_KEY) === next) return true
+  const wasConfirmed = registryConfirmed
+  registryConfirmed = true
+  if (wasConfirmed && typeof window !== 'undefined' && localStorage.getItem(LS_KEY) === next) return true
   writeCache(boards)
   return true
 }
@@ -373,7 +332,7 @@ export function subscribeRemoteBoards(): () => void {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'boards' }, () => {
       pullBoardsFromRemote().catch(() => {})
     })
-    .subscribe()
+    .subscribe(status => { if (status === 'SUBSCRIBED') void pullBoardsFromRemote().catch(() => {}) })
   boardsChannel = ch
   return () => {
     if (supabase && boardsChannel) {

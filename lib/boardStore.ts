@@ -2,7 +2,7 @@ import type { BoardGroup, BoardItem, SubItem } from './boards'
 import { supabase } from './supabase'
 import { readBoardItems } from './boardItemReads'
 import { getCurrentUserId } from './sync'
-import { getBoardIds, getBoardConfig, isCoreBoardId, upsertBoard, defaultColumnsForNewBoard } from './boardsRegistry'
+import { getBoardIds, getBoardConfig, upsertBoard, defaultColumnsForNewBoard } from './boardsRegistry'
 import { normalizeTitle } from './subitemRules'
 import { preserveStoredHistory } from './googleMeetingHistory'
 import { emitBoardSaveStatus } from './boardSaveStatus'
@@ -364,7 +364,7 @@ function rowToItem(r: Record<string, unknown>): BoardItem {
   } as BoardItem
 }
 
-const boardReads = new Map<string, Promise<boolean>>()
+const boardReads = new Map<string, { task: Promise<boolean>; force: boolean }>()
 const signatures = new Map<string, string>()
 
 export async function pullBoardFromRemote(boardName: string, options: { force?: boolean } = {}): Promise<boolean> {
@@ -374,16 +374,18 @@ export async function pullBoardFromRemote(boardName: string, options: { force?: 
   const scope = JSON.stringify([userId, boardName])
   const pending = boardReads.get(scope)
   if (pending) {
-    const result = await pending
-    if (!options.force) return result
+    if (!options.force || pending.force) return pending.task
     // Een geforceerde foreground-refresh die samenvalt met een gewone
     // achtergrondpull doet na die eerste request nog één echte read. Zo kan
     // de mobiele planning nooit blijven hangen op een signature-shortcut
     // die nét vóór het openen begon.
+    return pending.task.then(() => pullBoardFromRemote(boardName, options))
   }
   const task = refreshBoard(boardName, userId, scope, options.force === true)
-  boardReads.set(scope, task)
-  try { return await task } finally { boardReads.delete(scope) }
+  boardReads.set(scope, { task, force: options.force === true })
+  try { return await task } finally {
+    if (boardReads.get(scope)?.task === task) boardReads.delete(scope)
+  }
 }
 
 async function refreshBoard(boardName: string, userId: string, scope: string, force: boolean): Promise<boolean> {
@@ -406,6 +408,12 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
       // apparaat. Nooit zo'n volledige cache omhoog sturen: haal eerst de
       // actuele online versie op.
       if (!localStorage.getItem(pulledKey(boardName))) {
+        const unverified = localStorage.getItem(key(boardName))
+        if (unverified) {
+          // Bewaar onbevestigde lokale inhoud zonder te gokken welke oude
+          // rijen nieuwe edits zijn of ze automatisch opnieuw aan te maken.
+          localStorage.setItem(`${key(boardName)}-unverified-${dirtyRaw}`, unverified)
+        }
         localStorage.removeItem(dirtyKey(boardName))
       } else {
         const localRaw = localStorage.getItem(key(boardName))
@@ -433,7 +441,7 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
   const { data: groupRows, error: gErr } = await supabase
     .from('board_groups').select('id,name,color,collapsed,position').eq('board_id', boardName).is('deleted_at', null).order('position')
   if (gErr || !groupRows) return false
-  const itemRows = await readBoardItems(supabase, boardName, userId)
+  const itemRows = await readBoardItems(supabase, boardName, userId, force)
   if (!itemRows) return false
 
   // Iedereen ziet dezelfde rijen — geen per-user filtering. Sync zorgt
@@ -503,20 +511,10 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
     items:     itemsByGroup.get(String(r.id)) ?? [],
   }))
 
-  // Filter 'Nieuw item' placeholder-rijen uit + hard-delete async. NIET
-  // verwijderen wat deze tab net heeft aangemaakt (inProgressNewItems)
-  // — anders sloopt de pull addItem direct na de eerste push.
-  const orphanIds: string[] = []
+  // Een refresh mag geen data verwijderen. Lege placeholders alleen in
+  // beeld overslaan; een collega kan dezelfde rij nog aan het invullen zijn.
   for (const g of groups) {
-    const kept: BoardItem[] = []
-    for (const i of g.items) {
-      if (isEmptyNieuwItem(i) && !inProgressNewItems.has(i.id)) orphanIds.push(i.id)
-      else kept.push(i)
-    }
-    g.items = kept
-  }
-  if (orphanIds.length > 0) {
-    supabase.from('board_items').delete().in('id', orphanIds).then(() => {}, () => {})
+    g.items = g.items.filter(i => !isEmptyNieuwItem(i) || inProgressNewItems.has(i.id))
   }
 
   // A request started before an edit must never replace that edit on arrival.
@@ -526,7 +524,6 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
     schedulePull(boardName, LOCAL_WRITE_LOCK_MS)
     return false
   }
-  if (groups.length === 0) return false  // remote is empty — keep local fallback
   // Stempel de tijd waarop we de remote-staat hebben gezien. pushBoard-
   // ToRemote gebruikt die als cutoff voor stale-deletes — rijen NA deze
   // tijd toegevoegd door anderen worden niet stilzwijgend verwijderd.
@@ -644,17 +641,9 @@ async function ensureBoardParentExists(boardName: string): Promise<BoardParentSt
   // nog wordt opgehaald. Maak alleen een ontbrekende parent-row aan; een
   // bestaand bord schrijven we bewust niet opnieuw, zodat we nooit een verse
   // naam of kolomindeling met een oudere lokale configuratie overschrijven.
-  const config = getBoardConfig(boardName)
-  // Een inmiddels bewust verwijderde custom agenda mag door een laat
-  // binnenkomende save niet opnieuw worden aangemaakt.
-  if (!config) return 'retired'
-  // Custom agenda's worden bij het aanmaken eerst expliciet in `boards`
-  // opgeslagen en pas daarna krijgen ze groepen. Ontbreekt zo'n parent nu,
-  // dan is de agenda dus verwijderd en betreft dit een achtergebleven lokale
-  // dirty retry. Alleen de vaste kernagenda's mogen zichzelf repareren.
-  if (!isCoreBoardId(boardName)) return 'retired'
-  const index = getBoardIds().indexOf(boardName)
-  return await upsertBoard(config, index >= 0 ? index : getBoardIds().length) ? 'ready' : 'error'
+  // Aanmaken is een expliciete actie. Zelfs een oud ingebouwd bord mag
+  // niet opnieuw verschijnen doordat een offline apparaat iets opslaat.
+  return 'retired'
 }
 
 function discardRetiredBoardCache(boardName: string): void {
@@ -662,6 +651,9 @@ function discardRetiredBoardCache(boardName: string): void {
   // achtergebleven lokale snapshots/retries. Laat ze niet eindeloos toast
   // na toast produceren en voorkom dat een later nieuw bord met dezelfde
   // slug oude groepen terugkrijgt.
+  const pending = localStorage.getItem(dirtyKey(boardName))
+  const contents = localStorage.getItem(key(boardName))
+  if (pending && contents) localStorage.setItem(`${key(boardName)}-unverified-${pending}`, contents)
   localStorage.removeItem(key(boardName))
   localStorage.removeItem(pulledKey(boardName))
   localStorage.removeItem(dirtyKey(boardName))
@@ -827,7 +819,7 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
   if (itemRows.length > 0) {
     // A stale tab must not move a row back by saving its old board snapshot.
     // Cross-board changes belong exclusively to moveItemToBoard.
-    const liveColumns = 'id, board_id, group_id, position, name, owner_ids, status, start_date, end_date, deadline, est_hours, dagen, notes, contactpersoon, uitzenddag, framelink, nummers, subitems, journal, source, external_link, external_synced_at, updated_at, extra'
+    const liveColumns = 'id, board_id, group_id, position, name, owner_ids, status, start_date, end_date, deadline, est_hours, dagen, notes, contactpersoon, uitzenddag, framelink, nummers, subitems, journal, source, external_link, external_synced_at, updated_at, deleted_at, extra'
     const { data: locations, error: locationError } = await supabase.from('board_items')
       .select(liveColumns).in('id', itemRows.map(row => String(row.id)))
     if (locationError) return fail(`Items controleren mislukt: ${locationError.message}`)
@@ -844,7 +836,11 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
     // toegevoegd.
     const safeRows = itemRows.filter(row => {
       const id = String(row.id)
-      return !movedAway.has(id) && (baselineSerialized.has(id) || !storedById.has(id))
+      const stored = storedById.get(id)
+      // Updates zijn geen herstelactie. Een item dat online verwijderd is,
+      // mag door een oude tab nooit opnieuw worden aangemaakt of aangepast.
+      if (!stored) return !baselineSerialized.has(id)
+      return !stored.deleted_at && !movedAway.has(id) && baselineSerialized.has(id)
     })
 
     // Three-way merge: een lokale wijziging aan bijvoorbeeld notities of

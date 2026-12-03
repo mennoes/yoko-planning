@@ -11,6 +11,14 @@ const code = ts.transpileModule(readFileSync(new URL('../lib/boardRowMerge.ts', 
 runInNewContext(code, { exports })
 const { mergeBoardRowAgainstRemote } = exports
 
+test('een oude statusbewerking brengt een online verwijderd subitem niet terug', () => {
+  const entry = { id: 'a', status: '', startDate: '2026-12-01' }
+  const baseline = { subitems: [entry] }
+  const local = { subitems: [{ ...entry, status: 'Done' }] }
+  const remote = { subitems: [] }
+  assert.equal(mergeBoardRowAgainstRemote(local, baseline, remote).subitems.length, 0)
+})
+
 test('een positie-edit uit een oude tab zet geen nieuwere remote timeline terug', () => {
   const baseline = { id: 'ad', position: 1, name: 'Ad Alliance case videos', start_date: '2026-11-01', end_date: '2026-11-30', notes: null, extra: {} }
   const local = { ...baseline, position: 4 }

@@ -22,7 +22,7 @@ import { pullBoardFromRemote, BOARD_NAMES, moveItemToBoard, loadGroups, saveGrou
 import type { BoardGroup } from '@/lib/boards'
 import {
   upsertBoard, defaultColumnsForNewBoard, pullBoardsFromRemote,
-  getBoards, getBoardConfig, renameBoard, onBoardsRegistryUpdate,
+  getBoards, getBoardConfig, renameBoard, onBoardsRegistryUpdate, hasConfirmedBoardRegistry,
 } from '@/lib/boardsRegistry'
 import { VacationButton } from './VacationButton'
 import {
@@ -1446,28 +1446,20 @@ export default function Sidebar({
   })
 
   useEffect(() => {
-    function onNavUpdate() { setSectionsRaw(loadSections()) }
-    window.addEventListener('yoko-nav-update', onNavUpdate)
-    return () => window.removeEventListener('yoko-nav-update', onNavUpdate)
-  }, [])
-
-  useEffect(() => {
-    if (demoRoute) return
-    function restoreSharedAgendas() {
-      setSectionsRaw(current => {
-        const base = current.length > 0 ? current : loadSections()
-        const next = reconcileAgendaSections(base, getBoards())
-        if (next === base) return base
-        saveSections(next)
-        return next
-      })
+    function onNavUpdate() {
+      const base = loadSections()
+      setSectionsRaw(demoRoute ? base : reconcileAgendaSections(base, getBoards(), hasConfirmedBoardRegistry()))
     }
-    restoreSharedAgendas()
-    return onBoardsRegistryUpdate(restoreSharedAgendas)
+    onNavUpdate()
+    window.addEventListener('yoko-nav-update', onNavUpdate)
+    const unsubscribe = demoRoute ? undefined : onBoardsRegistryUpdate(onNavUpdate)
+    return () => {
+      window.removeEventListener('yoko-nav-update', onNavUpdate)
+      unsubscribe?.()
+    }
   }, [demoRoute])
 
   useEffect(() => {
-    setSectionsRaw(loadSections())
     const init = initialTheme()
     setTheme(init); applyTheme(init)
     const savedW = parseInt(localStorage.getItem('sidebar-width') ?? '')

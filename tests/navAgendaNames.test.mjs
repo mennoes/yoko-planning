@@ -95,3 +95,12 @@ test('een menu-item zonder bord blijft met rust gelaten', () => {
   const labels = Array.from(uit[0].items, i => i.label)
   assert.deepEqual(labels, ['U Studio', 'Los item'])
 })
+
+test('een bevestigde online lijst verwijdert oude agendas maar bewaart de lokale volgorde', () => {
+  const nav = laad()
+  const uit = nav.reconcileAgendaSections(
+    menuMet([['dienjaar', 'Dienjaar'], ['oud', 'Oude agenda'], ['pnp', 'PnP']]),
+    borden([['pnp', 'U Studio'], ['dienjaar', 'Itorium']]), true,
+  )
+  assert.deepEqual(Array.from(uit[0].items, i => i.label), ['Itorium', 'U Studio'])
+})

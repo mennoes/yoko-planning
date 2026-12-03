@@ -77,10 +77,11 @@ function mergeIdList(local: unknown, baseline: unknown, remote: unknown, remoteW
     if (!base) {
       // Lokaal toegevoegd. Staat hetzelfde id ook al online, dan is dat onze
       // eigen eerdere save of dezelfde toevoeging: de lokale versie is actueel.
-      merged.push(entry)
+      merged.push(stored && remoteWinsConflicts ? stored : entry)
     } else if (!stored) {
-      // Online verwijderd. Alleen een eigen wijziging houdt het element vast.
-      if (!same(entry, base) && !remoteWinsConflicts) merged.push(entry)
+      // Online verwijderd blijft verwijderd. Herstel is een aparte actie;
+      // een late uren- of statuswijziging mag het subitem niet terugzetten.
+      continue
     } else {
       merged.push(mergeObject(entry, base, stored, remoteWinsConflicts))
     }

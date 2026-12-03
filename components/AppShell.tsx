@@ -135,6 +135,40 @@ function Inner({ children }: { children: ReactNode }) {
 
   useEffect(() => { setDrawerOpen(false); setSearchOpen(false) }, [pathname])
 
+  // De actuele Yoko-agenda's ophalen staat los van Google-import en
+  // realtime. Mobiele browsers kunnen een tab uit slaap herstellen zonder
+  // opnieuw te mounten of gemiste realtime-events af te leveren.
+  useEffect(() => {
+    if (!isAuthenticated || isDemoRoute || pathname === '/login' || pathname.startsWith('/share') || pathname.startsWith('/auth')) return
+    let active = true
+    let pending = false
+    async function refreshFromOnline() {
+      if (pending || document.visibilityState === 'hidden') return
+      pending = true
+      try {
+        await pullBoardsFromRemote()
+        if (!active) return
+        const agenda = pathname.startsWith('/projects/') ? pathname.split('/')[2] : null
+        if (agenda && BOARD_NAMES.includes(agenda)) {
+          await pullBoardFromRemote(agenda, { force: true })
+        }
+      } catch { /* Offline keeps the existing local view. */ }
+      finally { pending = false }
+    }
+    void refreshFromOnline()
+    window.addEventListener('focus', refreshFromOnline)
+    window.addEventListener('online', refreshFromOnline)
+    window.addEventListener('pageshow', refreshFromOnline)
+    document.addEventListener('visibilitychange', refreshFromOnline)
+    return () => {
+      active = false
+      window.removeEventListener('focus', refreshFromOnline)
+      window.removeEventListener('online', refreshFromOnline)
+      window.removeEventListener('pageshow', refreshFromOnline)
+      document.removeEventListener('visibilitychange', refreshFromOnline)
+    }
+  }, [isAuthenticated, isDemoRoute, pathname])
+
   // Sync de browser-tab-title met de huidige route — makkelijker switchen
   // tussen meerdere Yoko-tabs in dezelfde browser. We mappen vaste routes
   // op een leesbaar label; voor dynamische routes (boards, pages, profielen)

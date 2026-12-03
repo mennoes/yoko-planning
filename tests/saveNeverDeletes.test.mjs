@@ -65,5 +65,7 @@ test('elke automatische verwijdering raakt alleen lege placeholders', () => {
 test("de placeholder-opruiming filtert echt op de naam 'Nieuw item'", () => {
   // Anders zou 'opruimen' alsnog echte items kunnen raken.
   assert.match(store, /\.eq\('board_id', boardName\)\.eq\('name', 'Nieuw item'\)/)
-  assert.match(store, /if \(isEmptyNieuwItem\(i\) && !inProgressNewItems\.has\(i\.id\)\) orphanIds\.push\(i\.id\)/)
+  const pull = store.slice(store.indexOf('async function refreshBoard'), store.indexOf('const STANDARD_FIELDS'))
+  assert.match(pull, /g\.items\.filter\(i => !isEmptyNieuwItem\(i\) \|\| inProgressNewItems\.has\(i\.id\)\)/)
+  assert.doesNotMatch(pull, /\.from\('board_items'\)\.delete\(/)
 })

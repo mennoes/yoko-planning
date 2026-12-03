@@ -6,7 +6,7 @@ import ts from 'typescript'
 
 // Nagebootste browseromgeving + database, zodat we de echte
 // renameBoard-logica kunnen doorlopen zonder Supabase.
-function load({ updateResult, upsertError = null }) {
+function load({ updateResult, upsertError = null, online = { data: [], error: null } }) {
   const source = readFileSync(new URL('../lib/boardsRegistry.ts', import.meta.url), 'utf8')
   const js = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
@@ -22,6 +22,8 @@ function load({ updateResult, upsertError = null }) {
   const supabase = {
     from() {
       return {
+        select() { return this },
+        order() { return Promise.resolve(online) },
         update(patch) {
           const chain = {
             eq() { return chain },
@@ -57,6 +59,22 @@ function load({ updateResult, upsertError = null }) {
   ]))
   return { registry: exports, calls, nameNow: () => JSON.parse(localStorage.getItem('yoko-boards-registry')).find(b => b.id === 'vlaanderen')?.name }
 }
+
+test('een succesvolle lege online agendalijst vervangt oude agenda’s zonder iets te schrijven', async () => {
+  const { registry, calls } = load({})
+  assert.equal(registry.getBoards()[0].id, 'vlaanderen')
+  assert.equal(await registry.pullBoardsFromRemote(), true)
+  assert.equal(registry.hasConfirmedBoardRegistry(), true)
+  assert.equal(registry.getBoards().length, 0)
+  assert.equal(calls.upserts.length + calls.updates.length, 0)
+})
+
+test('een mislukte online agendalijst bewaart de cache, ook als het antwoord leeg is', async () => {
+  const { registry } = load({ online: { data: [], error: { message: 'offline' } } })
+  assert.equal(await registry.pullBoardsFromRemote(), false)
+  assert.equal(registry.hasConfirmedBoardRegistry(), false)
+  assert.equal(registry.getBoards()[0].id, 'vlaanderen')
+})
 
 test('hernoemen schrijft rechtstreeks naar de boards-tabel en controleert de opgeslagen naam', async () => {
   const { registry, calls, nameNow } = load({ updateResult: { data: [{ id: 'vlaanderen', name: 'Vlaanderen 2' }], error: null } })
@@ -110,8 +128,10 @@ test('een ontbrekende updated_at-kolom blokkeert het opslaan niet meer', () => {
   assert.match(registry, /function isMissingUpdatedAt/)
   assert.match(registry, /function withStamp/)
   assert.match(registry, /boardsUpdatedAtSupported = false/)
-  // Alle drie de schrijfpaden vangen 'm op: hernoemen, upsert en seeden.
-  assert.equal((registry.match(/isMissingUpdatedAt\(/g) ?? []).length, 4)
+  // Hernoemen en upsert blijven werken; bijlezen schrijft of seedt niets.
+  assert.equal((registry.match(/isMissingUpdatedAt\(/g) ?? []).length, 3)
+  const read = registry.split('async function refreshBoardsFromRemote')[1].split('export async function upsertBoard')[0]
+  assert.doesNotMatch(read, /\.(upsert|update|delete)\(/)
   assert.match(route, /error\.code === 'PGRST204' \|\| \/updated_at\/\.test\(error\.message \?\? ''\)/)
   assert.match(migration, /add column if not exists updated_at timestamptz/)
   assert.doesNotMatch(route, /profile_not_found/)

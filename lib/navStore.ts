@@ -178,6 +178,7 @@ export function saveSections(sections: SidebarSection[]): void {
 export function reconcileAgendaSections(
   sections: SidebarSection[],
   boards: Array<{ id: string; name: string; color?: string }>,
+  authoritative = false,
 ): SidebarSection[] {
   const sectionIndex = sections.findIndex(s => s.type === 'projects')
   if (sectionIndex < 0) return sections
@@ -186,7 +187,7 @@ export function reconcileAgendaSections(
   const byId = new Map(boards.map(board => [board.id, board]))
   const visibleItems = agendaSection.items.filter(item => {
     const id = item.href.startsWith('/projects/') ? item.href.slice('/projects/'.length) : ''
-    return !hiddenIds.has(id)
+    return !hiddenIds.has(id) && (!id || !authoritative || byId.has(id))
   }).map(item => {
     const id = item.href.startsWith('/projects/') ? item.href.slice('/projects/'.length) : ''
     const board = byId.get(id)

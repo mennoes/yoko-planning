@@ -71,7 +71,7 @@ import { onCommentsUpdate } from '@/lib/commentsStore'
 import { useCompletedOwners } from '@/components/useCompletedOwners'
 import { completionContext, type CompletionTarget } from '@/lib/personalCompletion'
 import type { BoardGroup, ColumnDef } from '@/lib/boards'
-import { getBoardConfig } from '@/lib/boardsRegistry'
+import { getBoardConfig, pullBoardsFromRemote } from '@/lib/boardsRegistry'
 import { planningDetailHours } from '@/lib/planningDetailHours'
 import { membersWithWorkInWindow, FREELANCER_ACTIVE_DAYS } from '@/lib/freelancerActivity'
 // De kolom-indeling van de tijdlijn woont in lib/timelineCols.ts, zodat de
@@ -5208,18 +5208,16 @@ export default function PlanningPage() {
     // agenda's geforceerd op en bouw daarna pas de planning. Bij een echt
     // offline apparaat valt loadGroups alsnog terug op de lokale cache,
     // maar nooit zonder dat de online poging eerst is afgerond.
-    void Promise.all([...BOARD_NAMES].map(name => pullBoardFromRemote(name, { force: true }).catch(() => false)))
+    void pullBoardsFromRemote().catch(() => false)
+      .then(() => Promise.all([...BOARD_NAMES].map(name => pullBoardFromRemote(name, { force: true }).catch(() => false))))
       .finally(() => {
         if (cancelled) return
         refresh()
         setInitialBoardSyncDone(true)
       })
-    // Safety-net: als realtime een edit mist (verbinding gedropt,
-    // postgres_changes-filter mismatch, etc.) pullen we elke 15s
-    // alsnog opnieuw. Ook bij window-focus + tab-visibility-change
-    // forceren we een verse pull zodat je geen verouderde state ziet
-    // na 't terugkeren naar de tab.
-    function pullAll() {
+    // Los van realtime: controleer op focus en periodiek de online staat.
+    // Periodieke checks mogen de goedkope database-signature gebruiken.
+    function pullAll(force = false) {
       const w = window as unknown as { __yokoDragActive?: boolean; __yokoDetailOpen?: boolean }
       // Tijdens een actieve drag NIET pullen — een midden-in-de-sleep
       // refetch zou allGroups vervangen en de bar laten springen.
@@ -5228,7 +5226,10 @@ export default function PlanningPage() {
       // het project-prop terwijl de user net iets aan't typen was
       // (datums, uren, notes), waardoor invoer onzichtbaar verdween.
       if (w.__yokoDetailOpen) return
-      for (const name of BOARD_NAMES) pullBoardFromRemote(name, { force: true }).catch(() => {})
+      void pullBoardsFromRemote().catch(() => false).then(() => {
+        if (cancelled) return
+        for (const name of BOARD_NAMES) pullBoardFromRemote(name, { force }).catch(() => {})
+      })
     }
     // Polling is alleen vangnet voor als de Supabase-realtime websocket
     // hapert; primair komen updates direct via subscribeRemoteBoard binnen.
@@ -5239,9 +5240,9 @@ export default function PlanningPage() {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       pullAll()
     }, 5 * 60_000)
-    function onFocus() { pullAll() }
-    function onVisibility() { if (document.visibilityState === 'visible') pullAll() }
-    function onPageShow(event: PageTransitionEvent) { if (event.persisted) pullAll() }
+    function onFocus() { pullAll(true) }
+    function onVisibility() { if (document.visibilityState === 'visible') pullAll(true) }
+    function onPageShow(event: PageTransitionEvent) { if (event.persisted) pullAll(true) }
     function onPushFail(e: Event) {
       const ce = e as CustomEvent<{ message?: string }>
       const msg = ce.detail?.message ?? 'Opslaan mislukt — wijziging blijft alleen lokaal staan.'

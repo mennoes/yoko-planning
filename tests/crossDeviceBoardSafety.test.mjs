@@ -11,7 +11,8 @@ const planning = readFileSync(new URL('../app/planning/page.tsx', import.meta.ur
 
 test('een apparaat zonder remote baseline overschrijft geen bestaande online rijen', () => {
   assert.match(store, /if \(!localStorage\.getItem\(pulledKey\(boardName\)\)\)/)
-  assert.match(store, /baselineSerialized\.has\(id\) \|\| !storedById\.has\(id\)/)
+  assert.match(store, /if \(!stored\) return !baselineSerialized\.has\(id\)/)
+  assert.match(store, /return !stored\.deleted_at && !movedAway\.has\(id\) && baselineSerialized\.has\(id\)/)
 })
 
 test('een mislukte pull start nooit een blinde push van de lokale cache', () => {
