@@ -3583,9 +3583,8 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
     // Niet bij bulk — daar is undo via BulkActionBar al iets aparts.
     if (!bulk) pushUndo(boardUndo(boardId, boardBefore), label)
   }
-  function deleteItem(itemId: string) {
+  async function deleteItem(itemId: string) {
     const removed = group.items.find(i => i.id === itemId)
-    const idx = group.items.findIndex(i => i.id === itemId)
     // Even bevestigen. Het kruisje zit vlak naast de rij-inhoud en een
     // misklik kostte eerder meteen een item (terug te halen uit de
     // papierbak, maar dat moet je dan wel weten). Lege 'Nieuw item'-
@@ -3598,22 +3597,13 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
       )
       if (!confirmed) return
     }
-    const snapshot = { ...group, items: [...group.items] }
-    const boardBefore = loadGroups(boardId, [])
-    onUpdateGroup({ ...group, items: group.items.filter(i => i.id !== itemId) })
-    // Ook een onbenoemd item blijft bij expliciet verwijderen herstelbaar.
-    const restoreOnFailure = (ok: boolean) => {
-      if (ok) return
-      onUpdateGroup(snapshot)
-    }
-    softDeleteItem(itemId, boardId).then(restoreOnFailure).catch(() => restoreOnFailure(false))
-    const undoDelete = boardUndo(boardId, boardBefore)
+    if (!await softDeleteItem(itemId, boardId)) return
+    // Let the confirmed remote result drive the view. A saved stale React
+    // snapshot (even a 'rollback') could overwrite edits from another tab.
+    void pullBoardFromRemote(boardId, { force: true }).catch(() => {})
     pushUndo(() => {
-      undoDelete()
-      // Online staat de rij in de papierbak; daar moet 'ie ook weer uit.
-      restoreTrashItem(itemId).then(() => pullBoardFromRemote(boardId)).catch(() => {})
+      void restoreTrashItem(itemId).then(() => pullBoardFromRemote(boardId, { force: true })).catch(() => {})
     }, removed ? `'${removed.name}' verwijderd` : 'Item verwijderd')
-    void idx
   }
   function moveItem(itemId: string, dir: -1 | 1) {
     const idx = group.items.findIndex(i => i.id === itemId)
@@ -5598,12 +5588,9 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
     }))
   }
 
-  function handleDeleteGroup(id: string) {
-    onChange(groups.filter(g => g.id !== id))
-    // Ook in Supabase soft-deleten — anders komt de groep bij de eerst-
-    // volgende realtime-pull weer terug (onChange stuurt de UPDATE, niet
-    // de DELETE van de group-rij).
-    softDeleteGroup(id).catch(() => {})
+  async function handleDeleteGroup(id: string) {
+    if (!await softDeleteGroup(id, boardId)) return
+    void pullBoardFromRemote(boardId, { force: true }).catch(() => {})
   }
 
   function exportCSV() {
@@ -5739,11 +5726,9 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
       }),
     })))
   }
-  function bulkDelete() {
+  async function bulkDelete() {
     if (selectedIds.size === 0) return
     // Geen confirm-dialog meer — undo-toast vangt vergissingen op.
-    const snapshot = groups.map(g => ({ ...g, items: [...g.items.map(i => ({ ...i, subitems: i.subitems ? [...i.subitems] : i.subitems }))] }))
-    const count = selectedIds.size
     // Verzamel de TOP-LEVEL item-IDs die verwijderd worden — die moeten
     // óók in Supabase soft-gedelete worden. Zonder deze stap kwam 't item
     // via de eerstvolgende realtime-pull weer terug (onChange stuurt alleen
@@ -5754,11 +5739,19 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
         if (selectedIds.has(i.id)) topLevelIdsToDelete.push(i.id)
       }
     }
-    onChange(groups.map(g => ({
+    const confirmedTop = new Set<string>()
+    for (const id of topLevelIdsToDelete) {
+      if (await softDeleteItem(id, boardId)) confirmedTop.add(id)
+    }
+    const subCount = groups.reduce((count, g) => count + g.items.reduce((n, item) =>
+      n + (selectedIds.has(item.id) ? 0 : (item.subitems ?? []).filter(sub => selectedIds.has(sub.id)).length), 0), 0)
+    if (!confirmedTop.size && !subCount) return
+    const beforeSubEdits = loadGroups(boardId, [])
+    if (subCount) onChange(groups.map(g => ({
       ...g,
       items: g.items
-        .filter(i => !selectedIds.has(i.id))
         .map(i => {
+          if (selectedIds.has(i.id)) return i
           if (!i.subitems?.some(s => selectedIds.has(s.id))) return i
 
           // De losse ×-actie bewaart voor Google-instances een tombstone,
@@ -5788,15 +5781,13 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
           }
         }),
     })))
-    for (const id of topLevelIdsToDelete) {
-      // Zelfde regel als de losse verwijderknop: mislukt 't, zet alles terug.
-      softDeleteItem(id, boardId).then(ok => { if (!ok) onChange(snapshot) }).catch(() => onChange(snapshot))
-    }
-    const undoBulkDelete = boardUndo(boardId, snapshot)
+    const undoSubEdits = subCount ? boardUndo(boardId, beforeSubEdits) : null
+    if (confirmedTop.size) void pullBoardFromRemote(boardId, { force: true }).catch(() => {})
+    const count = confirmedTop.size + subCount
     pushUndo(() => {
-      undoBulkDelete()
-      void Promise.all(topLevelIdsToDelete.map(id => restoreTrashItem(id).catch(() => false)))
-        .then(() => pullBoardFromRemote(boardId)).catch(() => {})
+      undoSubEdits?.()
+      void Promise.all([...confirmedTop].map(id => restoreTrashItem(id).catch(() => false)))
+        .then(() => pullBoardFromRemote(boardId, { force: true })).catch(() => {})
     }, `${count} item${count === 1 ? '' : 's'} verwijderd`)
     clearSelection()
   }

@@ -25,7 +25,7 @@ test('handmatig verwijderen zet de vlag waar de sync op kijkt', () => {
   // opschoonpaden zetten alleen deleted_at.
   assert.match(store, /\.update\(\{ deleted_at: stamp, deleted_by: uid \}\)/)
   // De aanroep geeft nu ook het bord mee en kijkt naar het resultaat.
-  assert.match(board, /softDeleteItem\(itemId, boardId\)\.then\(restoreOnFailure\)/)
+  assert.match(board, /if \(!await softDeleteItem\(itemId, boardId\)\) return/)
 })
 
 test('herstellen uit de papierbak wist de handmatige-verwijdervlag', () => {

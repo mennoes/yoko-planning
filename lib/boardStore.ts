@@ -1229,13 +1229,17 @@ export async function purgeTrashItem(itemId: string): Promise<boolean> {
 // kan tonen wie 't verwijderd heeft. Migration 0032 voegt de kolom
 // toe; we proberen 't met de kolom én vallen terug zonder als 't
 // schema 'm nog niet kent.
-export async function softDeleteGroup(groupId: string): Promise<boolean> {
-  if (!supabase) return false
-  const stamp = new Date().toISOString()
-  const { error } = await supabase.from('board_groups')
-    .update({ deleted_at: stamp })
-    .eq('id', groupId)
-  return !error
+export async function softDeleteGroup(groupId: string, boardName: string): Promise<boolean> {
+  try {
+    if (!supabase || !await getCurrentUserId()) return reportDeleteFailure(boardName, 'Groep verwijderen is niet opgeslagen: geen online sessie.')
+    const { data, error } = await supabase.from('board_groups')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', groupId).eq('board_id', boardName).is('deleted_at', null).select('id')
+    if (error || !data?.some(row => row.id === groupId)) {
+      return reportDeleteFailure(boardName, error?.message ?? 'Groep verwijderen is niet online bevestigd.')
+    }
+    return true
+  } catch { return reportDeleteFailure(boardName, 'Groep verwijderen is niet opgeslagen: geen verbinding.') }
 }
 
 let deletedByColumnSupported = true
@@ -1243,7 +1247,7 @@ let deletedByColumnSupported = true
 function reportDeleteFailure(boardName: string, message: string): false {
   // Zelfde kanaal als een mislukte bord-save, zodat de bestaande rode
   // 'Niet online opgeslagen'-balk (met Opnieuw-knop) 't gewoon toont.
-  emitBoardSaveStatus({ boardName, state: 'error', message })
+  emitBoardSaveStatus({ boardName, state: 'error', message, retryable: false })
   return false
 }
 
@@ -1256,6 +1260,11 @@ function reportDeleteFailure(boardName: string, message: string): false {
  *  is bijgewerkt, en zeggen we het eerlijk als dat niet zo is.
  */
 export async function softDeleteItem(itemId: string, boardName = ''): Promise<boolean> {
+  try { return await confirmItemDeletion(itemId, boardName) }
+  catch { return reportDeleteFailure(boardName, 'Verwijderen is niet opgeslagen: geen verbinding.') }
+}
+
+async function confirmItemDeletion(itemId: string, boardName: string): Promise<boolean> {
   if (!supabase) return reportDeleteFailure(boardName, 'Verwijderen is niet opgeslagen: geen databaseverbinding.')
   const uid = await getCurrentUserId()
   if (!uid) return reportDeleteFailure(boardName, 'Verwijderen is niet opgeslagen: je sessie is verlopen. Log opnieuw in.')
@@ -1263,10 +1272,11 @@ export async function softDeleteItem(itemId: string, boardName = ''): Promise<bo
 
   let updated: { id: string }[] | null = null
   if (deletedByColumnSupported) {
-    const { data, error } = await supabase.from('board_items')
+    const query = supabase.from('board_items')
       .update({ deleted_at: stamp, deleted_by: uid })
-      .eq('id', itemId)
-      .select('id')
+      .eq('id', itemId).is('deleted_at', null)
+    if (boardName) query.eq('board_id', boardName)
+    const { data, error } = await query.select('id')
     if (error) {
       // Oudere installaties missen migratie 0032. Elke foutmelding die
       // over deze kolom gaat telt; de exacte tekst verschilt per versie.
@@ -1280,21 +1290,23 @@ export async function softDeleteItem(itemId: string, boardName = ''): Promise<bo
     }
   }
   if (!deletedByColumnSupported) {
-    const { data, error } = await supabase.from('board_items')
+    const query = supabase.from('board_items')
       .update({ deleted_at: stamp })
-      .eq('id', itemId)
-      .select('id')
+      .eq('id', itemId).is('deleted_at', null)
+    if (boardName) query.eq('board_id', boardName)
+    const { data, error } = await query.select('id')
     if (error) return reportDeleteFailure(boardName, `Verwijderen is niet opgeslagen: ${error.message}`)
     updated = data as { id: string }[] | null
   }
-  if (updated && updated.length > 0) return true
+  if (updated?.some(row => row.id === itemId)) return true
 
-  // Niets bijgewerkt. Bestaat de rij überhaupt? Zo niet, dan stond dit
-  // item alleen lokaal en is 't nu echt weg — dat is geen fout.
-  const { data: existing } = await supabase.from('board_items')
-    .select('id, deleted_at').eq('id', itemId).maybeSingle()
-  if (!existing) return true
-  if ((existing as { deleted_at: string | null }).deleted_at) return true
+  // Alleen een aantoonbaar al verwijderde rij geldt als bevestigd.
+  const { data: existing, error } = await supabase.from('board_items')
+    .select('id, board_id, deleted_at').eq('id', itemId).maybeSingle()
+  if (error) return reportDeleteFailure(boardName, `Verwijderen is niet opgeslagen: ${error.message}`)
+  // An invisible/missing row is not a confirmed delete (it may also be
+  // a local creation whose insert is still in flight).
+  if (existing?.deleted_at && (!boardName || existing.board_id === boardName)) return true
   return reportDeleteFailure(boardName, 'Verwijderen is niet opgeslagen: de database accepteerde de wijziging niet.')
 }
 

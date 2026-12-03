@@ -43,7 +43,8 @@ test('het menu vertelt dat je alleen voor jezelf afvinkt', { skip: skip ?? false
   const page = await openAgenda()
   const paneel = await page.locator('body').innerText()
   assert.match(paneel, /Jouw status/i, 'je eigen status staat er')
-  assert.match(paneel, /alleen over jouw deel/i, 'met uitleg dat het alleen over jou gaat')
+  assert.equal(await page.getByTitle(/alleen over jouw deel/i).isVisible(), true,
+    'het persoonlijke statusveld heeft de uitleg over je eigen deel als tooltip')
   assert.match(paneel, /0\/3 klaar/, 'en hoeveel mensen er al klaar zijn')
   await page.close()
 })

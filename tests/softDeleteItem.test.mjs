@@ -6,15 +6,16 @@ import ts from 'typescript'
 
 // Minimale supabase-dubbel: legt vast wat er gevraagd wordt en geeft terug
 // wat de test wil. Genoeg om softDeleteItem te doorlopen zonder database.
-function fakeSupabase({ updateResult, rowLookup }) {
-  const calls = { updates: [], lookups: 0 }
+function fakeSupabase({ updateResult, rowLookup, lookupError = null }) {
+  const calls = { updates: [], lookups: 0, filters: [] }
   return {
     client: {
       from() {
         return {
           update(patch) {
             const chain = {
-              eq() { return chain },
+              eq(k,v) { calls.filters.push([k,v]); return chain },
+              is(k,v) { calls.filters.push([k,v]); return chain },
               select() { calls.updates.push(patch); return Promise.resolve(updateResult.shift() ?? { data: [], error: null }) },
               then(resolve) { calls.updates.push(patch); return Promise.resolve(updateResult.shift() ?? { data: [], error: null }).then(resolve) },
             }
@@ -23,7 +24,7 @@ function fakeSupabase({ updateResult, rowLookup }) {
           select() {
             const chain = {
               eq() { return chain },
-              maybeSingle() { calls.lookups += 1; return Promise.resolve({ data: rowLookup, error: null }) },
+              maybeSingle() { calls.lookups += 1; return Promise.resolve({ data: rowLookup, error: lookupError }) },
             }
             return chain
           },
@@ -81,17 +82,17 @@ test('0 bijgewerkte rijen terwijl de rij bestaat is een fout, geen stille succes
   assert.match(statuses[0].message, /niet opgeslagen/i)
 })
 
-test('een item dat alleen lokaal bestond is gewoon weg', async () => {
+test('geen zichtbare online rij is geen bevestiging van een delete', async () => {
   const { client } = fakeSupabase({ updateResult: [{ data: [], error: null }], rowLookup: null })
   const { store, statuses } = loadStore(client)
-  assert.equal(await store.softDeleteItem('item-1', 'vlaanderen'), true)
-  assert.deepEqual(statuses, [])
+  assert.equal(await store.softDeleteItem('item-1', 'vlaanderen'), false)
+  assert.equal(statuses.at(-1).state, 'error')
 })
 
 test('een al verwijderde rij telt als verwijderd', async () => {
   const { client } = fakeSupabase({
     updateResult: [{ data: [], error: null }],
-    rowLookup: { id: 'item-1', deleted_at: '2026-10-16T10:00:00.000Z' },
+    rowLookup: { id: 'item-1', board_id: 'vlaanderen', deleted_at: '2026-10-16T10:00:00.000Z' },
   })
   const { store } = loadStore(client)
   assert.equal(await store.softDeleteItem('item-1', 'vlaanderen'), true)
@@ -123,9 +124,27 @@ test('een echte databasefout komt met tekst en al bij de gebruiker terecht', asy
   assert.match(statuses[0].message, /permission denied/)
 })
 
-test('de agenda zet de rij terug wanneer verwijderen niet is opgeslagen', () => {
+test('een mislukte controle of elders verplaatste rij bevestigt nooit een verwijdering', async () => {
+  for (const extra of [{ lookupError: { message: 'offline' } }, { rowLookup: { id: 'item-1', board_id: 'yoko', deleted_at: '2026-01-01' } }]) {
+    const { client, calls } = fakeSupabase({ updateResult: [{ data: [], error: null }], ...extra })
+    const { store } = loadStore(client)
+    assert.equal(await store.softDeleteItem('item-1', 'vlaanderen'), false)
+    assert.deepEqual(calls.filters, [['id','item-1'],['deleted_at',null],['board_id','vlaanderen']])
+  }
+})
+
+test('groep verwijderen bevestigt uitsluitend een bijgewerkte rij in het juiste bord', async () => {
+  for (const rows of [[], [{ id: 'g' }]]) {
+    const { client, calls } = fakeSupabase({ updateResult: [{ data: rows }] })
+    const { store } = loadStore(client)
+    assert.equal(await store.softDeleteGroup('g', 'vlaanderen'), !!rows.length)
+    assert.deepEqual(calls.filters, [['id','g'],['board_id','vlaanderen'],['deleted_at',null]])
+  }
+})
+
+test('de agenda verwijdert uitsluitend bevestigde toprijen zonder een oude rollback', () => {
   const board = readFileSync(new URL('../components/BoardTable.tsx', import.meta.url), 'utf8')
-  assert.match(board, /const restoreOnFailure = \(ok: boolean\) => \{/)
-  assert.match(board, /softDeleteItem\(itemId, boardId\)\.then\(restoreOnFailure\)/)
-  assert.match(board, /softDeleteItem\(id, boardId\)\.then\(ok => \{ if \(!ok\) onChange\(snapshot\) \}\)/)
+  assert.match(board, /if \(!await softDeleteItem\(itemId, boardId\)\) return/)
+  assert.match(board, /if \(await softDeleteItem\(id, boardId\)\) confirmedTop.add\(id\)/)
+  assert.doesNotMatch(board, /onChange\(snapshot\)|onUpdateGroup\(snapshot\)/)
 })

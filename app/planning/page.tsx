@@ -6067,7 +6067,7 @@ export default function PlanningPage() {
     }
   }
 
-  function handleDetailDelete(project: Project) {
+  async function handleDetailDelete(project: Project) {
     const boardName = project.board
     let   origItemId = project.id.slice(boardName.length + 2)
     const before = latestGroups(boardName, allGroups)
@@ -6090,8 +6090,17 @@ export default function PlanningPage() {
     // Subitem-removal raakt alleen de subitems-array van de PARENT-rij —
     // die rij blijft bestaan en wordt via de normale upsert-diff gepusht,
     // dus geen expliciete Supabase-delete nodig hier.
-    const isTopLevelRemoval = !siMatch
-    if (siMatch) {
+    if (!siMatch) {
+      if (!await softDeleteItem(origItemId, boardName)) return
+      setDetailProject(null)
+      void pullBoardFromRemote(boardName, { force: true }).catch(() => {})
+      logActivity('Project verwijderd', project.name)
+      pushUndo(() => {
+        void restoreTrashItem(origItemId).then(() => pullBoardFromRemote(boardName, { force: true })).catch(() => {})
+      }, `'${project.name}' verwijderd`)
+      return
+    }
+    {
       const parentId = siMatch[1]
       const subIdx   = currentSubIndex(project, allGroups[boardName] ?? [], before, parentId, parseInt(siMatch[2], 10))
       groupsAfter = before.map(g => ({
@@ -6115,12 +6124,6 @@ export default function PlanningPage() {
           return { ...i, subitems: subs.filter((_, idx) => idx !== subIdx), dismissedInstanceIds: tombstones }
         }),
       }))
-    } else {
-      groupsAfter = before.map(g => {
-        const next = g.items.filter(i => i.id !== origItemId)
-        if (next.length !== g.items.length) removedSomething = true
-        return { ...g, items: next }
-      })
     }
     if (!removedSomething) {
       // Niets gevonden om te verwijderen — sluit de popup wel zodat de
@@ -6131,19 +6134,11 @@ export default function PlanningPage() {
     }
     saveGroups(boardName, groupsAfter)
     setAllGroups(prev => ({ ...prev, [boardName]: groupsAfter }))
-    // pushBoardToRemote upsert alleen items die (nog) in de lokale staat
-    // staan en doet zelf GEEN reconcile-deletie meer (te gevaarlijk bij
-    // een tijdelijk gefilterde/stale lokale array) — dus zonder deze
-    // expliciete soft-delete blijft de rij in Supabase bestaan en komt
-    // 'ie bij de volgende pull terug. Zie lib/boardStore.ts.
-    if (isTopLevelRemoval) softDeleteItem(origItemId, boardName).catch(() => {})
     logActivity('Project verwijderd', project.name)
     setDetailProject(null)
     const undoDelete = boardUndo(boardName, before)
     pushUndo(() => {
       undoDelete()
-      // De rij staat online in de papierbak; pas na herstel dáár is 'ie terug.
-      if (isTopLevelRemoval) restoreTrashItem(origItemId).then(() => pullBoardFromRemote(boardName)).catch(() => {})
     }, `'${project.name}' verwijderd`)
   }
 
