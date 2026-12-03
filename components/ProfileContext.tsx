@@ -19,12 +19,13 @@ type Ctx = {
   signOut:    () => void
   isAuthenticated: boolean
   authChecked: boolean
+  authUnavailable: boolean
 }
 
 const ProfileCtx = createContext<Ctx>({
   profile: null, setProfile: () => {}, needsSetup: false,
   openEdit: () => {}, editOpen: false, closeEdit: () => {},
-  signOut: () => {}, isAuthenticated: false, authChecked: false,
+  signOut: () => {}, isAuthenticated: false, authChecked: false, authUnavailable: false,
 })
 
 function dbToProfile(db: DbProfile): UserProfile {
@@ -39,6 +40,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   // hydrateren voordat Bert verschijnt.
   const [profile,         setProfileState] = useState<UserProfile | null>(() => demo ? DEMO_PROFILE : null)
   const [loaded,          setLoaded]       = useState(demo)
+  const [authChecked,     setAuthChecked]  = useState(demo || !requiresAuth)
+  const [authUnavailable, setAuthUnavailable] = useState(false)
   const [editOpen,        setEditOpen]     = useState(false)
   // When auth is not required (bypass on), we're auto-authenticated.
   // When auth IS required and we have a supabase client, we wait for session.
@@ -72,20 +75,43 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (demo) return
     if (!supabase) return
+    let active = true
+    let profileRead = 0
+    let authEventVersion = 0
+    const timer = window.setTimeout(() => {
+      if (active) setAuthUnavailable(true)
+    }, 8_000)
+    function finishAuth() {
+      window.clearTimeout(timer)
+      setAuthUnavailable(false)
+      setAuthChecked(true)
+    }
     // Always start by loading local profile so the UI has something
     const local = loadProfile(); if (local) setProfileState(local)
 
     async function loadFromSupabase(userId: string) {
-      const { data } = await supabase!.from('profiles').select('*').eq('user_id', userId).single()
-      if (data) {
-        const p = dbToProfile(data as DbProfile)
-        setProfileState(p)
-        saveProfile(p) // local backup
-      }
-      setLoaded(true)
+      if (!active) return
+      const read = ++profileRead
+      try {
+        const { data, error } = await supabase!.from('profiles').select('*').eq('user_id', userId).maybeSingle()
+        if (!active || read !== profileRead || error) return
+        if (data) {
+          const p = dbToProfile(data as DbProfile)
+          setProfileState(p)
+          saveProfile(p) // local backup
+        }
+        setLoaded(true)
+      } catch { /* A slow or unavailable profile must not block a verified session. */ }
     }
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    const initialAuthVersion = authEventVersion
+    supabase.auth.getSession().then(({ data: { session }, error }) => {
+      if (!active || initialAuthVersion !== authEventVersion) return
+      if (error) {
+        window.clearTimeout(timer)
+        setAuthUnavailable(true)
+        return
+      }
       if (session?.user) {
         // Cache in getCurrentUserId leeggooien — die had eerder mogelijk
         // een 'null' resultaat opgeslagen toen de sessie nog niet binnen
@@ -93,19 +119,27 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         // alsof we niet ingelogd zijn.
         clearAuthCache()
         setIsAuthenticated(true)
+        finishAuth()
         registerLoginDevice(session)
         loadFromSupabase(session.user.id)
       } else {
         // No session: only flip to "not authenticated" if auth is required.
         if (requiresAuth) setIsAuthenticated(false)
+        finishAuth()
         setLoaded(true)
       }
+    }).catch(() => {
+      if (!active || initialAuthVersion !== authEventVersion) return
+      window.clearTimeout(timer)
+      setAuthUnavailable(true)
     })
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' && session?.user) {
+        authEventVersion++
         clearAuthCache()
         setIsAuthenticated(true)
+        finishAuth()
         registerLoginDevice(session)
         // Geen Supabase-query starten binnen de auth-callback zelf. Auth-js
         // houdt hier nog een browserslot vast; vooral iOS/PWA kon daardoor
@@ -120,14 +154,21 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         clearAuthCache()
       }
       if (event === 'SIGNED_OUT') {
+        authEventVersion++
+        profileRead++
         clearAuthCache()
         if (requiresAuth) setIsAuthenticated(false)
+        finishAuth()
         setProfileState(null)
         setLoaded(true)
       }
     })
 
-    return () => subscription.unsubscribe()
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+      subscription.unsubscribe()
+    }
   }, [demo])
 
   async function setProfile(p: UserProfile) {
@@ -192,7 +233,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       closeEdit:  () => setEditOpen(false),
       signOut,
       isAuthenticated: demo ? true : isAuthenticated,
-      authChecked: demo ? true : loaded,
+      authChecked: demo ? true : authChecked,
+      authUnavailable: !demo && authUnavailable,
     }}>
       {children}
     </ProfileCtx.Provider>

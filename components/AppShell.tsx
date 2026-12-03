@@ -38,7 +38,7 @@ import { applyAutoStatus, notifyOverdueItems } from '@/lib/autoStatus'
 import { pullExtrasFromRemote, subscribeRemoteExtras } from '@/lib/teamExtras'
 
 function Inner({ children }: { children: ReactNode }) {
-  const { needsSetup, editOpen, isAuthenticated, authChecked, profile, openEdit } = useProfile()
+  const { needsSetup, editOpen, isAuthenticated, authChecked, authUnavailable, profile, openEdit } = useProfile()
   // Profile leeft in een ref zodat de sync-effecten (met empty deps) altijd
   // de laatste memberId zien zonder herstart van pulls/subscriptions.
   const profileRef = useRef(profile)
@@ -374,8 +374,24 @@ function Inner({ children }: { children: ReactNode }) {
     )
   }
 
-  // Wacht op auth check — voorkomt flash van /login op refresh
-  if (requiresAuth && (!authChecked || !isAuthenticated)) return null
+  // Toon alleen de beschermde UI nadat de sessie is bevestigd. Een trage
+  // sessiecontrole blijft zichtbaar en herstelbaar in plaats van leeg.
+  if (requiresAuth && (!authChecked || !isAuthenticated)) {
+    return (
+      <>
+        <ThemeApply />
+        <main style={{ flex: 1, display: 'grid', placeItems: 'center', padding: 24, background: 'var(--bg-base)', color: 'var(--text-primary)' }}>
+          <div style={{ textAlign: 'center' }}>
+            <p role="status">{authUnavailable ? 'Je sessie kon niet worden gecontroleerd.' : 'Yoko Planning laden…'}</p>
+            {authUnavailable && <button type="button" onClick={() => window.location.reload()}
+              style={{ border: 0, borderRadius: 8, padding: '9px 14px', background: 'var(--accent)', color: '#111', fontWeight: 700, cursor: 'pointer' }}>
+              Opnieuw proberen
+            </button>}
+          </div>
+        </main>
+      </>
+    )
+  }
 
   return (
     <>
