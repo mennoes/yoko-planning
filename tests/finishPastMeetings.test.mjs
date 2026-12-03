@@ -31,6 +31,29 @@ const parent = { id: 'm', board_id: 'yoko', name: 'Weekstart', source: 'google',
 const occurrence = { id: 's', name: 'Weekstart', source: 'google', endDate: '2026-11-29', estHours: 0.5 }
 const check = (row, categories = new Map(), group = 'Meetings & doorlopend') => pastMeetingChanges(row, cutoff, categories, group)
 
+test('AF check in!: finish the imported December 1 occurrence, not the ongoing series', () => {
+  const sourceItemId = 'it_g_32hcsvc4tkc8st6c6oav0eiatp@google.com_5ce62307'
+  const past = { id: `si_history_${sourceItemId}`, sourceItemId, name: 'AF check in!',
+    startDate: '2026-12-01', endDate: '2026-12-01', status: 'Working on...', estHours: 1 }
+  const future = { id: 'si_g_future', name: past.name, startDate: '2026-12-08', status: '' }
+  const series = { ...parent, name: past.name, status: 'Doorlopend', end_date: '2027-01-26', subitems: [past, future] }
+  const { patch, closeParent } = check(series)
+  assert.equal(closeParent, false)
+  assert.deepEqual(Object.keys(patch), ['subitems'])
+  assert.deepEqual({ ...patch.subitems[0] }, { ...past, status: 'Done' })
+  assert.equal(patch.subitems[1], future)
+  assert.equal(archive.isPastGoogleMeeting(past, cutoff), true)
+  assert.equal(archive.isPastGoogleMeeting({ ...series, endDate: series.end_date }, cutoff), false)
+  assert.deepEqual(Object.keys(check({ ...series, ...patch }).patch), [])
+  for (const exclude of [{ endDate: '2026-12-02' }, { statusOverride: 'active' }, { status: 'Stuck' },
+    { source: 'manual' }, { sourceItemId: 'it_g_different' }, { sourceItemId: undefined },
+    { id: 'si_history_manual1', sourceItemId: 'manual1' }]) {
+    const sub = { ...past, ...exclude }
+    assert.equal(check({ ...series, subitems: [sub, future] }).changedSubs.length, 0)
+    assert.equal(archive.isPastGoogleMeeting(sub, cutoff), false)
+  }
+})
+
 test('legacy series use dated calendar child IDs without closing manual or future occurrences', () => {
   const legacy = { ...parent, id: 'it_g_legacy', name: 'Facturen check (2×)', source: null, end_date: null }
   const sub = { id: 'si_g_event', name: 'vr 2 jul', endDate: '2026-07-02' }

@@ -11,6 +11,7 @@ export function isOldGoogleMeetingDate(end: string | null | undefined, cutoff: s
 
 type Meeting = {
   id?: string
+  sourceItemId?: string
   googleSeriesId?: string
   datesOverride?: boolean
   source?: string
@@ -24,8 +25,13 @@ type Meeting = {
 // Never infer provenance merely from an imported parent: it can also have
 // hand-created child tasks. An explicit manual source wins.
 export function isCalendarOccurrence(entry: Meeting): boolean {
-  return entry.source === 'google' || (!entry.source &&
-    (!!entry.googleSeriesId || !!entry.id?.startsWith('si_g_')))
+  if (entry.source) return entry.source === 'google'
+  if (entry.googleSeriesId || entry.id?.startsWith('si_g_')) return true
+  // historicalSubitemsForRow used both IDs but omitted source. An ordinary
+  // nested task can also carry sourceItemId, so require the exact import pair.
+  const original = entry.sourceItemId
+  return typeof original === 'string' && /^(?:it_g_|gcal_).+/.test(original)
+    && entry.id === `si_history_${original}`
 }
 
 // Archive for display only. Do not edit the status, date, placement or hours.

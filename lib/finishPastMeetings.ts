@@ -6,6 +6,7 @@ import { logSystemItemActivity, type SystemItemActivity } from './systemItemActi
 
 type Sub = {
   id?: string
+  sourceItemId?: string
   name?: string
   source?: string
   googleSeriesId?: string
