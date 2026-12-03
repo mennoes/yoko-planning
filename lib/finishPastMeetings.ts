@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { googleMeetingArchiveCutoff, isOldGoogleMeetingDate } from './googleMeetingArchive'
 import { effectiveCategory, isVrijGroup, type WorkloadCategory } from './workloadCategory'
 import { isBirthdayReminder } from './workload'
-import { logSystemItemActivity } from './systemItemActivity'
+import { logSystemItemActivity, type SystemItemActivity } from './systemItemActivity'
 
 type Sub = {
   id?: string
@@ -71,6 +71,25 @@ export function pastMeetingChanges(row: Row, cutoff: string, categories: Readonl
   }
 }
 
+let meetingActivityHasMeta = true
+export async function logMeetingCompletion(admin: SupabaseClient, entry: SystemItemActivity) {
+  if (meetingActivityHasMeta) {
+    const error = await logSystemItemActivity(admin, entry)
+    if (!error) return null
+    if (!/column.*meta|meta.*schema cache/i.test(error)) return error
+    meetingActivityHasMeta = false
+  }
+  // Oudere installaties hebben geen activity.meta. Een lege user_id
+  // verschijnt in Activiteit als ‘Yoko automatisch’; houd de rest leesbaar.
+  const { error } = await admin.from('activity').insert({
+    user_id: null,
+    action: entry.action,
+    target: `board_item:${entry.itemId}`,
+    detail: entry.detail ?? null,
+  })
+  return error?.message ?? null
+}
+
 export async function finishPastMeetings(admin: SupabaseClient, now = new Date()) {
   const cutoff = googleMeetingArchiveCutoff(now)
   const [{ data: overrides, error: categoryError }, { data: groups, error: groupError }] = await Promise.all([
@@ -105,12 +124,12 @@ export async function finishPastMeetings(admin: SupabaseClient, now = new Date()
       const changes = [...(closeParent ? [{ name: row.name, status: row.status, isSub: false }] : []),
         ...changedSubs.map(sub => ({ ...sub, isSub: true }))]
       for (const entry of changes) {
-        const error = await logSystemItemActivity(admin, {
+        const error = await logMeetingCompletion(admin, {
           itemId: row.id, boardId: row.board_id, itemName: entry.name ?? row.name,
           action: entry.isSub ? 'rondde subitem automatisch af' : 'wijzigde status',
           ...(entry.isSub ? {} : { field: 'status', before: entry.status ?? '', after: 'Done' }),
           source: 'past_meetings',
-          detail: entry.isSub ? `${entry.name ?? 'Subitem'}: ${entry.status || '—'} → Done` : 'Meeting meer dan drie dagen voorbij.',
+          detail: `${entry.name ?? row.name}: ${entry.status || '—'} → Done (meer dan drie dagen voorbij)`,
         })
         if (error) console.error('[past-meetings] activity:', error)
       }

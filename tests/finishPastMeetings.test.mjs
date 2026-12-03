@@ -15,9 +15,9 @@ function load(source, deps) {
 const workloadCategory = load(read('lib/workloadCategory.ts'), { './supabase': {}, './sync': {} })
 const birthday = read('lib/workload.ts').split('export function isBirthdayReminder')[1].split('\n}\n')[0]
 const workload = load(`export function isBirthdayReminder${birthday}\n}`, {})
-const { pastMeetingChanges } = load(read('lib/finishPastMeetings.ts'), {
+const { pastMeetingChanges, logMeetingCompletion } = load(read('lib/finishPastMeetings.ts'), {
   './googleMeetingArchive': archive, './workloadCategory': workloadCategory, './workload': workload,
-  './systemItemActivity': {},
+  './systemItemActivity': { logSystemItemActivity: async () => "Could not find the 'meta' column of 'activity' in the schema cache" },
 })
 const cutoff = archive.googleMeetingArchiveCutoff(new Date('2026-12-03T11:00:00Z'))
 const parent = { id: 'm', board_id: 'yoko', name: 'Weekstart', source: 'google', status: '', end_date: '2026-11-29' }
@@ -52,4 +52,20 @@ test('manual meeting classification, leave and explicit overrides are respected'
   assert.equal(check({ ...parent, status: 'Stuck' }).closeParent, false)
   assert.equal(check({ ...parent, extra: { statusOverride: 'active' } }).closeParent, false)
   assert.equal(check({ ...parent, source: 'manual', extra: { autoFinishedMeetingDate: parent.end_date } }).closeParent, false)
+})
+
+test('legacy production still records meeting completion without activity metadata', async () => {
+  let inserted
+  const admin = { from(table) {
+    assert.equal(table, 'activity')
+    return { async insert(row) { inserted = row; return { error: null } } }
+  } }
+  const result = await logMeetingCompletion(admin, {
+    itemId: 'm', boardId: 'yoko', itemName: 'Weekstart', action: 'wijzigde status', detail: 'Weekstart → Done',
+  })
+  assert.equal(result, null)
+  assert.equal(inserted.user_id, null)
+  assert.equal(inserted.target, 'board_item:m')
+  assert.equal(inserted.detail, 'Weekstart → Done')
+  assert.equal('meta' in inserted, false)
 })
