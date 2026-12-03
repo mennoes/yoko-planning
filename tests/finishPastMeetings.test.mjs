@@ -6,6 +6,13 @@ import ts from 'typescript'
 import * as archive from '../lib/googleMeetingArchive.ts'
 
 const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+test('scheduled maintenance and calendar sync do not automatically complete meetings during the pause', () => {
+  for (const route of ['app/api/google/sync/route.ts', 'app/api/maintenance/prune/route.ts']) {
+    assert.doesNotMatch(read(route), /finishPastMeetings/)
+    assert.match(read(route), /finishedMeetings: null/)
+  }
+})
+
 function load(source, deps) {
   const exports = {}
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText

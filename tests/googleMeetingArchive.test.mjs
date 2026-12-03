@@ -32,7 +32,7 @@ test('history-only events are skipped before routing and normal sync no longer r
   const sync = readFileSync(new URL('../lib/googleSync.ts', import.meta.url), 'utf8')
   const candidateLoop = sync.split('for (const [groupKey, instances] of groupedByRec) {')[1]
   assert.match(candidateLoop, /^\s*const historyOnly = instances.every[\s\S]+if \(historyOnly\) continue\s+const routingEvents/)
-  const group = sync.split('async function ensureMeetingsGroup(')[1].split('\n}\n')[0]
+  const group = sync.split('async function ensureMeetingsGroup(')[1].split(/\r?\n}\r?\n/)[0]
   assert.match(group, /\.eq\('board_id', boardId\)\.is\('deleted_at', null\)/)
   assert.doesNotMatch(group, /\.update\(/)
   assert.doesNotMatch(sync, /cleanupLegacyOpkomend|await routeLegacyOmdenkenItems\(admin\)/)
