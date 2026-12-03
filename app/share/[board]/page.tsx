@@ -5,7 +5,20 @@ import Image from 'next/image'
 import { useParams } from 'next/navigation'
 import { BOARD_COLORS } from '@/lib/workload'
 import { staticAvatarUrl } from '@/lib/avatarAssets'
+import { UREN_PER_DAG } from '@/lib/sjabloonPlan'
 import { DatumVeld } from '@/components/DatumVeld'
+
+const nlNumber = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 1 })
+const workColumns = '112px minmax(200px,1fr) minmax(160px,.8fr) minmax(122px,auto)'
+
+function ShareHours({ hours }: { hours: number }) {
+  const days = Math.round(hours / UREN_PER_DAG * 10) / 10
+  const label = hours > 0 && days === 0 ? '< 0,1 dag' : `${nlNumber.format(days)} ${days > 0 && days <= 1 ? 'dag' : 'dagen'}`
+  return <span style={{ display: 'inline-flex', alignItems: 'baseline', justifyContent: 'inherit', flexWrap: 'wrap', gap: '3px 6px', maxWidth: '100%', fontVariantNumeric: 'tabular-nums' }}>
+    <span>{nlNumber.format(hours)}u</span>
+    <small title={`1 werkdag = ${UREN_PER_DAG} uur`} style={{ fontSize: 12, fontWeight: 500, letterSpacing: 'normal', whiteSpace: 'nowrap', opacity: .8 }}>{label}</small>
+  </span>
+}
 
 // Read-only data shape die de /api/share/[board] endpoint teruggeeft.
 // Bewust een subset van BoardItem — gevoelige velden (notes, journal,
@@ -357,7 +370,7 @@ export default function ShareBoardPage() {
                   {m.label}
                 </div>
                 <div style={{ fontSize: 'clamp(22px, 3vw, 30px)', lineHeight: 1.08, fontWeight: 700, color: active ? '#1A1714' : 'var(--text-primary)', letterSpacing: '-0.025em' }}>
-                  {m.hours > 0 ? `${m.hours}u` : '—'}
+                  {m.hours > 0 ? <ShareHours hours={m.hours} /> : '—'}
                 </div>
                 <div style={{ minHeight: '1.4em', fontSize: 10, fontWeight: 600, color: active ? '#1A1714' : color, marginTop: 7 }}>
                   {m.isCurrent ? 'Deze maand' : '\u00a0'}
@@ -442,17 +455,17 @@ export default function ShareBoardPage() {
               {selectedGroupLabel}{from || until ? ` · ${from ? fmtDate(from) : 'begin'} – ${until ? fmtDate(until) : 'nu'}` : ' · alle datums'}
             </div>
           </div>
-          <strong style={{ fontSize: 20, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>{periodHours}u</strong>
+          <strong style={{ fontSize: 20, color: 'var(--text-primary)', textAlign: 'right', justifyContent: 'flex-end' }}><ShareHours hours={periodHours} /></strong>
         </div>
         <div style={{ overflowX: 'auto', background: 'var(--bg-card)', border: '1px solid var(--border-light)', borderRadius: 14, boxShadow: '0 8px 24px rgba(0,0,0,0.04)' }}>
           <div role="table" style={{ minWidth: 740 }}>
-            <div role="row" style={{ display: 'grid', gridTemplateColumns: '112px minmax(260px,1fr) minmax(230px,.8fr) 72px', gap: 18, padding: '10px 16px', background: 'var(--overlay-faint)', fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)', letterSpacing: '.06em', textTransform: 'uppercase' }}>
+            <div role="row" style={{ display: 'grid', gridTemplateColumns: workColumns, gap: 18, padding: '10px 16px', background: 'var(--overlay-faint)', fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)', letterSpacing: '.06em', textTransform: 'uppercase' }}>
               <span role="columnheader">Datum</span><span role="columnheader">Werk</span><span role="columnheader">Door</span><span role="columnheader" style={{ textAlign: 'right' }}>Uren</span>
             </div>
             {workRows.length === 0 ? (
               <div style={{ padding: '22px 12px', color: 'var(--text-muted)', fontSize: 12 }}>Geen geschreven uren binnen deze selectie.</div>
             ) : workRows.map((row, index) => (
-                <div role="row" key={`${row.groupId}-${row.id}-${row.startDate}-${index}`} style={{ display: 'grid', gridTemplateColumns: '112px minmax(260px,1fr) minmax(230px,.8fr) 72px', gap: 18, alignItems: 'center', minHeight: 62, padding: '10px 16px', borderTop: '1px solid var(--border-light)', color: 'var(--text-primary)' }}>
+                <div role="row" key={`${row.groupId}-${row.id}-${row.startDate}-${index}`} style={{ display: 'grid', gridTemplateColumns: workColumns, gap: 18, alignItems: 'center', minHeight: 62, padding: '10px 16px', borderTop: '1px solid var(--border-light)', color: 'var(--text-primary)' }}>
                   <span role="cell" style={{ width: 'fit-content', padding: '4px 8px', borderRadius: 999, background: 'var(--overlay-faint)', fontSize: 11.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
                     {fmtDate(row.startDate)}{row.endDate && row.endDate !== row.startDate ? ` – ${fmtDate(row.endDate)}` : ''}
                   </span>
@@ -461,7 +474,7 @@ export default function ShareBoardPage() {
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, fontSize: 10.5, color: 'var(--text-muted)' }}><i style={{ width: 7, height: 7, borderRadius: 2, background: row.color }} />{row.groupName}</span>
                   </span>
                   <span role="cell" style={{ minWidth: 0 }}><ShareOwners ownerIds={row.ownerIds} ownersById={ownersById} /></span>
-                  <strong role="cell" style={{ textAlign: 'right', fontSize: 15 }}>{row.hours}u</strong>
+                  <strong role="cell" style={{ textAlign: 'right', justifyContent: 'flex-end', fontSize: 15 }}><ShareHours hours={row.hours} /></strong>
                 </div>
               ))}
           </div>
