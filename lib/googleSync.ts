@@ -10,8 +10,6 @@ import {
   allDatedOccurrencesBefore,
   mergeGoogleMeetingHistory,
   occurrencesBefore,
-  pastBillableOccurrences,
-  historicalOccurrencesOnly,
 } from './googleMeetingHistory'
 import { RECURRING_MEETING_FUTURE_DAYS } from './recurringMeetingWindow'
 import { googleMeetingArchiveCutoff, isOldGoogleMeetingDate } from './googleMeetingArchive'
@@ -293,19 +291,6 @@ function historicalSubitemsForRow(row: Pick<ItemRow, 'id' | 'name' | 'owner_ids'
 function deletionFieldsForUpsert(row?: Pick<ItemRow, 'deleted_at' | 'deleted_by'> | null) {
   if (row?.deleted_at && row.deleted_by) return { deleted_at: row.deleted_at, deleted_by: row.deleted_by }
   return { deleted_at: null }
-}
-
-// Occurrences die al voorbij zijn én uren dragen. `deleted_at` haalt een rij
-// uit ELKE weergave tegelijk — planning, maandtotalen, budget en de publieke
-// share-API filteren allemaal op `deleted_at is null`. Een rij met al gemaakte
-// uren verbergen is dus geen opruimactie maar urenverlies: precies wat de
-// uren- en factuurverantwoording onbruikbaar maakt. Deze helper markeert zulke
-// rijen zodat de opruimpaden ze met rust laten.
-function pastBillableSubitems(
-  row: Pick<ItemRow, 'id' | 'name' | 'owner_ids' | 'status' | 'start_date' | 'end_date' | 'est_hours' | 'external_link' | 'extra' | 'subitems'>,
-  todayIso: string,
-): SubItemSnapshot[] {
-  return pastBillableOccurrences(historicalSubitemsForRow(row), todayIso)
 }
 
 function eventDates(ev: GoogleEvent): { start: string | null; end: string | null } {
@@ -1418,31 +1403,6 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
     }
   }
 
-  // Detecteer eerder geïmporteerde events die één persoonlijke agenda niet
-  // meer relevant vindt. We bewaren dit alleen als diagnose; verderop leggen
-  // we uit waarom één kalender deze gedeelde rij niet zelfstandig mag
-  // verbergen. Twee gevallen:
-  //  1. Google levert het event nog wel, maar het antwoord is niet langer Ja.
-  //  2. Google levert de oude event/serie-ID helemaal niet meer terug, bv.
-  //     nadat deelnemers, recurrence of datum zijn aangepast.
-  // `existing` is hierboven al beperkt tot deze gebruiker en kalender. De
-  // datumcheck bij geval 2 beschermt historische rijen buiten het window.
-  const fetchedExternalIds = new Set<string>()
-  for (const ev of events) fetchedExternalIds.add(ev.recurringEventId ?? ev.id)
-  const acceptedExternalIds = new Set<string>()
-  for (const ev of validEvents) acceptedExternalIds.add(ev.recurringEventId ?? ev.id)
-  const noLongerAcceptedIds = existing
-    .filter(r => !r.deleted_at && r.external_id && fetchedExternalIds.has(r.external_id) && !acceptedExternalIds.has(r.external_id))
-    .map(r => r.id)
-
-  const windowStart = timeMin.slice(0, 10)
-  const windowEnd = timeMax.slice(0, 10)
-  const liesInActiveWindow = (r: ItemRow): boolean => {
-    const start = r.start_date ?? r.end_date
-    const end = r.end_date ?? r.start_date
-    return !!start && !!end && end >= windowStart && start <= windowEnd
-  }
-
   // Eén actuele zichtbare rij per Google-event. Gedeelde afspraken bestaan
   // in meerdere persoonlijke agenda's; oudere syncversies konden daardoor
   // een tweede row achterlaten. Zodra één versie zojuist uit Google is
@@ -1604,52 +1564,8 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
       .update({ deleted_at: hiddenAt, updated_at: hiddenAt })
       .in('id', [...duplicateIds])
   }
-  const noLongerReturnedIds = existing
-    // `existing` is de snapshot van vóór de upsert. Een verplaatste of
-    // gewijzigde Google-afspraak kan daarin nog z'n oude external_id hebben,
-    // terwijl dezelfde canonical rij hierboven al succesvol is bijgewerkt.
-    // Een rij die deze ronde is geüpsert mag nooit in dezelfde ronde worden
-    // verborgen.
-    .filter(r => !canonicalIds.has(r.id))
-    .filter(r => !r.deleted_at && r.external_id && !fetchedExternalIds.has(r.external_id) && liesInActiveWindow(r))
-    .map(r => r.id)
-  const irrelevantIds = Array.from(new Set([...noLongerAcceptedIds, ...noLongerReturnedIds]))
-  // Rijen zijn nu per gekoppelde gebruikersagenda. Daardoor mag alleen deze
-  // gebruiker zijn eigen verdwenen/geweigerde Google-rij verbergen zonder de
-  // afspraak uit de agenda van een collega te wissen.
-  //
-  // Een geweigerde of uit Google verdwenen afspraak mag echter nooit al
-  // GEMAAKTE uren meenemen in het graf. Dit pad kreeg (anders dan het
-  // duplicaten-pad hierboven) nooit een historie-garantie: het verborg de
-  // hele rij, inclusief afgeronde occurrences met uren. Een geweigerde reeks
-  // waar je de eerste helft van het jaar wél bij zat verloor zo z'n complete
-  // urenhistorie. Nu geldt: draagt de rij voorbije uren, dan blijft 'ie staan
-  // en snoeien we alleen de toekomstige occurrences weg — die komen immers
-  // niet meer terug.
-  if (irrelevantIds.length > 0) {
-    const todayIso = new Date().toISOString().slice(0, 10)
-    const existingById = new Map(existing.map(row => [row.id, row]))
-    const hideIds: string[] = []
-    for (const id of irrelevantIds) {
-      const row = existingById.get(id)
-      if (!row || pastBillableSubitems(row, todayIso).length === 0) { hideIds.push(id); continue }
-      const subitems = Array.isArray(row.subitems) ? row.subitems : []
-      const kept = historicalOccurrencesOnly(subitems, todayIso)
-      if (subitems.length > 0 && kept.length !== subitems.length) {
-        const prunedAt = new Date().toISOString()
-        await admin.from('board_items')
-          .update({ subitems: kept, updated_at: prunedAt })
-          .eq('id', id)
-      }
-    }
-    if (hideIds.length > 0) {
-      const hiddenAt = new Date().toISOString()
-      await admin.from('board_items')
-        .update({ deleted_at: hiddenAt, updated_at: hiddenAt })
-        .eq('external_user_id', cal.user_id)
-        .in('id', hideIds)
-    }
-  }
+  // An absent or filtered Google event is not a deletion instruction.
+  // Preserve the existing planner row and its occurrences.
 
   // Auto-categoriseer items met 'Vrij'/'Vakantie'/'Verlof'/etc. in de titel
   // als category='vrij' in workload_categories. De classifier doet dit op de

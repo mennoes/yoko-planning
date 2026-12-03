@@ -134,16 +134,9 @@ test('the write guard only appends genuinely missing historical occurrences', ()
   assert.deepEqual(result.map(item => item.id), ['history', 'current'])
 })
 
-test('declined or vanished Google rows keep their billable history visible', () => {
-  // Het opruimpad voor geweigerde/verdwenen afspraken verborg vroeger de hele
-  // rij, inclusief afgeronde occurrences met uren. Die uren waren daarna in
-  // geen enkele weergave meer uit te lezen.
-  const cleanup = sync.slice(sync.indexOf('const irrelevantIds ='))
-  assert.match(cleanup, /pastBillableSubitems\(row, todayIso\)\.length === 0/)
-  assert.match(cleanup, /historicalOccurrencesOnly\(subitems, todayIso\)/)
-  // Alleen rijen zonder voorbije uren mogen nog verborgen worden.
-  assert.match(cleanup, /\.in\('id', hideIds\)/)
-  assert.doesNotMatch(cleanup, /\.in\('id', irrelevantIds\)/)
+test('missing or filtered Google responses never trigger removal of an existing row or its occurrences', () => {
+  assert.doesNotMatch(sync, /noLongerReturnedIds|noLongerAcceptedIds|irrelevantIds|historicalOccurrencesOnly/)
+  assert.match(sync, /An absent or filtered Google event is not a deletion instruction/)
 })
 
 test('the Google cleanup button never hard-deletes rows that carry past hours', () => {
