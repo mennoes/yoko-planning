@@ -34,8 +34,7 @@ import {
   toggleReaction, type CommentThread,
 } from '@/lib/commentsStore'
 import { addRule as addSubitemRule } from '@/lib/subitemRules'
-import { loadGroups, saveGroups, boardUndo, restoreTrashItem, subscribeRemoteBoard, softDeleteItem, hardDeleteItems, softDeleteGroup, pullBoardFromRemote, markItemInProgress, isItemInProgress, purgeNieuwItemPlaceholders, moveItemToBoard, persistItemNesting, persistGoogleSubitemPromotion } from '@/lib/boardStore'
-import { routeOmdenkenNow } from '@/lib/googleClient'
+import { loadGroups, saveGroups, boardUndo, restoreTrashItem, subscribeRemoteBoard, softDeleteItem, softDeleteGroup, pullBoardFromRemote, markItemInProgress, moveItemToBoard, persistItemNesting, persistGoogleSubitemPromotion } from '@/lib/boardStore'
 import { supabase } from '@/lib/supabase'
 import { MentionTextarea } from './MentionTextarea'
 import { ReactionRow }     from './ReactionRow'
@@ -3602,24 +3601,12 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
     const snapshot = { ...group, items: [...group.items] }
     const boardBefore = loadGroups(boardId, [])
     onUpdateGroup({ ...group, items: group.items.filter(i => i.id !== itemId) })
-    // Lege 'Nieuw item' placeholders: hard-delete (atomair, geen prullenbak —
-    // er staat niks in om te herstellen). Echte items: soft-delete via de
-    // prullenbak zodat herstel mogelijk blijft. Het verschil is essentieel:
-    // soft-delete heeft een korte async-window waarin een realtime-pull de
-    // rij kan terughalen voor deleted_at gezet is; voor 'Nieuw item'-rijen
-    // was dat de oorzaak van 'blijft terugkomen'.
-    // Mislukt de opslag, dan zetten we de rij meteen terug. Eerder bleef
-    // 'ie uit beeld tot de volgende refresh 'm alsnog terughaalde — dan
-    // lijkt verwijderen te werken terwijl er niets is opgeslagen.
+    // Ook een onbenoemd item blijft bij expliciet verwijderen herstelbaar.
     const restoreOnFailure = (ok: boolean) => {
       if (ok) return
       onUpdateGroup(snapshot)
     }
-    if (removed && isEmptyPlaceholder(removed)) {
-      hardDeleteItems([itemId]).then(restoreOnFailure).catch(() => restoreOnFailure(false))
-    } else {
-      softDeleteItem(itemId, boardId).then(restoreOnFailure).catch(() => restoreOnFailure(false))
-    }
+    softDeleteItem(itemId, boardId).then(restoreOnFailure).catch(() => restoreOnFailure(false))
     const undoDelete = boardUndo(boardId, boardBefore)
     pushUndo(() => {
       undoDelete()
@@ -3753,35 +3740,6 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
     (!i.subitems || i.subitems.length === 0) &&
     !i.source && !i.contactpersoon && !i.framelink
 
-  // Lege 'Nieuw item'-placeholders die niet net door deze user zijn
-  // aangemaakt zijn vergeten/ongebruikte rijen. Hard-delete ze atomair
-  // zodat ze niet terugkomen via een race tussen soft-delete en de
-  // defensieve pull op AppShell-mount. Effect re-fired op group.items
-  // zodat een late pull-back ook opgeruimd wordt.
-  //
-  // BELANGRIJK: bescherming via isItemInProgress (60s-window, boardStore),
-  // NIET via justCreatedId. justCreatedId reset al na 50ms (zie de
-  // useEffect hierboven — die is puur voor de defaultEditName-flits zodat
-  // BoardRow in edit-mode opent) — een user die iets langzamer typt dan
-  // 50ms zag zijn kersverse 'Nieuw item'-rij dan alweer hard-deleted
-  // voordat hij een naam had kunnen intikken.
-  const pruningRef = useRef(false)
-  useEffect(() => {
-    if (pruningRef.current) return
-    const empties = group.items.filter(i => isEmptyPlaceholder(i) && i.id !== justCreatedId && !isItemInProgress(i.id))
-    if (empties.length === 0) return
-    pruningRef.current = true
-    const ids = empties.map(it => it.id)
-    ;(async () => {
-      try {
-        await hardDeleteItems(ids)
-        onUpdateGroup({ ...group, items: group.items.filter(i => !ids.includes(i.id)) })
-      } finally {
-        pruningRef.current = false
-      }
-    })()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [group.items, justCreatedId])
 
   function addItem() {
     if (isMobile) {
@@ -3793,15 +3751,7 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
     // standaard lege 'Nieuw item'-rijen uitfiltert). Anders verdwijnt
     // de zojuist gemaakte rij na de yoko-board-update event-roundtrip.
     markItemInProgress(newId)
-    // Vóór 't aanmaken alle openstaande lege placeholders hard-deleten
-    // zodat een onbedoelde dubbele klik niet een rits 'Nieuw item' rijen
-    // geeft. Fire-and-forget hier — de UI hoeft niet te wachten.
-    const existingEmpties = group.items.filter(isEmptyPlaceholder)
-    if (existingEmpties.length > 0) {
-      hardDeleteItems(existingEmpties.map(it => it.id)).catch(() => {})
-    }
-    const cleanedItems = group.items.filter(i => !isEmptyPlaceholder(i))
-    onUpdateGroup({ ...group, items: [...cleanedItems, {
+    onUpdateGroup({ ...group, items: [...group.items, {
       id: newId, name: 'Nieuw item', ownerIds: [], status: '',
       startDate: null, endDate: null, deadline: null, estHours: 0, dagen: 0,
     }] })
@@ -3811,10 +3761,7 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
 
   function createMobileItem(values: MobileCreateValues) {
     const newId = Date.now().toString()
-    const existingEmpties = group.items.filter(isEmptyPlaceholder)
-    if (existingEmpties.length > 0) hardDeleteItems(existingEmpties.map(item => item.id)).catch(() => {})
-    const cleanedItems = group.items.filter(item => !isEmptyPlaceholder(item))
-    onUpdateGroup({ ...group, items: [...cleanedItems, {
+    onUpdateGroup({ ...group, items: [...group.items, {
       id: newId, name: values.name, ownerIds: values.ownerIds, status: values.status,
       startDate: values.startDate, endDate: values.endDate, deadline: values.deadline,
       estHours: values.estHours, dagen: Math.round(values.estHours / 8 * 10) / 10,
@@ -5013,11 +4960,8 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
     : columns
   const completeColumns = completeColumnLayout(columnsWithRequiredDeadline)
   const dataColumns = completeColumns.filter(column => !isPersonalColumn(column.key) && !column.hidden)
-  useEffect(() => {
-    if (columnsWithRequiredDeadline !== columns || columns.some(column => isPersonalColumn(column.key) || column.key === '__personalTimeline')) {
-      void setBoardColumns(boardId, completeColumnLayout(columnsWithRequiredDeadline))
-    }
-  }, [boardId, columns])
+  // Herstel verouderde layouts alleen voor de weergave: openen van een
+  // oude tab is geen toestemming om de gedeelde layout te overschrijven.
   function moveColumn(sourceKey: string, targetKey: string, side: 'before' | 'after') {
     const stored = getBoards().find(board => board.id === boardId)?.columns ?? completeColumns
     const next = completeColumnLayout(stored)
@@ -5030,7 +4974,6 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
     void setBoardColumns(boardId, next)
   }
   const [openRequest, setOpenRequest] = useState<OpenItemRequest | null>(null)
-  const omdenkenRepairRunning = useRef(false)
   useEffect(() => {
     const readUrl = () => {
       const params = new URLSearchParams(window.location.search)
@@ -5055,60 +4998,7 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
   const { pushUndo } = useUndo()
   useEffect(() => { setCurrentActor(profile?.memberId ?? null) }, [profile?.memberId])
 
-  // Herstel bestaande verkeerd-geroute Omdenken-items ook direct via de
-  // bewezen cross-board move. Dit is een vangnet naast de servermigratie:
-  // de Supabase-update wordt eerst bevestigd en pas daarna worden bron- en
-  // doelcache samen aangepast, zodat een item nooit op beide borden blijft.
-  useEffect(() => {
-    if (boardId !== 'yoko' || omdenkenRepairRunning.current) return
-    if (typeof window === 'undefined' || window.location.pathname.startsWith('/demo')) return
-    const matches = groups.flatMap(group => group.items)
-      .filter(item => /omdenken/i.test(item.name ?? ''))
-    if (matches.length === 0) return
-
-    omdenkenRepairRunning.current = true
-    void (async () => {
-      const routed = await routeOmdenkenNow()
-      if (!routed.ok) {
-        window.dispatchEvent(new CustomEvent('yoko-push-failed', {
-          detail: { boardName: 'yoko', message: `Omdenken-verplaatsing mislukt: ${routed.error ?? 'onbekende fout'}` },
-        }))
-        // De service-route kan door een ontbrekende serversecret falen,
-        // terwijl de ingelogde gebruiker wél schrijfrechten heeft. Ga dan
-        // door met de bestaande, bevestigde client-move; die verplaatst
-        // dezelfde database-row en kan dus geen kopie achterlaten.
-      }
-
-      let moved = 0
-      for (const item of matches) {
-        const result = await moveItemToBoard(item.id, 'yoko', 'omdenken', { yoko: groups })
-        if (result.ok) moved++
-        else {
-          window.dispatchEvent(new CustomEvent('yoko-push-failed', {
-            detail: { boardName: 'yoko', message: result.message ?? `'${item.name}' kon niet worden verplaatst.` },
-          }))
-        }
-      }
-      if (moved > 0) {
-        await Promise.all([pullBoardFromRemote('yoko'), pullBoardFromRemote('omdenken')])
-      }
-      omdenkenRepairRunning.current = false
-    })()
-  }, [boardId, groups])
-
-  // Bij elke board-mount: hard-delete álle 'Nieuw item'-placeholder-rijen
-  // in Supabase. Bypassed alle race-conditions tussen push/pull/soft-
-  // delete door direct in de DB op naam te matchen. Eénmalig per mount.
-  // inProgressNewItems beschermt net-aangemaakte rijen.
-  useEffect(() => {
-    purgeNieuwItemPlaceholders(boardId).then(deleted => {
-      if (deleted > 0) {
-        // Pull verse staat zodat de UI 't ook ziet — anders blijft de
-        // gefilterde-maar-niet-geverifieerde localStorage even staan.
-        pullBoardFromRemote(boardId).catch(() => {})
-      }
-    })
-  }, [boardId])
+  // Openen of verversen van een agenda verplaatst of verwijdert nooit andermans items.
 
   // Focus-from-link: een planning-popup of #item-mention kan linken naar
   // `?focus=<itemId>`. Klap de groep open als-ie dicht zit, scroll naar
@@ -5568,12 +5458,15 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
     } as BoardItem
     if (sub.source === 'google') {
       const persisted = await persistGoogleSubitemPromotion(
-        boardId, parentItemId, toGroupId, subitemId, promoted, sub.sourceItemId,
+        boardId, parentItemId, toGroupId, subitemId, promoted, sub,
       )
+      await pullBoardFromRemote(boardId, { force: true, afterInFlight: true })
       if (!persisted) {
         window.alert('Google-meeting terugplaatsen is niet opgeslagen. Er is niets verwijderd; probeer het opnieuw.')
         return
       }
+      pushUndo(boardUndo(boardId, snapshot), `'${sub.name || 'Subitem'}' is nu een los item`)
+      return
     }
     onChange(groups.map(g => {
       // BELANGRIJK: een groep kan tegelijk de bron-groep én de doel-groep
@@ -5665,28 +5558,18 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
     const sub = boardItemToNestedSubitem(source)
     // Onthoud de nesting-keuze voor Google-items: een volgende episode met
     // vergelijkbare naam plaatsen we dan automatisch onder dezelfde parent.
-    if (source.source === 'google') {
-      const target = groups.flatMap(g => g.items).find(i => i.id === targetId)
-      if (target) addSubitemRule(source.name, boardId, targetId, target.name)
-    }
     // Eerst remote bevestigen. Pas daarna verdwijnt de bron uit de UI. Zo kan
     // een realtime pull nooit tussen 'bron weg' en 'sub opgeslagen' vallen.
-    const persisted = await persistItemNesting(boardId, sourceId, targetId, sub)
+    const persisted = await persistItemNesting(boardId, sourceId, targetId, sub, source, fromGroupId)
+    await pullBoardFromRemote(boardId, { force: true, afterInFlight: true })
     if (!persisted) {
       window.alert('Verplaatsen naar subitem is niet opgeslagen. Er is niets verwijderd; probeer het opnieuw.')
       return
     }
-    onChange(groups.map(g => {
-      let items = g.items
-      if (g.id === fromGroupId) items = items.filter(i => i.id !== sourceId)
-      items = items.map(i => {
-        if (i.id !== targetId) return i
-        const exists = (i.subitems ?? []).some(s => s.id === sub.id)
-        if (exists) return i
-        return { ...i, subitems: [...(i.subitems ?? []), sub] }
-      })
-      return { ...g, items }
-    }))
+    if (source.source === 'google') {
+      const target = groups.flatMap(g => g.items).find(i => i.id === targetId)
+      if (target) addSubitemRule(source.name, boardId, targetId, target.name)
+    }
   }
 
   function handleUpdateGroup(updatedGroup: BoardGroup) {

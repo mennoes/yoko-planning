@@ -4653,6 +4653,8 @@ export default function PlanningPage() {
   }
   const [allGroups,    setAllGroups]    = useState<Record<string, BoardGroup[]>>({})
   const [initialBoardSyncDone, setInitialBoardSyncDone] = useState(false)
+  const [unconfirmedPlanning, setUnconfirmedPlanning] = useState(false)
+  const retryPlanningSync = useRef<() => void>(() => {})
   const [team,         setTeam]         = useState<TeamMember[]>(teamData.members)
   const [vacations,    setVacations]    = useState<Record<string, { from: string | null; until: string | null }>>({})
   // Persisted in localStorage zodat een refresh op dezelfde positie in
@@ -5193,28 +5195,53 @@ export default function PlanningPage() {
       refresh()
     }
     window.addEventListener('yoko-board-update', onBoardUpdate)
-    window.addEventListener('yoko-boards-registry-update', onBoardUpdate)
 
     // Realtime: abonneer op postgres_changes voor elk bord zodat
     // wijzigingen door collega's meteen via pullBoardFromRemote
     // binnenkomen en een yoko-board-update-event triggeren.
     // Ook één keer remote-pullen bij mount zodat de cache up-to-date
     // is voor mensen die net de tool open hebben gegooid.
-    const boardUnsubs: Array<() => void> = []
-    for (const name of BOARD_NAMES) {
-      boardUnsubs.push(subscribeRemoteBoard(name))
+    const boardUnsubs = new Map<string, () => void>()
+    function syncSubscriptions() {
+      const current = new Set(BOARD_NAMES)
+      for (const [name, stop] of boardUnsubs) {
+        if (!current.has(name)) { stop(); boardUnsubs.delete(name) }
+      }
+      for (const name of current) {
+        if (!boardUnsubs.has(name)) boardUnsubs.set(name, subscribeRemoteBoard(name))
+      }
     }
+    const onRegistryUpdate = () => { syncSubscriptions(); onBoardUpdate() }
+    window.addEventListener('yoko-boards-registry-update', onRegistryUpdate)
+    function onSiblingStorage(event: StorageEvent) {
+      if (event.storageArea !== localStorage) return
+      if (event.key === null || event.key === 'yoko-boards-registry') {
+        // De registry houdt ook een eigen kopie in geheugen. Bevestig de lijst
+        // online in deze tab; veranderde agenda's krijgen dan hun eigen kanaal.
+        void readAllBoards(false)
+      } else if (event.key.startsWith('yoko-board-') && boardUnsubs.has(event.key.slice('yoko-board-'.length))) {
+        onBoardUpdate()
+      }
+    }
+    window.addEventListener('storage', onSiblingStorage)
+    syncSubscriptions()
     // Toon niet eerst de mogelijk dagenoude mobiele localStorage. Haal alle
     // agenda's geforceerd op en bouw daarna pas de planning. Bij een echt
     // offline apparaat valt loadGroups alsnog terug op de lokale cache,
     // maar nooit zonder dat de online poging eerst is afgerond.
-    void pullBoardsFromRemote().catch(() => false)
-      .then(() => Promise.all([...BOARD_NAMES].map(name => pullBoardFromRemote(name, { force: true }).catch(() => false))))
-      .finally(() => {
-        if (cancelled) return
-        refresh()
-        setInitialBoardSyncDone(true)
-      })
+    let request = 0
+    async function readAllBoards(force: boolean) {
+      const started = ++request
+      const registryOk = await pullBoardsFromRemote().catch(() => false)
+      if (cancelled) return
+      const checks = await Promise.all([...BOARD_NAMES].map(name =>
+        (force ? pullBoardFromRemote(name, { force: true }) : pullBoardFromRemote(name)).catch(() => false)))
+      if (cancelled || started !== request) return
+      onBoardUpdate()
+      setInitialBoardSyncDone(true)
+      setUnconfirmedPlanning(!registryOk || checks.includes(false))
+    }
+    void readAllBoards(true)
     // Los van realtime: controleer op focus en periodiek de online staat.
     // Periodieke checks mogen de goedkope database-signature gebruiken.
     function pullAll(force = false) {
@@ -5226,10 +5253,7 @@ export default function PlanningPage() {
       // het project-prop terwijl de user net iets aan't typen was
       // (datums, uren, notes), waardoor invoer onzichtbaar verdween.
       if (w.__yokoDetailOpen) return
-      void pullBoardsFromRemote().catch(() => false).then(() => {
-        if (cancelled) return
-        for (const name of BOARD_NAMES) pullBoardFromRemote(name, { force }).catch(() => {})
-      })
+      void readAllBoards(force)
     }
     // Polling is alleen vangnet voor als de Supabase-realtime websocket
     // hapert; primair komen updates direct via subscribeRemoteBoard binnen.
@@ -5241,6 +5265,7 @@ export default function PlanningPage() {
       pullAll()
     }, 5 * 60_000)
     function onFocus() { pullAll(true) }
+    retryPlanningSync.current = onFocus
     function onVisibility() { if (document.visibilityState === 'visible') pullAll(true) }
     function onPageShow(event: PageTransitionEvent) { if (event.persisted) pullAll(true) }
     function onPushFail(e: Event) {
@@ -5249,6 +5274,7 @@ export default function PlanningPage() {
       showToast(msg, 8000)
     }
     window.addEventListener('focus', onFocus)
+    window.addEventListener('online', onFocus)
     window.addEventListener('pageshow', onPageShow)
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('yoko-push-failed', onPushFail)
@@ -5269,13 +5295,16 @@ export default function PlanningPage() {
     return () => {
       cancelled = true
       window.removeEventListener('yoko-board-update', onBoardUpdate)
-      window.removeEventListener('yoko-boards-registry-update', onBoardUpdate)
+      window.removeEventListener('yoko-boards-registry-update', onRegistryUpdate)
+      window.removeEventListener('storage', onSiblingStorage)
       window.removeEventListener('focus', onFocus)
+      window.removeEventListener('online', onFocus)
       window.removeEventListener('pageshow', onPageShow)
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('yoko-push-failed', onPushFail)
       window.clearInterval(pollTimer)
-      for (const off of boardUnsubs) off()
+      retryPlanningSync.current = () => {}
+      for (const off of boardUnsubs.values()) off()
     }
   }, [])
 
@@ -6294,6 +6323,12 @@ export default function PlanningPage() {
           background: 'var(--bg-base)', color: 'var(--text-secondary)', fontSize: 14, fontWeight: 700 }}>
           <span aria-hidden style={{ width: 9, height: 9, borderRadius: '50%', background: 'var(--accent)', boxShadow: '0 0 0 5px var(--accent-light)' }} />
           Planning bijwerken…
+        </div>
+      )}
+      {initialBoardSyncDone && unconfirmedPlanning && (
+        <div role="status" style={{ padding: '7px 16px', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontSize: 13 }}>
+          Niet alle agenda’s zijn online bevestigd. De planning kan verouderd zijn.{' '}
+          <button type="button" onClick={() => retryPlanningSync.current()} style={{ fontWeight: 700 }}>Opnieuw ophalen</button>
         </div>
       )}
 

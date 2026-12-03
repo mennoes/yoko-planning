@@ -47,7 +47,8 @@ test('the visible save indicator retains errors and offers an explicit retry', (
   const indicator = readFileSync(new URL('../components/BoardSaveIndicator.tsx', import.meta.url), 'utf8')
   assert.match(indicator, /status\.state === 'saved'/)
   assert.match(indicator, /setTimeout/)
-  assert.match(indicator, /status\.state === 'error' && <button[^>]+onClick=\{retry\}>Opnieuw<\/button>/)
+  assert.match(indicator, /status\.state === 'error' && status\.retryable !== false && <button[^>]+onClick=\{retry\}>Opnieuw<\/button>/,
+    'do not offer retry for an edit that could not be staged')
 })
 
 test('save confirmation accepts reordered JSON object keys but rejects data changes', () => {

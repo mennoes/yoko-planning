@@ -2,7 +2,7 @@ import type { BoardGroup, BoardItem, SubItem } from './boards'
 import { supabase } from './supabase'
 import { readBoardItems } from './boardItemReads'
 import { getCurrentUserId } from './sync'
-import { getBoardIds, getBoardConfig, upsertBoard, defaultColumnsForNewBoard } from './boardsRegistry'
+import { getBoardIds, getBoardConfig } from './boardsRegistry'
 import { normalizeTitle } from './subitemRules'
 import { preserveStoredHistory } from './googleMeetingHistory'
 import { emitBoardSaveStatus } from './boardSaveStatus'
@@ -102,40 +102,19 @@ export const BOARD_NAMES: string[] = new Proxy([] as string[], {
 export type BoardName = string
 
 // ─── Load / save ──────────────────────────────────────────────────────────────
-// Detect een 'Nieuw item'-rij — minimaal-strict: ALLEEN op naam. Een
-// rij die nog steeds 'Nieuw item' heet is praktisch altijd een vergeten
-// placeholder (zou anders een echte titel hebben). Edge-case: een
-// gebruiker noemt bewust z'n item 'Nieuw item' → die wordt eveneens
-// opgeruimd. Acceptabel gezien de impact van de bug.
+// Alleen lege concepten verbergen. Zodra iemand iets invult (ook in
+// een eigen kolom) is dit een echt item, ongeacht de tijdelijke titel.
 function isEmptyNieuwItem(i: BoardItem): boolean {
-  return (i.name ?? '').trim() === 'Nieuw item'
+  if ((i.name ?? '').trim() !== 'Nieuw item') return false
+  return Object.entries(i).every(([key, value]) => {
+    if (key === 'id' || key === 'name' || key === 'createdAt') return true
+    if (value == null || value === false || value === 0) return true
+    if (typeof value === 'string') return !value.trim()
+    if (typeof value === 'object') return Object.keys(value).length === 0
+    return false
+  })
 }
 
-// One-shot cleanup: verwijder ALLE 'Nieuw item'-rijen in een bord rechtstreeks
-// in Supabase (hard delete). Wordt aangeroepen vanuit BoardTable bij mount —
-// laat lage-level filters de UI dan ook vanzelf kloppen. Net-aangemaakte rijen
-// (inProgressNewItems) blijven gespaard zodat addItem niet kapot gaat.
-export async function purgeNieuwItemPlaceholders(boardName: string): Promise<number> {
-  if (!supabase) return 0
-  if (!await getCurrentUserId()) return 0
-  const protectedIds = Array.from(inProgressNewItems)
-  // Eerst de matchende ids ophalen zodat we weten of er iets te doen is
-  // én protected ids kunnen excluden. (Supabase JS heeft geen helder count
-  // returnen via delete; deze twee-stap is robuust.)
-  const { data: rows, error: selErr } = await supabase
-    .from('board_items').select('id')
-    .eq('board_id', boardName).eq('name', 'Nieuw item').is('deleted_at', null)
-  if (selErr || !rows) return 0
-  const targets = (rows as { id: string }[]).map(r => r.id).filter(id => !protectedIds.includes(id))
-  if (targets.length === 0) return 0
-  const { error: delErr } = await supabase.from('board_items').delete().in('id', targets)
-  if (delErr) {
-    // eslint-disable-next-line no-console
-    console.warn(`[boardStore] purgeNieuwItemPlaceholders('${boardName}') failed:`, delErr.message)
-    return 0
-  }
-  return targets.length
-}
 
 // In-progress 'Nieuw item'-IDs die deze tab net heeft aangemaakt. Worden
 // gespaard van de auto-filter zodat addItem niet z'n eigen rij wegfiltert
@@ -148,9 +127,6 @@ export function markItemInProgress(itemId: string): void {
   // Na 60s vervalt de bescherming — meer dan voldoende om een naam te
   // typen. Daarna wordt 'ie opgeruimd zoals elke andere lege placeholder.
   setTimeout(() => inProgressNewItems.delete(itemId), 60000)
-}
-export function isItemInProgress(itemId: string): boolean {
-  return inProgressNewItems.has(itemId)
 }
 
 export function loadGroups(boardName: string, fallback: BoardGroup[]): BoardGroup[] {
@@ -198,10 +174,10 @@ export function hasPendingUserBoardEdits(): boolean {
   return false
 }
 
-export function saveGroups(boardName: string, groups: BoardGroup[], options: { background?: boolean } = {}): void {
+export function saveGroups(boardName: string, groups: BoardGroup[], options: { background?: boolean; newlyCreated?: boolean } = {}): void {
   const next = JSON.stringify(groups)
   const prev = localStorage.getItem(key(boardName))
-  if (prev === next) {
+  if (prev === next && !options.newlyCreated) {
     // Zelfde UI-state, maar een eerdere databasewrite kan zijn mislukt.
     // Dan is dit geen echte no-op: probeer de nog dirty wijziging opnieuw.
     if (localStorage.getItem(dirtyKey(boardName))) {
@@ -226,9 +202,35 @@ export function saveGroups(boardName: string, groups: BoardGroup[], options: { b
     localUserEdits.has(boardName) &&
     localUserEdits.get(boardName) === localStorage.getItem(dirtyKey(boardName))
   )
-  localStorage.setItem(key(boardName), next)
   const dirtyAt = Date.now().toString()
-  localStorage.setItem(dirtyKey(boardName), dirtyAt)
+  // Persist the marker before the draft. If storage fills up, the previous
+  // (possibly offline/dirty) draft must remain unchanged, not look clean.
+  const previousDirty = localStorage.getItem(dirtyKey(boardName))
+  const previousBaseline = options.newlyCreated ? localStorage.getItem(pulledKey(boardName)) : null
+  let stagedMarker = false, stagedBaseline = false
+  try {
+    if (options.newlyCreated) {
+      if (previousDirty && prev) localStorage.setItem(`${key(boardName)}-unverified-${previousDirty}`, prev)
+      localStorage.setItem(pulledKey(boardName), '[]')
+      stagedBaseline = true
+    }
+    localStorage.setItem(dirtyKey(boardName), dirtyAt)
+    stagedMarker = true
+    localStorage.setItem(key(boardName), next)
+  } catch {
+    if (stagedMarker && localStorage.getItem(dirtyKey(boardName)) === dirtyAt) {
+      if (previousDirty === null) localStorage.removeItem(dirtyKey(boardName))
+      else localStorage.setItem(dirtyKey(boardName), previousDirty)
+    }
+    if (stagedBaseline && localStorage.getItem(pulledKey(boardName)) === '[]') {
+      if (previousBaseline === null) localStorage.removeItem(pulledKey(boardName))
+      else localStorage.setItem(pulledKey(boardName), previousBaseline)
+    }
+    window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
+    emitBoardSaveStatus({ boardName, state: 'error', retryable: false,
+      message: 'Dit apparaat kon je wijziging niet bewaren. De vorige versie staat er nog. Maak ruimte op het apparaat en voer de wijziging opnieuw in; wis de sitegegevens niet.' })
+    return
+  }
   if (includesUserEdit) localUserEdits.set(boardName, dirtyAt)
   else localUserEdits.delete(boardName)
   try { sessionStorage.setItem(dirtySessionKey(boardName), dirtyAt) } catch {}
@@ -367,19 +369,19 @@ function rowToItem(r: Record<string, unknown>): BoardItem {
 const boardReads = new Map<string, { task: Promise<boolean>; force: boolean }>()
 const signatures = new Map<string, string>()
 
-export async function pullBoardFromRemote(boardName: string, options: { force?: boolean } = {}): Promise<boolean> {
+export async function pullBoardFromRemote(boardName: string, options: { force?: boolean; afterInFlight?: boolean } = {}): Promise<boolean> {
   if (!supabase) return false
   const userId = await getCurrentUserId()
   if (!userId) return false
   const scope = JSON.stringify([userId, boardName])
   const pending = boardReads.get(scope)
   if (pending) {
-    if (!options.force || pending.force) return pending.task
+    if (!options.afterInFlight && (!options.force || pending.force)) return pending.task
     // Een geforceerde foreground-refresh die samenvalt met een gewone
     // achtergrondpull doet na die eerste request nog één echte read. Zo kan
     // de mobiele planning nooit blijven hangen op een signature-shortcut
     // die nét vóór het openen begon.
-    return pending.task.then(() => pullBoardFromRemote(boardName, options))
+    return pending.task.catch(() => false).then(() => pullBoardFromRemote(boardName, { force: options.force }))
   }
   const task = refreshBoard(boardName, userId, scope, options.force === true)
   boardReads.set(scope, { task, force: options.force === true })
@@ -390,7 +392,8 @@ export async function pullBoardFromRemote(boardName: string, options: { force?: 
 
 async function refreshBoard(boardName: string, userId: string, scope: string, force: boolean): Promise<boolean> {
   if (!supabase) return false
-  const { data: signature } = await supabase.rpc('planning_sync_signature', { board_name: boardName })
+  const signatureNow = async () => (await supabase!.rpc('planning_sync_signature', { board_name: boardName })).data
+  let signature = await signatureNow()
   const cached = localStorage.getItem(key(boardName))
   if (!force && typeof signature === 'string' && signatures.get(scope) === signature &&
       !localStorage.getItem(dirtyKey(boardName)) && cached !== null &&
@@ -438,11 +441,29 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
   // Soft-deleted rijen filteren we out — die staan in de papierbak.
   const localAtReadStart = localStorage.getItem(key(boardName))
   // 'is.null'-syntax werkt via .is('deleted_at', null) in supabase-js.
-  const { data: groupRows, error: gErr } = await supabase
-    .from('board_groups').select('id,name,color,collapsed,position').eq('board_id', boardName).is('deleted_at', null).order('position')
-  if (gErr || !groupRows) return false
-  const itemRows = await readBoardItems(supabase, boardName, userId, force)
-  if (!itemRows) return false
+  async function readSnapshot(full: boolean) {
+    const { data: groupRows, error } = await supabase!
+      .from('board_groups').select('id,name,color,collapsed,position').eq('board_id', boardName).is('deleted_at', null).order('position')
+    if (error || !groupRows) return null
+    const itemRows = await readBoardItems(supabase!, boardName, userId, full)
+    return itemRows ? { itemRows, groupRows } : null
+  }
+  // Groepen, item-index en pagina's zijn aparte databaseverzoeken. Een
+  // collega kan tussen twee verzoeken een groep of rij verplaatsen. Zo'n
+  // mengvorm mag nooit als actuele agenda of nieuwe schrijf-baseline gelden.
+  let snapshot = await readSnapshot(force)
+  if (!snapshot) return false
+  if (typeof signature === 'string') {
+    const after = await signatureNow()
+    if (after !== signature) {
+      if (typeof after !== 'string') return false
+      signature = after
+      snapshot = await readSnapshot(true)
+      if (!snapshot || await signatureNow() !== signature) return false
+    }
+  }
+  if (await getCurrentUserId() !== userId) return false
+  const { groupRows, itemRows } = snapshot
 
   // Iedereen ziet dezelfde rijen — geen per-user filtering. Sync zorgt
   // dat er één row per Google-event bestaat (canonical via iCalUID),
@@ -527,16 +548,28 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
   // Stempel de tijd waarop we de remote-staat hebben gezien. pushBoard-
   // ToRemote gebruikt die als cutoff voor stale-deletes — rijen NA deze
   // tijd toegevoegd door anderen worden niet stilzwijgend verwijderd.
-  writeLastSync(boardName)
   const serialized = JSON.stringify(groups)
   // Baseline altijd bijwerken — ook als de lokale staat identiek is —
   // zodat we weten dat we tot dit moment in sync zijn met remote.
+  const oldBaseline = localStorage.getItem(pulledKey(boardName))
+  const changed = localAtReadStart !== serialized
+  try {
+    localStorage.setItem(pulledKey(boardName), serialized)
+    if (changed) localStorage.setItem(key(boardName), serialized)
+  } catch {
+    signatures.delete(scope)
+    if (localStorage.getItem(pulledKey(boardName)) === serialized && oldBaseline !== serialized) {
+      if (oldBaseline === null) localStorage.removeItem(pulledKey(boardName))
+      else localStorage.setItem(pulledKey(boardName), oldBaseline)
+    }
+    emitBoardSaveStatus({ boardName, state: 'error', retryable: false, cacheReadError: true,
+      message: 'De nieuwe online versie past niet in de lokale opslag. Je ziet de vorige versie. Maak ruimte vrij en ververs; wis de sitegegevens niet.' })
+    return false
+  }
+  writeLastSync(boardName)
   if (typeof signature === 'string') signatures.set(scope, signature)
   else signatures.delete(scope)
-  localStorage.setItem(pulledKey(boardName), serialized)
-  if (localStorage.getItem(key(boardName)) === serialized) return true  // no change
-  localStorage.setItem(key(boardName), serialized)
-  window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
+  if (changed) window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
   return true
 }
 
@@ -604,6 +637,9 @@ export function pushBoardToRemote(boardName: string, groups: BoardGroup[], optio
     // Queued callers may carry an old snapshot. Always send the newest
     // unconfirmed local state, including when retrying immediately after reload.
     const raw = localStorage.getItem(dirtyKey(boardName)) ? localStorage.getItem(key(boardName)) : null
+    // A newer save may already have drained the queue while this caller
+    // waited. Never replay its older snapshot over the confirmed cache.
+    if (!raw && localStorage.getItem(key(boardName)) !== JSON.stringify(groups)) return true
     const latest = raw ? JSON.parse(raw) as BoardGroup[] : groups
     const ok = await pushBoardSnapshot(boardName, latest, options.preferRemoteConflicts === true)
     // Wat zojuist is bevestigd, is de nieuwe baseline, ook als er intussen
@@ -684,7 +720,21 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
     return false
   }
   if (!supabase) return fail('Opslaan is niet beschikbaar: databaseverbinding ontbreekt.')
-  if (!await getCurrentUserId()) return fail('Opslaan is niet gelukt: je sessie is verlopen. Log opnieuw in.')
+  const userId = await getCurrentUserId()
+  if (!userId) return fail('Opslaan is niet gelukt: je sessie is verlopen. Log opnieuw in.')
+  // Even when a guarded update correctly does nothing (e.g. a conflict),
+  // the following pull must replace the optimistic local view.
+  signatures.delete(JSON.stringify([userId, boardName]))
+  const baselineRaw = localStorage.getItem(pulledKey(boardName))
+  const pendingSince = Number(localStorage.getItem(dirtyKey(boardName)) ?? 0)
+  let baseline: BoardGroup[]
+  try {
+    if (!baselineRaw) throw new Error()
+    baseline = JSON.parse(baselineRaw)
+    if (!Array.isArray(baseline) || !baseline.every(g => g && Array.isArray(g.items))) throw new Error()
+  } catch {
+    return fail('Deze agenda is nog niet online gecontroleerd. Je wijziging is lokaal bewaard; ververs de agenda.')
+  }
 
   // SAFETY GUARD #1 — als de lokale state verdacht leeg is (geen groepen
   // EN geen items) maar de remote NIET, weigeren we de push. Dat is bijna
@@ -707,12 +757,7 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
   // opnieuw weg, waardoor een verouderde tab de hernoemde, verplaatste of
   // ingeklapte groep van een collega stilletjes terugzette.
   const baselineGroups = new Map<string, string>()
-  try {
-    const raw = localStorage.getItem(pulledKey(boardName))
-    if (raw) (JSON.parse(raw) as BoardGroup[]).forEach((g, gi) => {
-      baselineGroups.set(g.id, JSON.stringify([g.name, g.color ?? '#9aadbd', g.collapsed ?? false, gi]))
-    })
-  } catch {}
+  baseline.forEach((g, gi) => baselineGroups.set(g.id, JSON.stringify([g.name, g.color ?? '#9aadbd', g.collapsed ?? false, gi])))
   const groupRows = groups.map((g, gi) => ({
     id: g.id, board_id: boardName, name: g.name,
     color: g.color ?? '#9aadbd', collapsed: g.collapsed ?? false, position: gi,
@@ -728,8 +773,38 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
     }
   }
   if (groupRows.length > 0) {
-    const { error: gErr } = await supabase.from('board_groups').upsert(groupRows, { onConflict: 'id' })
-    if (gErr) return fail(`Groepen opslaan mislukt: ${gErr.message}`)
+    const liveGroups = new Map<string, { raw: Record<string, unknown>; index: number }>()
+    if (groupRows.some(row => baselineGroups.has(row.id))) {
+      const { data, error } = await supabase.from('board_groups').select('id,name,color,collapsed,position')
+        .eq('board_id', boardName).is('deleted_at', null).order('position')
+      if (error || !data) return fail(`Groepen controleren mislukt: ${error?.message ?? 'geen antwoord'}`)
+      data.forEach((g, index) => liveGroups.set(String(g.id), { raw: g, index }))
+    }
+    for (const row of groupRows) {
+      const base = baselineGroups.get(row.id)
+      if (!base) {
+        // A new local id may only be INSERTED, never overwrite another
+        // tab's existing group during a retry of a partial batch.
+        const { error } = await supabase.from('board_groups').upsert(row, { onConflict: 'id', ignoreDuplicates: true })
+        if (error) return fail(`Groep aanmaken mislukt: ${error.message}`)
+        continue
+      }
+      const current = liveGroups.get(row.id)
+      if (!current) continue // explicit recovery only
+      const keys = ['name', 'color', 'collapsed', 'position'] as const
+      const before = JSON.parse(base) as unknown[]
+      const observed = [current.raw.name, current.raw.color ?? '#9aadbd', current.raw.collapsed ?? false, current.index]
+      // No updated_at on groups: only patch each field the user actually
+      // changed, conditional on it still matching the observed baseline.
+      // A stale move therefore cannot undo a rename, or recreate a group.
+      for (const [index, field] of keys.entries()) {
+        if (before[index] === row[field] || before[index] !== observed[index]) continue
+        const query = supabase.from('board_groups').update({ [field]: row[field] })
+          .eq('id', row.id).eq('board_id', boardName).is('deleted_at', null)
+        const { error } = await (current.raw[field] == null ? query.is(field, null) : query.eq(field, current.raw[field]))
+        if (error) return fail(`Groep opslaan mislukt: ${error.message}`)
+      }
+    }
   }
 
   // Upsert items — maar alleen die we DAADWERKELIJK gewijzigd hebben
@@ -757,15 +832,9 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
   // Baseline: laatste-geziene remote state. Items die identiek zijn aan
   // de baseline overslaan we — er is niets om te pushen voor die item.
   const baselineSerialized: Map<string, { groupId: string; idx: number; serialized: string; item: BoardItem }> = new Map()
-  try {
-    const raw = localStorage.getItem(pulledKey(boardName))
-    if (raw) {
-      const base = JSON.parse(raw) as BoardGroup[]
-      for (const g of base) g.items.forEach((it, idx) => {
-        baselineSerialized.set(it.id, { groupId: g.id, idx, serialized: JSON.stringify(it), item: it })
-      })
-    }
-  } catch {}
+  for (const g of baseline) g.items.forEach((it, idx) => {
+    baselineSerialized.set(it.id, { groupId: g.id, idx, serialized: JSON.stringify(it), item: it })
+  })
 
   const itemRows: Record<string, unknown>[] = []
   // PRE-PUSH SAFEGUARD — detecteer subitem-loss vs baseline. Bij ELKE
@@ -820,126 +889,136 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
     // A stale tab must not move a row back by saving its old board snapshot.
     // Cross-board changes belong exclusively to moveItemToBoard.
     const liveColumns = 'id, board_id, group_id, position, name, owner_ids, status, start_date, end_date, deadline, est_hours, dagen, notes, contactpersoon, uitzenddag, framelink, nummers, subitems, journal, source, external_link, external_synced_at, updated_at, deleted_at, extra'
-    const { data: locations, error: locationError } = await supabase.from('board_items')
-      .select(liveColumns).in('id', itemRows.map(row => String(row.id)))
-    if (locationError) return fail(`Items controleren mislukt: ${locationError.message}`)
-    const movedAway = new Set((locations ?? []).filter((row: { id: string; board_id: string }) => row.board_id !== boardName).map((row: { id: string }) => row.id))
-    const storedById = new Map((locations ?? []).map(row => [String(row.id), row as Record<string, unknown> & {
-      id: string
-      subitems?: SubItem[] | null
-      extra?: Record<string, unknown> | null
-      updated_at?: string | null
-    }]))
-    // Bestaat een rij online maar ontbreekt onze pulled baseline, dan is de
-    // lokale kopie niet betrouwbaar genoeg om die rij te wijzigen. Alleen
-    // werkelijk nieuwe ids (nog niet online) mogen zonder baseline worden
-    // toegevoegd.
-    const safeRows = itemRows.filter(row => {
-      const id = String(row.id)
-      const stored = storedById.get(id)
-      // Updates zijn geen herstelactie. Een item dat online verwijderd is,
-      // mag door een oude tab nooit opnieuw worden aangemaakt of aangepast.
-      if (!stored) return !baselineSerialized.has(id)
-      return !stored.deleted_at && !movedAway.has(id) && baselineSerialized.has(id)
-    })
-
-    // Three-way merge: een lokale wijziging aan bijvoorbeeld notities of
-    // positie mag geen nieuwere remote timeline terugzetten. Vergelijk de
-    // lokale rij met de laatst opgehaalde baseline en neem voor ieder lokaal
-    // ongewijzigd veld de actuele databasewaarde over.
-    for (let index = 0; index < safeRows.length; index += 1) {
-      const row = safeRows[index]
-      const stored = storedById.get(String(row.id))
-      const base = baselineSerialized.get(String(row.id))
-      if (!stored || !base) continue
-      const baselineRow = itemToRow(boardName, base.groupId, base.idx, base.item)
-      const pendingSince = Number(localStorage.getItem(dirtyKey(boardName)) ?? 0)
-      const remoteUpdatedAt = Date.parse(stored.updated_at ?? '')
-      // Is de online rij aangepast nadat deze lokale wijziging klaarstond,
-      // dan wint online uitsluitend bij velden die aan beide kanten zijn
-      // veranderd. Een laptop van gisteren kan zo nooit een latere Done-
-      // status of timeline van de werk-pc terugzetten.
-      const remoteWinsConflicts = preferRemoteConflicts
-        || (Number.isFinite(remoteUpdatedAt) && pendingSince > 0 && remoteUpdatedAt > pendingSince + serverClockOffset())
-      safeRows[index] = mergeBoardRowAgainstRemote(row, baselineRow, stored, remoteWinsConflicts)
-    }
-
-    // SAFETY GUARD #2 — merge de live databasehistorie vlak vóór iedere
-    // upsert terug. Hiermee kan een stale tab of sync-rebuild nooit oudere
-    // uren wissen. Alleen een expliciete verwijdering met een tombstone in
-    // dismissedInstanceIds mag een historische occurrence weghalen.
-    for (const row of safeRows) {
-      const stored = storedById.get(String(row.id))
-      if (!stored || !Array.isArray(stored.subitems)) continue
-      const extra = (row.extra && typeof row.extra === 'object' ? row.extra : {}) as Record<string, unknown>
-      const dismissed = new Set(
-        Array.isArray(extra.dismissedInstanceIds)
-          ? extra.dismissedInstanceIds.filter((id): id is string => typeof id === 'string')
-          : [],
-      )
-      row.subitems = preserveStoredHistory(
-        Array.isArray(row.subitems) ? row.subitems as SubItem[] : [],
-        stored.subitems,
-        dismissed,
-      )
-    }
-    const columns = 'id, name, owner_ids, status, start_date, end_date, deadline, est_hours, notes, subitems, extra, updated_at'
-    const requestedAt = Date.now()
-    let writeResult = safeRows.length > 0
-      ? await supabase.from('board_items').upsert(safeRows, { onConflict: 'id' })
-          .select(columns)
-      : { data: [] as Record<string, unknown>[], error: null }
-    // `dagen` wordt berekend als uren ÷ 8 en is dus vaak gebroken (60u =
-    // 7.5 dagen), maar de kolom staat in oudere installaties nog op
-    // `integer`. Postgres weigert dan de hele bord-save met 'invalid input
-    // syntax for type integer: "7.5"' — één item met halve dagen blokkeert
-    // zo al je andere wijzigingen. Migratie 0045 maakt de kolom numeric;
-    // zolang die niet gedraaid is slaan we afgerond op en bewaren we de
-    // precieze waarde in `extra`, waar rowToItem 'm weer vandaan haalt.
-    if (writeResult.error && /invalid input syntax for type integer/i.test(writeResult.error.message ?? '')) {
-      const roundedRows = safeRows.map(row => {
-        const exact = Number(row.dagen)
-        if (!Number.isFinite(exact) || Number.isInteger(exact)) return row
-        const extra = { ...(row.extra as Record<string, unknown> | undefined ?? {}), dagen: exact }
-        return { ...row, dagen: Math.round(exact), extra }
+    const db = supabase
+    // Keep IN filters under the HTTP URL limit when reordering/importing
+    // hundreds of items. On a race reread only the rows that lost the lock.
+    let pendingRows = itemRows
+    for (let attempt = 0; pendingRows.length > 0; attempt++) {
+      if (attempt === 3) return fail('Dit item wordt tegelijk bewerkt. Je wijziging blijft lokaal bewaard; probeer opnieuw.')
+      const locations: Record<string, unknown>[] = []
+      for (let offset = 0; offset < pendingRows.length; offset += 40) {
+        const { data, error } = await db.from('board_items')
+          .select(liveColumns).in('id', pendingRows.slice(offset, offset + 40).map(row => String(row.id)))
+        if (error || !data) return fail(`Items controleren mislukt: ${error?.message ?? 'geen antwoord'}`)
+        locations.push(...data)
+      }
+      const movedAway = new Set(locations.filter(row => row.board_id !== boardName).map(row => String(row.id)))
+      const storedById = new Map((locations ?? []).map(row => [String(row.id), row as Record<string, unknown> & {
+        id: string
+        subitems?: SubItem[] | null
+        extra?: Record<string, unknown> | null
+        updated_at?: string | null
+      }]))
+      // Bestaat een rij online maar ontbreekt onze pulled baseline, dan is de
+      // lokale kopie niet betrouwbaar genoeg om die rij te wijzigen. Alleen
+      // werkelijk nieuwe ids (nog niet online) mogen zonder baseline worden
+      // toegevoegd.
+      const safeRows = pendingRows.filter(row => {
+        const id = String(row.id)
+        const stored = storedById.get(id)
+        // Updates zijn geen herstelactie. Een item dat online verwijderd is,
+        // mag door een oude tab nooit opnieuw worden aangemaakt of aangepast.
+        if (!stored) return !baselineSerialized.has(id)
+        return !stored.deleted_at && !movedAway.has(id) && baselineSerialized.has(id)
       })
-      writeResult = await supabase.from('board_items').upsert(roundedRows, { onConflict: 'id' }).select(columns)
-      if (!writeResult.error) {
-        safeRows.length = 0
-        safeRows.push(...roundedRows)
+
+      // Three-way merge: een lokale wijziging aan bijvoorbeeld notities of
+      // positie mag geen nieuwere remote timeline terugzetten. Vergelijk de
+      // lokale rij met de laatst opgehaalde baseline en neem voor ieder lokaal
+      // ongewijzigd veld de actuele databasewaarde over.
+      for (let index = 0; index < safeRows.length; index += 1) {
+        const row = safeRows[index]
+        const stored = storedById.get(String(row.id))
+        const base = baselineSerialized.get(String(row.id))
+        if (!stored || !base) continue
+        const baselineRow = itemToRow(boardName, base.groupId, base.idx, base.item)
+        const remoteUpdatedAt = Date.parse(stored.updated_at ?? '')
+        // Is de online rij aangepast nadat deze lokale wijziging klaarstond,
+        // dan wint online uitsluitend bij velden die aan beide kanten zijn
+        // veranderd. Een laptop van gisteren kan zo nooit een latere Done-
+        // status of timeline van de werk-pc terugzetten.
+        const remoteWinsConflicts = preferRemoteConflicts || attempt > 0
+          || (Number.isFinite(remoteUpdatedAt) && pendingSince > 0 && remoteUpdatedAt > pendingSince + serverClockOffset())
+        safeRows[index] = mergeBoardRowAgainstRemote(row, baselineRow, stored, remoteWinsConflicts)
       }
-    }
-    const { error: iErr } = writeResult
-    if (iErr) {
-      // eslint-disable-next-line no-console
-      console.error(`[boardStore] item upsert FAILED voor '${boardName}':`, iErr.message, iErr.details, iErr.hint)
-      // Dispatch een toast-event zodat de UI dit zichtbaar kan maken
-      // i.p.v. een silent rollback wanneer de user later een pull doet.
-      const isPermission = /permission|denied|RLS|policy/i.test(iErr.message ?? '')
-      return fail(isPermission
-        ? 'Geen rechten om dit item te wijzigen. De wijziging blijft lokaal bewaard en wordt opnieuw geprobeerd.'
-        : `Opslaan mislukt: ${iErr.message}`)
-    }
-    // Een geslaagde HTTP-write is niet voldoende: bevestig de velden die de
-    // gebruiker kan wijzigen met de waarden die Supabase daadwerkelijk
-    // terugleest. Zo wissen we de dirty-vlag nooit op een stille no-op.
-    const confirmed = new Map(((writeResult.data ?? []) as Array<Record<string, unknown>>)
-      .map(row => [String(row.id), row]))
-    if (safeRows.length > 0) noteServerClock(confirmed.get(String(safeRows[0].id))?.updated_at, requestedAt, Date.now())
-    for (const expected of safeRows) {
-      const actual = confirmed.get(String(expected.id))
-      if (!actual) return fail(`Opslaan van '${String(expected.name ?? 'item')}' kon niet worden bevestigd.`)
-      const fields = ['name', 'owner_ids', 'status', 'start_date', 'end_date', 'deadline', 'est_hours', 'notes', 'subitems'] as const
-      if (fields.some(field => !sameConfirmedValue(actual[field], expected[field]))) {
-        return fail(`Opslaan van '${String(expected.name ?? 'item')}' week af van de gevraagde wijziging.`)
+
+      // SAFETY GUARD #2 — merge de live databasehistorie vlak vóór iedere
+      // upsert terug. Hiermee kan een stale tab of sync-rebuild nooit oudere
+      // uren wissen. Alleen een expliciete verwijdering met een tombstone in
+      // dismissedInstanceIds mag een historische occurrence weghalen.
+      for (const row of safeRows) {
+        const stored = storedById.get(String(row.id))
+        if (!stored || !Array.isArray(stored.subitems)) continue
+        const extra = (row.extra && typeof row.extra === 'object' ? row.extra : {}) as Record<string, unknown>
+        const dismissed = new Set(
+          Array.isArray(extra.dismissedInstanceIds)
+            ? extra.dismissedInstanceIds.filter((id): id is string => typeof id === 'string')
+            : [],
+        )
+        row.subitems = preserveStoredHistory(
+          Array.isArray(row.subitems) ? row.subitems as SubItem[] : [],
+          stored.subitems,
+          dismissed,
+        )
       }
-      const expectedExtra = (expected.extra ?? {}) as Record<string, unknown>
-      const actualExtra = (actual.extra ?? {}) as Record<string, unknown>
-      for (const flag of ['nameOverride', 'datesOverride', 'hoursOverride', 'notesOverride', 'deadlineOverride', 'statusOverride'] as const) {
-        if (flag in expectedExtra && !sameConfirmedValue(actualExtra[flag], expectedExtra[flag])) {
-          return fail(`Opslaan van '${String(expected.name ?? 'item')}' is niet volledig bevestigd.`)
+      const columns = 'id, name, owner_ids, status, start_date, end_date, deadline, est_hours, notes, subitems, extra, updated_at'
+      const requestedAt = Date.now()
+      const racingIds = new Set<string>()
+      const confirmed = new Map<string, Record<string, unknown>>()
+      // Each update must still match the exact server version used for its
+      // three-way merge. No upsert: a deleted item cannot be resurrected,
+      // even if another device deletes it AFTER our preflight read.
+      for (let offset = 0; offset < safeRows.length; offset += 4) {
+        const results = await Promise.all(safeRows.slice(offset, offset + 4).map(async (row, index) => {
+          const id = String(row.id)
+          const stored = storedById.get(id)
+          const write = (value: Record<string, unknown>) => {
+            if (!stored) return db.from('board_items').insert(value).select(columns)
+            const query = db.from('board_items').update(value)
+              .eq('id', id).eq('board_id', boardName).is('deleted_at', null)
+            return (stored.updated_at == null ? query.is('updated_at', null) : query.eq('updated_at', stored.updated_at)).select(columns)
+          }
+          let result = await write(row)
+          if (result.error && /invalid input syntax for type integer/i.test(result.error.message ?? '')) {
+            const exact = Number(row.dagen)
+            if (Number.isFinite(exact) && !Number.isInteger(exact)) {
+              const extra = { ...(row.extra as Record<string, unknown> | undefined ?? {}), dagen: exact }
+              const rounded = { ...row, dagen: Math.round(exact), extra }
+              result = await write(rounded)
+              safeRows[offset + index] = rounded
+            }
+          }
+          if (!result.error && !result.data?.length && stored) racingIds.add(id)
+          else if (!result.error && result.data?.length) confirmed.set(id, result.data[0])
+          return result.error
+        }))
+        const error = results.find(Boolean)
+        if (error) return fail(/permission|denied|RLS|policy/i.test(error.message)
+          ? 'Geen rechten om dit item te wijzigen. De wijziging blijft lokaal bewaard en wordt opnieuw geprobeerd.'
+          : `Opslaan mislukt: ${error.message}`)
+      }
+      // Een geslaagde HTTP-write is niet voldoende: bevestig de velden die de
+      // gebruiker kan wijzigen met de waarden die Supabase daadwerkelijk
+      // terugleest. Zo wissen we de dirty-vlag nooit op een stille no-op.
+      if (safeRows.length > 0) noteServerClock(confirmed.get(String(safeRows[0].id))?.updated_at, requestedAt, Date.now())
+      for (const expected of safeRows) {
+        if (racingIds.has(String(expected.id))) continue
+        const actual = confirmed.get(String(expected.id))
+        if (!actual) return fail(`Opslaan van '${String(expected.name ?? 'item')}' kon niet worden bevestigd.`)
+        const fields = ['name', 'owner_ids', 'status', 'start_date', 'end_date', 'deadline', 'est_hours', 'notes', 'subitems'] as const
+        if (fields.some(field => !sameConfirmedValue(actual[field], expected[field]))) {
+          return fail(`Opslaan van '${String(expected.name ?? 'item')}' week af van de gevraagde wijziging.`)
+        }
+        const expectedExtra = (expected.extra ?? {}) as Record<string, unknown>
+        const actualExtra = (actual.extra ?? {}) as Record<string, unknown>
+        for (const flag of ['nameOverride', 'datesOverride', 'hoursOverride', 'notesOverride', 'deadlineOverride', 'statusOverride'] as const) {
+          if (flag in expectedExtra && !sameConfirmedValue(actualExtra[flag], expectedExtra[flag])) {
+            return fail(`Opslaan van '${String(expected.name ?? 'item')}' is niet volledig bevestigd.`)
+          }
         }
       }
+      // Retry from the ORIGINAL local intent, never the stale merged payload.
+      pendingRows = pendingRows.filter(row => racingIds.has(String(row.id)))
     }
   }
 
@@ -1134,22 +1213,11 @@ export async function restoreTrashItem(itemId: string): Promise<boolean> {
 export async function purgeTrashItem(itemId: string): Promise<boolean> {
   if (!supabase) return false
   if (!await getCurrentUserId()) return false
-  const { error } = await supabase.from('board_items').delete().eq('id', itemId)
-  return !error
+  const { data, error } = await supabase.from('board_items').delete().eq('id', itemId)
+    .not('deleted_at', 'is', null).select('id')
+  return !error && Boolean(data?.length)
 }
 
-// Hard-delete één of meerdere items in één batch-call. Atomair: na
-// terugkeer is de row weg uit Supabase. Gebruikt voor truly-lege
-// 'Nieuw item' placeholders die geen herstel-waarde hebben — een
-// soft-delete is daar overkill en geeft race-conditions met de
-// realtime pull (pull haalt de row terug vóór deleted_at gezet is).
-export async function hardDeleteItems(itemIds: string[]): Promise<boolean> {
-  if (!supabase) return false
-  if (itemIds.length === 0) return true
-  if (!await getCurrentUserId()) return false
-  const { error } = await supabase.from('board_items').delete().in('id', itemIds)
-  return !error
-}
 
 // Verwijder een specifiek item uit een bord (soft-delete). Gebruikt
 // bv. wanneer een item als subitem wordt genest onder een ander item
@@ -1239,6 +1307,8 @@ export async function persistItemNesting(
   sourceItemId: string,
   targetItemId: string,
   subitem: SubItem,
+  expectedSource: BoardItem,
+  sourceGroupId: string,
 ): Promise<boolean> {
   if (!supabase || sourceItemId === targetItemId) return false
   const uid = await getCurrentUserId()
@@ -1257,36 +1327,55 @@ export async function persistItemNesting(
     }
   } catch {}
 
+  const { data: source, error: sourceError } = await supabase.from('board_items').select('*')
+    .eq('id', sourceItemId).eq('board_id', boardName).eq('group_id', sourceGroupId).is('deleted_at', null).single()
+  // googleCalendarMemberIds aggregates several duplicate rows in the UI;
+  // it is not the contents of this single row.
+  if (sourceError || !source || typeof source.updated_at !== 'string' || !sameConfirmedValue(
+    { ...rowToItem(source), googleCalendarMemberIds: undefined }, { ...expectedSource, googleCalendarMemberIds: undefined },
+  )) return false
   const { data: target, error: readError } = await supabase
     .from('board_items')
-    .select('id, subitems, extra')
+    .select('id, subitems, extra, updated_at')
     .eq('id', targetItemId)
     .eq('board_id', boardName)
     .is('deleted_at', null)
     .single()
-  if (readError || !target) return false
+  if (readError || !target || typeof target.updated_at !== 'string') return false
 
   const existing = Array.isArray(target.subitems) ? target.subitems as SubItem[] : []
-  const alreadyNested = existing.some(candidate =>
+  const alreadyNested = existing.find(candidate =>
     candidate.id === subitem.id || candidate.sourceItemId === sourceItemId,
   )
+  if (alreadyNested && !sameConfirmedValue({ ...alreadyNested, id: subitem.id }, subitem)) return false
   const nextSubitems = alreadyNested ? existing : [...existing, subitem]
   const targetExtra = ((target as { extra?: Record<string, unknown> | null }).extra ?? {})
   const sourceSeriesIds = subitem.source === 'google' && subitem.sourceItemId
     ? [...new Set([...(Array.isArray(targetExtra.googleMeetingSeriesIds) ? targetExtra.googleMeetingSeriesIds.filter((id): id is string => typeof id === 'string') : []), subitem.sourceItemId])]
     : undefined
-  const { error: parentError } = await supabase
+  const { data: parentRows, error: parentError } = await supabase
     .from('board_items')
     .update({
       subitems: nextSubitems,
       extra: sourceSeriesIds ? { ...targetExtra, googleMeetingSeriesIds: sourceSeriesIds } : targetExtra,
     })
     .eq('id', targetItemId)
+    .eq('updated_at', target.updated_at)
     .eq('board_id', boardName)
-    .is('deleted_at', null)
-  if (parentError) return false
-
-  return softDeleteItem(sourceItemId)
+    .is('deleted_at', null).select('id')
+  if (parentError || parentRows?.length !== 1) return false
+  // Never delete a source that changed after the copy was prepared.
+  const db = supabase, stamp = new Date().toISOString()
+  const removeSource = (withActor: boolean) => db.from('board_items')
+    .update(withActor ? { deleted_at: stamp, deleted_by: uid } : { deleted_at: stamp })
+    .eq('id', sourceItemId).eq('board_id', boardName).eq('group_id', sourceGroupId)
+    .eq('updated_at', source.updated_at).is('deleted_at', null).select('id')
+  let removal = await removeSource(deletedByColumnSupported)
+  if (deletedByColumnSupported && removal.error && /deleted_by/.test(removal.error.message)) {
+    deletedByColumnSupported = false
+    removal = await removeSource(false)
+  }
+  return !removal.error && removal.data?.length === 1
 }
 
 // Haal een eerder geneste Google-meeting veilig terug naar top-level.
@@ -1299,7 +1388,7 @@ export async function persistGoogleSubitemPromotion(
   targetGroupId: string,
   subitemId: string,
   promoted: BoardItem,
-  sourceSeriesId?: string,
+  expectedSub: SubItem,
 ): Promise<boolean> {
   if (!supabase || promoted.source !== 'google') return false
   if (!await getCurrentUserId()) return false
@@ -1307,28 +1396,33 @@ export async function persistGoogleSubitemPromotion(
 
   const { data: parent, error: readError } = await supabase
     .from('board_items')
-    .select('id, subitems, extra')
+    .select('id, subitems, extra, updated_at')
     .eq('id', parentItemId)
     .eq('board_id', boardName)
     .is('deleted_at', null)
     .single()
-  if (readError || !parent) return false
+  if (readError || !parent || typeof parent.updated_at !== 'string') return false
+  const currentSubs = Array.isArray(parent.subitems) ? parent.subitems as SubItem[] : []
+  if (!sameConfirmedValue(currentSubs.find(sub => sub.id === subitemId), expectedSub)) return false
+  const sourceSeriesId = expectedSub.sourceItemId
 
   const restoredRow = {
     ...itemToRow(boardName, targetGroupId, 9999, promoted),
     deleted_at: null,
   }
-  const { error: restoreError } = await supabase
-    .from('board_items')
-    .upsert(restoredRow, { onConflict: 'id' })
-  if (restoreError) return false
-
-  const currentSubs = Array.isArray(parent.subitems) ? parent.subitems as SubItem[] : []
+  const { data: canonical, error: lookupError } = await supabase.from('board_items')
+    .select('id,board_id,deleted_at,updated_at').eq('id', promoted.id).maybeSingle()
+  if (lookupError || (canonical && (canonical.board_id !== boardName || !canonical.deleted_at || !canonical.updated_at))) return false
+  const { data: restored, error: restoreError } = canonical
+    ? await supabase.from('board_items').update(restoredRow).eq('id', promoted.id).eq('board_id', boardName)
+      .eq('deleted_at', canonical.deleted_at).eq('updated_at', canonical.updated_at).select('id')
+    : await supabase.from('board_items').insert(restoredRow).select('id')
+  if (restoreError || restored?.length !== 1) return false
   const currentExtra = ((parent as { extra?: Record<string, unknown> | null }).extra ?? {})
   const seriesIds = Array.isArray(currentExtra.googleMeetingSeriesIds)
     ? currentExtra.googleMeetingSeriesIds.filter((id): id is string => typeof id === 'string')
     : []
-  const { error: parentError } = await supabase
+  const { data: removed, error: parentError } = await supabase
     .from('board_items')
     .update({
       subitems: currentSubs.filter(sub => sub.id !== subitemId),
@@ -1337,9 +1431,10 @@ export async function persistGoogleSubitemPromotion(
         : currentExtra,
     })
     .eq('id', parentItemId)
+    .eq('updated_at', parent.updated_at)
     .eq('board_id', boardName)
-    .is('deleted_at', null)
-  return !parentError
+    .is('deleted_at', null).select('id')
+  return !parentError && removed?.length === 1
 }
 
 type BoardChannel = { channel: ReturnType<NonNullable<typeof supabase>['channel']>; refs: number }
@@ -1393,7 +1488,9 @@ function schedulePull(boardName: string, delayMs = 150) {
     // binnenkwam, was dan pas zichtbaar bij het volgende realtime-event.
     const lockLeft = LOCAL_WRITE_LOCK_MS - (Date.now() - (lastLocalWriteAt[boardName] ?? 0))
     if (lockLeft > 0) { schedulePull(boardName, lockLeft + 50); return }
-    pullBoardFromRemote(boardName).catch(() => {})
+    // Als dit event tijdens een lopende pull kwam, moet er ná die pull
+    // nog één controle plaatsvinden. Alleen meeliften zou het event missen.
+    pullBoardFromRemote(boardName, { afterInFlight: true }).catch(() => {})
   }, delayMs)
 }
 
@@ -1509,14 +1606,9 @@ export async function routeItemsByTitle(
   const clean = pattern.trim()
   if (!clean) return 0
 
-  const targetConfig = getBoardConfig(targetBoard) ?? {
-    id: targetBoard,
-    name: targetBoard === 'omdenken' ? 'Omdenken' : targetBoard,
-    emoji: '📋',
-    color: targetBoard === 'omdenken' ? '#c73561' : '#9aadbd',
-    columns: defaultColumnsForNewBoard(),
-  }
-  if (!await upsertBoard(targetConfig, Math.max(0, getBoardIds().indexOf(targetBoard)))) return 0
+  const { data: targetConfig, error: targetError } = await supabase.from('boards')
+    .select('id, color').eq('id', targetBoard).maybeSingle()
+  if (targetError || !targetConfig) return 0
 
   const { data: existingGroups, error: groupReadError } = await supabase
     .from('board_groups').select('id, position')
@@ -1632,31 +1724,13 @@ export async function moveItemToBoard(
   if (supabase) {
     try {
       if (!await getCurrentUserId()) return { ok: false, message: 'Log opnieuw in om te verplaatsen.' }
-      // Garandeer dat het doel-bord bestaat vóór board_groups wordt geschreven.
-      // Dit voorkomt de FK-fout die optrad bij lokaal aangemaakte agenda's
-      // zoals Omdenken en maakt de agenda meteen gedeeld met andere accounts.
-      const existingTarget = getBoardConfig(targetBoard)
-      const targetConfig = existingTarget ?? {
-        id: targetBoard,
-        name: targetBoard === 'omdenken' ? 'Omdenken' : targetBoard,
-        emoji: '📋',
-        color: targetBoard === 'omdenken' ? '#c73561' : '#9aadbd',
-        columns: defaultColumnsForNewBoard(),
-      }
-      // Een bestaande doelagenda hoeft niet bij iedere item-move opnieuw
-      // ge-upsert te worden. Dat herschreef onnodig alle metadata en maakte
-      // een gewone drag afhankelijk van schrijfrechten op `boards`, terwijl
-      // de daadwerkelijke move alleen `board_groups` en `board_items` raakt.
-      // Controleer dus eerst of de rij er al is; alleen een écht lokaal,
-      // nog niet gedeeld bord moet hier worden aangemaakt.
+      // De drag kan op oude menudata zijn begonnen. Nooit zelf een
+      // online verwijderde doelagenda reconstrueren uit die cache.
       const { data: remoteTarget, error: targetReadError } = await supabase.from('boards')
         .select('id').eq('id', targetBoard).maybeSingle()
       if (targetReadError) throw targetReadError
       if (!remoteTarget) {
-        const targetPosition = Math.max(0, getBoardIds().indexOf(targetBoard))
-        if (!await upsertBoard(targetConfig, targetPosition)) {
-          return { ok: false, message: 'De doelagenda bestaat nog niet online. Probeer opnieuw of vernieuw de pagina.' }
-        }
+        return { ok: false, message: 'De doelagenda staat niet meer online. Vernieuw de pagina.' }
       }
       const targetGroup = updatedTarget.find(group => group.id === targetGroupId) ?? updatedTarget[0]
       const targetGroupPosition = Math.max(0, updatedTarget.findIndex(group => group.id === targetGroup.id))

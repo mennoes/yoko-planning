@@ -63,6 +63,9 @@ function revertList(current: unknown, before: unknown, after: unknown): Rec[] | 
     next.splice(Math.min(index, next.length), 0, entry)
     present.add(id)
   })
+  const survivingAfter = aft.filter(entry => beforeById.has(entry.id as string)).map(entry => entry.id as string)
+  const survivingBefore = bef.filter(entry => afterById.has(entry.id as string)).map(entry => entry.id as string)
+  if (!same(survivingBefore, survivingAfter)) return restoreOrder(next as Array<Rec & { id: string }>, survivingBefore)
   return next
 }
 

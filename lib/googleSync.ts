@@ -13,6 +13,7 @@ import {
 } from './googleMeetingHistory'
 import { RECURRING_MEETING_FUTURE_DAYS } from './recurringMeetingWindow'
 import { googleMeetingArchiveCutoff, isOldGoogleMeetingDate } from './googleMeetingArchive'
+import { writeCalendarChanges } from './googleMeetingWrites'
 
 // Map @studioyoko.nl emails → member-id, opgebouwd uit een unie van
 // team.json (statische seed) ÉN public.team_members (live tabel) zodat
@@ -80,15 +81,6 @@ const AUTO_DONE_AFTER_DAYS = 3  // events waarvan de end-date > N dagen
                                  //   geleden is, worden auto op 'Done' gezet
                                  //   tenzij de gebruiker 'Stuck' heeft gezet
 
-const OMDENKEN_COLUMNS = [
-  { key: 'ownerIds', label: 'Owner', type: 'owners', width: 90 },
-  { key: 'status', label: 'Status', type: 'status', width: 145 },
-  { key: 'timeline', label: 'Timeline', type: 'daterange', width: 175 },
-  { key: 'deadline', label: 'Deadline', type: 'date', width: 105 },
-  { key: 'estHours', label: 'Est Time', type: 'number', width: 85 },
-  { key: 'notes', label: 'Notes', type: 'text', width: 160 },
-]
-
 /** Verplaats bestaande Omdenken-items daadwerkelijk van Yoko naar Omdenken. */
 export async function routeLegacyOmdenkenItems(
   admin: SupabaseClient,
@@ -98,20 +90,7 @@ export async function routeLegacyOmdenkenItems(
   const { data: targetBoard, error: targetBoardError } = await admin
     .from('boards').select('id').eq('id', 'omdenken').maybeSingle()
   if (targetBoardError) throw new Error(`Omdenken-agenda lezen mislukt: ${targetBoardError.message}`)
-  if (!targetBoard) {
-    const { data: yokoBoard, error: yokoBoardError } = await admin
-      .from('boards').select('columns').eq('id', 'yoko').maybeSingle()
-    if (yokoBoardError) throw new Error(`Yoko-agenda lezen mislukt: ${yokoBoardError.message}`)
-    const { data: lastBoards, error: positionError } = await admin
-      .from('boards').select('position').order('position', { ascending: false }).limit(1)
-    if (positionError) throw new Error(`Agenda-volgorde lezen mislukt: ${positionError.message}`)
-    const position = Number((lastBoards as Array<{ position: number | null }> | null)?.[0]?.position ?? -1) + 1
-    const columns = (yokoBoard as { columns?: unknown } | null)?.columns ?? OMDENKEN_COLUMNS
-    const { error } = await admin.from('boards').insert({
-      id: 'omdenken', name: 'Omdenken', emoji: '📋', color: '#c73561', columns, position, updated_at: stamp,
-    })
-    if (error) throw new Error(`Omdenken-agenda aanmaken mislukt: ${error.message}`)
-  }
+  if (!targetBoard) return { moved: 0, names: [] }
 
   const { data: existingGroups, error: groupReadError } = await admin
     .from('board_groups').select('id, position')
@@ -235,7 +214,7 @@ type GoogleCalRow = {
 
 type GroupRow = { id: string; board_id: string; name: string; color: string; collapsed: boolean; position: number }
 type SubItemSnapshot = { id: string; sourceItemId?: string; name?: string; nameOverride?: boolean; datesOverride?: boolean; hoursOverride?: boolean; ownerIds?: string[]; ownerIdsLocked?: boolean; googlePlacementLocked?: boolean; googleParticipantIds?: string[]; googleCalendarMemberIds?: string[]; ownerHours?: Record<string, number>; status?: string; statusOverride?: 'active' | 'done'; startDate?: string | null; endDate?: string | null; startTime?: string | null; endTime?: string | null; estHours?: number; meetLink?: string | null; externalLink?: string | null }
-type ItemRow  = { id: string; group_id: string; board_id: string; name?: string | null; source?: string | null; external_id: string | null; external_link?: string | null; ical_uid?: string | null; status?: string | null; journal?: unknown; notes?: string | null; deadline?: string | null; owner_ids?: string[] | null; external_user_id?: string | null; calendar_id?: string | null; subitems?: SubItemSnapshot[] | null; position?: number | null; est_hours?: number | null; extra?: Record<string, unknown> | null; start_date?: string | null; end_date?: string | null; deleted_at?: string | null; deleted_by?: string | null }
+type ItemRow  = { updated_at?: string | null; id: string; group_id: string; board_id: string; name?: string | null; source?: string | null; external_id: string | null; external_link?: string | null; ical_uid?: string | null; status?: string | null; journal?: unknown; notes?: string | null; deadline?: string | null; owner_ids?: string[] | null; external_user_id?: string | null; calendar_id?: string | null; subitems?: SubItemSnapshot[] | null; position?: number | null; est_hours?: number | null; extra?: Record<string, unknown> | null; start_date?: string | null; end_date?: string | null; deleted_at?: string | null; deleted_by?: string | null }
 
 // Oude snapshots en vroege Calendar-imports hadden niet altijd
 // `source = 'google'`, terwijl hun Calendar-identiteit nog gewoon aanwezig
@@ -754,7 +733,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
   // overschrijven bij de volgende Google-sync.
   const { data: existingRows, error: existingError } = await admin
     .from('board_items')
-    .select('id, group_id, board_id, name, external_id, external_link, ical_uid, status, journal, notes, deadline, owner_ids, subitems, external_user_id, calendar_id, position, est_hours, extra, start_date, end_date, deleted_at, deleted_by')
+    .select('id, updated_at, source, group_id, board_id, name, external_id, external_link, ical_uid, status, journal, notes, deadline, owner_ids, subitems, external_user_id, calendar_id, position, est_hours, extra, start_date, end_date, deleted_at, deleted_by')
     .eq('source',           'google')
     .eq('external_user_id', cal.user_id)
     .eq('calendar_id',      cal.calendar_id)
@@ -857,7 +836,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
   {
     const { data: legacyRows, error: legacyError } = await admin
       .from('board_items')
-      .select('id, group_id, board_id, external_id, ical_uid, status, journal, notes, deadline, owner_ids, subitems, external_user_id, calendar_id, position, est_hours, extra, name, start_date, end_date')
+      .select('id, updated_at, source, group_id, board_id, external_id, external_link, ical_uid, status, journal, notes, deadline, owner_ids, subitems, external_user_id, calendar_id, position, est_hours, extra, name, start_date, end_date, deleted_at, deleted_by')
       .eq('source', 'google')
       .eq('external_user_id', cal.user_id)
       .is('ical_uid', null)
@@ -936,6 +915,8 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
   const seenIds: Set<string> = new Set()
   let added = 0, updated = 0
   const upserts: Record<string, unknown>[] = []
+  const originals = new Map<string, ItemRow>()
+  const recurringIds = new Set<string>()
 
   for (const [groupKey, instances] of groupedByRec) {
     const historyOnly = instances.every(ev => {
@@ -993,10 +974,8 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
       const exExtraSingle = (existingRow?.extra ?? {}) as Record<string, unknown>
       const savedName = typeof existingRow?.name === 'string' ? existingRow.name : null
       const finalName = exExtraSingle.nameOverride === true && savedName ? savedName : name
-      const finalStart = exExtraSingle.datesOverride === true && existingRow?.start_date
-        ? existingRow.start_date : start
-      const finalEnd = exExtraSingle.datesOverride === true && existingRow?.end_date
-        ? existingRow.end_date : (end ?? start)
+      const finalStart = exExtraSingle.datesOverride === true ? existingRow?.start_date ?? null : start
+      const finalEnd = exExtraSingle.datesOverride === true ? existingRow?.end_date ?? null : end ?? start
       seenIds.add(id)
       // Item is door gebruiker als subitem ergens ingenest — niet opnieuw
       // top-level aanmaken. seenIds is al gemarkeerd zodat de cleanup-pass
@@ -1068,6 +1047,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
       // workload-berekeningen per persoon kloppen.
       const ownerHoursMap: Record<string, number> = {}
       for (const oid of finalOwners) ownerHoursMap[oid] = eventOwners.perPerson
+      if (existingRow) originals.set(id, existingRow)
       upserts.push({
         id,
         group_id:           keepGroup,
@@ -1084,10 +1064,8 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
         est_hours:          exExtraSingle.hoursOverride === true
           ? (existingRow?.est_hours ?? 0)
           : (eventOwners.perPerson * finalOwners.length),
-        dagen:              0,
         notes:              exExtraSingle.notesOverride === true ? (existingRow?.notes ?? null) : (ev.description ?? null),
-        contactpersoon:     null, uitzenddag: null, framelink: null, nummers: null,
-        subitems:           [],
+        subitems:           existingRow?.subitems ?? [],
         journal:            existingRow?.journal ?? [],
         extra:              (() => {
           // ownerHours uit existingRow.extra prevaleren (user-edits in
@@ -1232,6 +1210,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
             ? prev.name
             : (baseName || dateLabel))
       return {
+        ...prev,
         id:        sid,
         name:      subitemName,
         ...(prev?.nameOverride ? { nameOverride: true } : {}),
@@ -1243,7 +1222,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
         status:    resolveStatus(prev?.status, end ?? start, undefined, prev?.statusOverride),
         ...(prev?.statusOverride ? { statusOverride: prev.statusOverride } : {}),
         startDate: prev?.datesOverride ? (prev.startDate ?? null) : start,
-        endDate:   prev?.datesOverride ? (prev.endDate ?? prev.startDate ?? null) : (end ?? start),
+        endDate:   prev?.datesOverride ? (prev.endDate ?? null) : (end ?? start),
         ...(prev?.datesOverride ? { datesOverride: true } : {}),
         startTime,
         endTime,
@@ -1331,6 +1310,8 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
       : recExistingAlive
         ? (recInAutoBucket ? recFallback : existingRow!.group_id)
         : recFallback
+    if (existingRow) originals.set(id, existingRow)
+    recurringIds.add(id)
     upserts.push({
       id,
       group_id:           keepGroup,
@@ -1343,16 +1324,14 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
       name:               exExtraRec.nameOverride === true && existingRow?.name ? existingRow.name : baseName,
       owner_ids:          finalOwners,
       status:             newStatus,
-      start_date:         exExtraRec.datesOverride === true && existingRow?.start_date ? existingRow.start_date : minStart,
-      end_date:           exExtraRec.datesOverride === true && existingRow?.end_date ? existingRow.end_date : (maxEnd ?? minStart),
+      start_date:         exExtraRec.datesOverride === true ? existingRow?.start_date ?? null : minStart,
+      end_date:           exExtraRec.datesOverride === true ? existingRow?.end_date ?? null : maxEnd ?? minStart,
       deadline:           exExtraRec.deadlineOverride === true ? (existingRow?.deadline ?? null) : null,
       // De recurring hoofdrij is alleen een container. Iedere occurrence
       // heeft hieronder al zijn eigen uren; een serietotaal op de parent
       // werd in andere schermen als extra werk meegerekend.
       est_hours:          0,
-      dagen:              0,
       notes:              exExtraRec.notesOverride === true ? (existingRow?.notes ?? null) : (sorted[0].description ?? null),
-      contactpersoon:     null, uitzenddag: null, framelink: null, nummers: null,
       subitems:           mergedSubitems,
       journal:            existingRow?.journal ?? [],
       extra:              (() => {
@@ -1392,15 +1371,16 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
     })
   }
 
-  if (upserts.length > 0) {
-    const { error: upErr } = await admin.from('board_items').upsert(upserts, { onConflict: 'id' })
-    if (upErr) {
-      // eslint-disable-next-line no-console
-      console.error(`[googleSync] upsert FAILED voor ${cal.calendar_id}:`, upErr.message, upErr.details, upErr.hint, 'rows:', upserts.length)
-      // Niet stilzwijgend doorgaan — laat de caller weten dat sync gefaald is
-      // zodat /api/google/sync de error doorgeeft aan de sidebar-knop.
-      throw new Error(`upsert failed: ${upErr.message}`)
-    }
+  const writtenRevisions = await writeCalendarChanges(admin, upserts, originals)
+  async function saveMergedHistory(id: string, subitems: SubItemSnapshot[]) {
+    const stamp = writtenRevisions.get(id)
+    if (!stamp) return { error: true }
+    const { data, error } = await admin.from('board_items').update({ subitems, updated_at: new Date().toISOString() })
+      .eq('id', id).eq('updated_at', stamp).select('updated_at')
+    const next = data?.[0]?.updated_at
+    if (error || typeof next !== 'string') return { error: true }
+    writtenRevisions.set(id, next)
+    return { error: false }
   }
 
   // Eén actuele zichtbare rij per Google-event. Gedeelde afspraken bestaan
@@ -1417,7 +1397,10 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
     if (typeof u.ical_uid === 'string' && u.ical_uid) canonicalByICal.set(u.ical_uid, id)
     if (typeof u.external_id === 'string' && u.external_id) canonicalByExt.set(u.external_id, id)
   }
-  const duplicateIds = new Set<string>()
+  const duplicateIds = new Map<string, string>()
+  const noteDuplicate = (row: Pick<ItemRow, 'id' | 'updated_at'>) => {
+    if (row.updated_at && !duplicateIds.has(row.id)) duplicateIds.set(row.id, row.updated_at)
+  }
   // Houd de herstelde set per winnaar ook lokaal bij. Een tweede reparatie-
   // stap hieronder vangt opnieuw aangemaakte Google-series op waarvan het
   // iCalUID veranderde; die mag een eerdere exacte-iCal merge niet weer
@@ -1430,9 +1413,9 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
     // Anne-Fleur enz. als aparte calendar-row binnen. Juist die oudere kopie
     // kan de ontbrekende Done-historie bevatten.
     const { data: rows } = await admin.from('board_items')
-      .select('id, name, source, external_id, calendar_id, owner_ids, status, start_date, end_date, est_hours, external_link, ical_uid, subitems, extra, deleted_at')
+      .select('id, updated_at, name, source, external_id, calendar_id, owner_ids, status, start_date, end_date, est_hours, external_link, ical_uid, subitems, extra, deleted_at')
       .in('ical_uid', [...canonicalByICal.keys()])
-    type HistoryRow = Pick<ItemRow, 'id' | 'name' | 'source' | 'external_id' | 'calendar_id' | 'owner_ids' | 'status' | 'start_date' | 'end_date' | 'est_hours' | 'external_link' | 'ical_uid' | 'subitems' | 'extra' | 'deleted_at'>
+    type HistoryRow = Pick<ItemRow, 'updated_at' | 'id' | 'name' | 'source' | 'external_id' | 'calendar_id' | 'owner_ids' | 'status' | 'start_date' | 'end_date' | 'est_hours' | 'external_link' | 'ical_uid' | 'subitems' | 'extra' | 'deleted_at'>
     const historyRows = (rows as HistoryRow[] | null) ?? []
     const byWinner = new Map<string, HistoryRow[]>()
     for (const row of historyRows) {
@@ -1454,15 +1437,13 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
       )
       const hasHistoricalSubitems = duplicates.some(row => historicalSubitemsForRow(row).length > 0)
       if (hasHistoricalSubitems) {
-        const { error: mergeError } = await admin.from('board_items')
-          .update({ subitems: merged, updated_at: new Date().toISOString() })
-          .eq('id', winner)
+        const { error: mergeError } = await saveMergedHistory(winner, merged)
         // De oude rij pas verbergen nadat de historie aantoonbaar veilig in
         // de zichtbare parent staat. Bij een DB-fout blijft de bron dus staan.
         if (mergeError) continue
         recoveredSubitems.set(winner, merged)
       }
-      for (const row of duplicates) if (!row.deleted_at) duplicateIds.add(row.id)
+      for (const row of duplicates) if (!row.deleted_at) noteDuplicate(row)
     }
   }
 
@@ -1478,7 +1459,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
   // vóór de nieuwe reeks liggen.
   const normalizedHistoryTitle = (value: unknown) => String(value ?? '').trim().toLocaleLowerCase('nl-NL').replace(/\s+/g, ' ')
   const currentSeries = upserts
-    .filter(row => Array.isArray(row.subitems) && row.subitems.length > 0)
+    .filter(row => recurringIds.has(String(row.id)) && Array.isArray(row.subitems) && row.subitems.length > 0)
     .map(row => ({
       id: String(row.id),
       boardId: String(row.board_id),
@@ -1493,8 +1474,8 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
     }))
   if (currentSeries.length > 0) {
     const { data: retiredRows } = await admin.from('board_items')
-      .select('id, name, board_id, source, external_id, calendar_id, owner_ids, status, start_date, end_date, est_hours, external_link, ical_uid, subitems, extra, deleted_at')
-    type RetiredHistoryRow = Pick<ItemRow, 'id' | 'name' | 'board_id' | 'source' | 'external_id' | 'calendar_id' | 'owner_ids' | 'status' | 'start_date' | 'end_date' | 'est_hours' | 'external_link' | 'ical_uid' | 'subitems' | 'extra' | 'deleted_at'>
+      .select('id, updated_at, name, board_id, source, external_id, calendar_id, owner_ids, status, start_date, end_date, est_hours, external_link, ical_uid, subitems, extra, deleted_at')
+    type RetiredHistoryRow = Pick<ItemRow, 'updated_at' | 'id' | 'name' | 'board_id' | 'source' | 'external_id' | 'calendar_id' | 'owner_ids' | 'status' | 'start_date' | 'end_date' | 'est_hours' | 'external_link' | 'ical_uid' | 'subitems' | 'extra' | 'deleted_at'>
     const retired = (retiredRows as RetiredHistoryRow[] | null) ?? []
     for (const series of currentSeries) {
       if (!series.name || !series.firstDate) continue
@@ -1515,16 +1496,14 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
         candidates.map(candidate => candidate.recoverable),
         series.dismissed,
       )
-      const { error: historyError } = await admin.from('board_items')
-        .update({ subitems: merged, updated_at: new Date().toISOString() })
-        .eq('id', series.id)
+      const { error: historyError } = await saveMergedHistory(series.id, merged)
       if (!historyError) {
         recoveredSubitems.set(series.id, merged)
         // Actieve oude losse rijen pas verbergen NADAT hun uren/subitem in
         // de nieuwe reeks staan. Soft-deleted bronnen hoeven niet opnieuw.
         for (const candidate of candidates) {
           if (!candidate.row.deleted_at && allDatedOccurrencesBefore(candidate.allOccurrences, series.firstDate)) {
-            duplicateIds.add(candidate.row.id)
+            noteDuplicate(candidate.row)
           }
         }
       }
@@ -1532,9 +1511,9 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
   }
   if (canonicalByExt.size > 0) {
     const { data: rows } = await admin.from('board_items')
-      .select('id, name, source, calendar_id, owner_ids, status, start_date, end_date, est_hours, external_link, external_id, subitems, extra').is('deleted_at', null)
+      .select('id, updated_at, name, source, calendar_id, owner_ids, status, start_date, end_date, est_hours, external_link, external_id, subitems, extra').is('deleted_at', null)
       .in('external_id', [...canonicalByExt.keys()])
-    const extRows = (rows as Array<Pick<ItemRow, 'id' | 'name' | 'source' | 'calendar_id' | 'owner_ids' | 'status' | 'start_date' | 'end_date' | 'est_hours' | 'external_link' | 'external_id' | 'subitems' | 'extra'>> | null) ?? []
+    const extRows = (rows as Array<Pick<ItemRow, 'updated_at' | 'id' | 'name' | 'source' | 'calendar_id' | 'owner_ids' | 'status' | 'start_date' | 'end_date' | 'est_hours' | 'external_link' | 'external_id' | 'subitems' | 'extra'>> | null) ?? []
     const extByWinner = new Map<string, typeof extRows>()
     for (const row of extRows) {
       const winner = row.external_id ? canonicalByExt.get(row.external_id) : null
@@ -1549,20 +1528,20 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
         const extra = (winnerUpsert?.extra ?? {}) as Record<string, unknown>
         const dismissed = new Set(Array.isArray(extra.dismissedInstanceIds) ? extra.dismissedInstanceIds as string[] : [])
         const merged = mergeGoogleMeetingHistory(current, duplicates.map(historicalSubitemsForRow), dismissed)
-        const { error: mergeError } = await admin.from('board_items')
-          .update({ subitems: merged, updated_at: new Date().toISOString() })
-          .eq('id', winner)
+        const { error: mergeError } = await saveMergedHistory(winner, merged)
         if (mergeError) continue
         recoveredSubitems.set(winner, merged)
       }
-      for (const row of duplicates) duplicateIds.add(row.id)
+      for (const row of duplicates) noteDuplicate(row)
     }
   }
-  if (duplicateIds.size > 0) {
+  let removed = 0
+  for (const [id, sourceVersion] of duplicateIds) {
     const hiddenAt = new Date().toISOString()
-    await admin.from('board_items')
+    const result = await admin.from('board_items')
       .update({ deleted_at: hiddenAt, updated_at: hiddenAt })
-      .in('id', [...duplicateIds])
+      .eq('id', id).eq('updated_at', sourceVersion).is('deleted_at', null).select('id')
+    if (result.data?.length) removed++
   }
   // An absent or filtered Google event is not a deletion instruction.
   // Preserve the existing planner row and its occurrences.
@@ -1617,7 +1596,6 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
   // (Papierbak) drawer herstelbaar.
   void existing
   void seenIds
-  const removed = duplicateIds.size
 
   // VERWIJDERD: de oude 'auto-cleanup non-google rows met dezelfde naam
   // als een synced Google item' veegde handmatige projecten weg zodra

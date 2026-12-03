@@ -140,7 +140,8 @@ export function mergeNestedMeetings(parent: MeetingParent, incoming: SubItem[], 
       id: previous?.id ?? fresh.id,
       // Calendar fields stay live; user-entered hours/owners/status and
       // other subitem fields survive. Never change the parent project.
-      startDate: fresh.startDate, endDate: fresh.endDate,
+      startDate: previous?.datesOverride ? previous.startDate : fresh.startDate,
+      endDate: previous?.datesOverride ? previous.endDate : fresh.endDate,
       startTime: fresh.startTime, endTime: fresh.endTime,
       externalLink: fresh.externalLink, meetLink: fresh.meetLink,
       ownerIds: syncedOccurrenceOwners(previous, fresh.ownerIds),

@@ -6,6 +6,8 @@ export type BoardSaveStatus = {
   boardName: string
   state: BoardSaveState
   message?: string
+  retryable?: boolean
+  cacheReadError?: boolean
   at: number
 }
 

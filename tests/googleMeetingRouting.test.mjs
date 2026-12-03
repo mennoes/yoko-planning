@@ -114,6 +114,14 @@ test('Google replaces stale occurrence owners unless that occurrence was explici
   const result = mergeNestedMeetings(p, [sub({ ownerIds: ['menno'] })], 'series')
   assert.deepEqual(result.subitems[0].ownerIds, ['menno'])
 })
+
+test('a calendar refresh preserves an explicitly moved or cleared nested meeting timeline', () => {
+  for (const timeline of [{ startDate: '2026-09-10', endDate: '2026-09-11' }, { startDate: null, endDate: null }]) {
+    const p = parent({ subitems: [sub({ ...timeline, datesOverride: true })] })
+    const [result] = mergeNestedMeetings(p, [sub()], 'series').subitems
+    assert.deepEqual([result.startDate, result.endDate], [timeline.startDate, timeline.endDate])
+  }
+})
 test('only an explicit accepted response counts as personal calendar participation', () => {
   assert.equal(isAcceptedCalendarResponse('accepted'), true)
   assert.equal(isAcceptedCalendarResponse('needsAction'), false)

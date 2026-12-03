@@ -28,3 +28,18 @@ test('parallel opens share a read, idle checks omit bodies and a single edit fet
   assert.equal(exports.loadAllComments().length, 1)
   assert.equal(exports.loadComment('b').quote, 'edited')
 })
+
+test('opening a phone with an obsolete personal Done never uploads that event to an empty server', async () => {
+  const source = readFileSync(new URL('../lib/commentsStore.ts', import.meta.url), 'utf8')
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const old = [{ id: 'old', contextId: 'board-item:x', thread: [{ personalCompletion: { done: true } }] }]
+  const bytes = JSON.stringify(old)
+  const store = new Map([['yoko-comments', bytes]])
+  const db = { from() { return { select() { return this }, order() { return this }, range: async () => ({ data: [] }) } } }
+  const api = {}
+  runInNewContext(code, { exports: api, require: name => name === './sync' ? { getCurrentUserId: async () => 'user' } : { supabase: db },
+    window: { dispatchEvent() {} }, CustomEvent: class {}, localStorage: { getItem: k => store.get(k), setItem: (k,v) => store.set(k,v) } })
+  assert.equal(await api.pullCommentsAll(), true)
+  assert.equal(store.get('yoko-comments'), '[]')
+  assert.ok([...store].some(([key, value]) => key.startsWith('yoko-comments-unverified-') && value === bytes))
+})

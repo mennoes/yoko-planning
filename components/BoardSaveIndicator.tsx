@@ -25,7 +25,7 @@ export default function BoardSaveIndicator() {
     ? 'Opslaan…'
     : status.state === 'saved'
       ? 'Opgeslagen'
-      : 'Niet online opgeslagen'
+      : status.cacheReadError ? 'Agenda niet ververst' : 'Niet online opgeslagen'
 
   function retry() {
     const groups = loadGroups(status!.boardName, [])
@@ -39,7 +39,7 @@ export default function BoardSaveIndicator() {
         <strong>{label}</strong>
         {status.state === 'error' && status.message && <small>{status.message}</small>}
       </span>
-      {status.state === 'error' && <button type="button" onClick={retry}>Opnieuw</button>}
+      {status.state === 'error' && status.retryable !== false && <button type="button" onClick={retry}>Opnieuw</button>}
     </div>
   )
 }

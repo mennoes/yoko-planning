@@ -6,14 +6,14 @@ import ts from 'typescript'
 
 // Nagebootste browseromgeving + database, zodat we de echte
 // renameBoard-logica kunnen doorlopen zonder Supabase.
-function load({ updateResult, upsertError = null, online = { data: [], error: null } }) {
+function load({ updateResult, columnRow = { columns: [] }, insertError = null, upsertError = null, online = { data: [], error: null } }) {
   const source = readFileSync(new URL('../lib/boardsRegistry.ts', import.meta.url), 'utf8')
   const js = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText
 
   const store = new Map()
-  const calls = { updates: [], upserts: [], fetches: 0 }
+  const calls = { updates: [], upserts: [], inserts: [], checks: [], fetches: 0 }
   const localStorage = {
     getItem: key => store.get(key) ?? null,
     setItem: (key, value) => store.set(key, String(value)),
@@ -23,10 +23,12 @@ function load({ updateResult, upsertError = null, online = { data: [], error: nu
     from() {
       return {
         select() { return this },
-        order() { return Promise.resolve(online) },
+        eq() { return this },
+        maybeSingle() { return Promise.resolve({ data: columnRow, error: null }) },
+        order() { return Promise.resolve(typeof online === 'function' ? online() : online) },
         update(patch) {
           const chain = {
-            eq() { return chain },
+            eq(...filter) { calls.checks.push(filter); return chain },
             select() {
               calls.updates.push(patch)
               return Promise.resolve(Array.isArray(updateResult) ? (updateResult.shift() ?? { data: [], error: null }) : updateResult)
@@ -35,6 +37,7 @@ function load({ updateResult, upsertError = null, online = { data: [], error: nu
           return chain
         },
         upsert(row) { calls.upserts.push(row); return Promise.resolve({ error: upsertError }) },
+        insert(row) { calls.inserts.push(row); return Promise.resolve({ error: insertError }) },
       }
     },
     auth: { getSession: async () => ({ data: { session: null } }) },
@@ -57,7 +60,7 @@ function load({ updateResult, upsertError = null, online = { data: [], error: nu
   localStorage.setItem('yoko-boards-registry', JSON.stringify([
     { id: 'vlaanderen', name: 'Vlaanderen', emoji: '📋', color: '#ff7a00', columns: [] },
   ]))
-  return { registry: exports, calls, nameNow: () => JSON.parse(localStorage.getItem('yoko-boards-registry')).find(b => b.id === 'vlaanderen')?.name }
+  return { registry: exports, calls, localStorage, nameNow: () => JSON.parse(localStorage.getItem('yoko-boards-registry')).find(b => b.id === 'vlaanderen')?.name }
 }
 
 test('een succesvolle lege online agendalijst vervangt oude agenda’s zonder iets te schrijven', async () => {
@@ -86,14 +89,11 @@ test('hernoemen schrijft rechtstreeks naar de boards-tabel en controleert de opg
   assert.equal(nameNow(), 'Vlaanderen 2')
 })
 
-test('bestond de rij nog niet, dan wordt die alsnog aangemaakt', async () => {
-  // Dit was het geval waarin de naam 'meteen terugsprong': de route gaf
-  // 404 en de client rolde terug.
+test('een elders verwijderde agenda wordt door hernoemen op een oude telefoon niet opnieuw aangemaakt', async () => {
   const { registry, calls, nameNow } = load({ updateResult: { data: [], error: null } })
-  assert.equal(await registry.renameBoard('vlaanderen', 'Vlaanderen 2'), null)
-  assert.equal(calls.upserts.length, 1)
-  assert.equal(calls.upserts[0].name, 'Vlaanderen 2')
-  assert.equal(nameNow(), 'Vlaanderen 2')
+  assert.match(await registry.renameBoard('vlaanderen', 'Vlaanderen 2'), /niet meer online/)
+  assert.equal(calls.upserts.length, 0)
+  assert.equal(nameNow(), undefined)
 })
 
 test('mislukt alles, dan komt de oude naam terug mét reden', async () => {
@@ -130,12 +130,74 @@ test('een ontbrekende updated_at-kolom blokkeert het opslaan niet meer', () => {
   assert.match(registry, /boardsUpdatedAtSupported = false/)
   // Hernoemen en upsert blijven werken; bijlezen schrijft of seedt niets.
   assert.equal((registry.match(/isMissingUpdatedAt\(/g) ?? []).length, 3)
-  const read = registry.split('async function refreshBoardsFromRemote')[1].split('export async function upsertBoard')[0]
+  const read = registry.split('async function refreshBoardsFromRemote')[1].split('export async function createBoard')[0]
   assert.doesNotMatch(read, /\.(upsert|update|delete)\(/)
   assert.match(route, /error\.code === 'PGRST204' \|\| \/updated_at\/\.test\(error\.message \?\? ''\)/)
   assert.match(migration, /add column if not exists updated_at timestamptz/)
   assert.doesNotMatch(route, /profile_not_found/)
   assert.match(route, /authData\.user/)
+})
+
+test('een oude tab die kolommen bewerkt schrijft geen oude agendanaam terug', async () => {
+  const columns = [{ key: 'timeline', label: 'Tijdlijn', type: 'daterange', width: 100 }]
+  const online = { data: [{ id: 'vlaanderen', name: 'Nieuwe naam', columns }], error: null }
+  const { registry, calls } = load({ updateResult: { data: [{ id: 'vlaanderen' }], error: null }, online })
+  await registry.setBoardColumns('vlaanderen', columns)
+  assert.equal(calls.upserts.length, 0)
+  assert.equal(calls.updates.length, 1)
+  assert.deepEqual(Object.keys(calls.updates[0]), ['columns'])
+  assert.ok(calls.checks.some(([column, expected]) => column === 'columns' && expected === '[]'))
+  assert.equal(registry.getBoards()[0].name, 'Nieuwe naam')
+})
+
+test('een gewijzigde online kolomindeling wordt niet overschreven vanuit oude cache', async () => {
+  const columns = [{ key: 'deadline', label: 'Deadline', type: 'date', width: 100 }]
+  const { registry, calls } = load({
+    columnRow: { columns },
+    online: { data: [{ id: 'vlaanderen', name: 'Anders', columns }], error: null },
+  })
+  await registry.setBoardColumns('vlaanderen', [{ key: 'label', label: 'Mijn kolom', type: 'text', width: 40 }])
+  assert.equal(calls.updates.length + calls.upserts.length + calls.inserts.length, 0)
+  assert.equal(registry.getBoards()[0].columns[0].key, 'deadline')
+})
+
+test('een nieuw bord met een intussen bezette slug kan het bestaande bord niet vervangen', async () => {
+  const { registry, calls } = load({ insertError: { code: '23505', message: 'duplicate key' } })
+  const board = { id: 'elders', name: 'Nieuwe agenda', columns: [], emoji: '📋', color: '#000' }
+  assert.equal(await registry.createBoard(board, 4), false)
+  assert.equal(calls.inserts.length, 1)
+  assert.equal(calls.updates.length + calls.upserts.length, 0)
+  assert.equal(registry.getBoardConfig('elders'), null)
+})
+
+test('een wijzigingssignaal tijdens een trage eerste pull wordt daarna opnieuw opgehaald', async () => {
+  let release, started
+  const inFlight = new Promise(resolve => { release = resolve })
+  const firstStarted = new Promise(resolve => { started = resolve })
+  let reads = 0
+  const { registry } = load({ online: () => {
+    if (++reads === 1) { started(); return inFlight }
+    return { data: [{ id: 'vlaanderen', name: 'Nieuw' }], error: null }
+  } })
+  const pull = registry.pullBoardsFromRemote()
+  await firstStarted
+  const notified = registry.pullBoardsFromRemote(true)
+  release({ data: [{ id: 'vlaanderen', name: 'Oud' }], error: null })
+  assert.equal(await notified, true)
+  await pull
+  assert.equal(reads, 2)
+  assert.equal(registry.getBoards()[0].name, 'Nieuw')
+})
+
+test('een al bijgewerkte localStorage van de buur-tab is geen bewijs dat deze tab zelf bijgewerkt is', async () => {
+  const row = { id: 'vlaanderen', name: 'Oud', emoji: '📋', color: '#888', columns: [] }
+  const online = { data: [row], error: null }
+  const { registry, localStorage } = load({ online })
+  await registry.pullBoardsFromRemote()
+  row.name = 'Nieuw'
+  localStorage.setItem('yoko-boards-registry', JSON.stringify([row]))
+  await registry.pullBoardsFromRemote()
+  assert.equal(registry.getBoards()[0].name, 'Nieuw')
 })
 
 test('zonder updated_at-kolom slaat hij alsnog op, zonder tijdstempel', async () => {

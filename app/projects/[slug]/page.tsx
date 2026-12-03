@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation'
 import BoardTable from '@/components/BoardTable'
 import type { BoardGroup, BoardConfig } from '@/lib/boards'
 import { loadGroups, saveGroups } from '@/lib/boardStore'
+import { revertBoardChange } from '@/lib/boardUndo'
 import { useBoardTitle } from '@/lib/useBoardTitle'
 import { getBoardConfig, onBoardsRegistryUpdate } from '@/lib/boardsRegistry'
 
@@ -17,6 +18,10 @@ import { getBoardConfig, onBoardsRegistryUpdate } from '@/lib/boardsRegistry'
 export default function DynamicBoardPage() {
   const params = useParams()
   const slug   = String(params.slug ?? '')
+  return <Agenda key={slug} slug={slug} />
+}
+
+function Agenda({ slug }: { slug: string }) {
   const [cfg, setCfg] = useState<BoardConfig | null>(() => getBoardConfig(slug))
   useEffect(() => {
     setCfg(getBoardConfig(slug))
@@ -34,13 +39,27 @@ export default function DynamicBoardPage() {
         setGroups(loadGroups(slug, []))
       }
     }
+    function onStorage(event: StorageEvent) {
+      if (event.key === null || event.key === `yoko-board-${slug}`) setGroups(loadGroups(slug, []))
+    }
     window.addEventListener('yoko-board-update', onUpdate)
-    return () => window.removeEventListener('yoko-board-update', onUpdate)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener('yoko-board-update', onUpdate)
+      window.removeEventListener('storage', onStorage)
+    }
   }, [slug])
 
   function updateGroups(next: BoardGroup[]) {
-    setGroups(next)
-    saveGroups(slug, next)
+    // A sibling tab can advance both the cache and its remote baseline
+    // before its storage event is delivered (or during an async action).
+    // Apply just the action's delta from THIS render to the latest board.
+    // Reversing next -> groups is the forward delta groups -> next.
+    const current = loadGroups(slug, [])
+    const merged = JSON.stringify(current) === JSON.stringify(groups)
+      ? next : revertBoardChange(current, next, groups)
+    saveGroups(slug, merged)
+    setGroups(loadGroups(slug, []))
   }
 
   if (!cfg) {

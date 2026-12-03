@@ -11,6 +11,7 @@ const client = { rpc: async () => ({ data: null }), from(table) {
   const q = {
     select(f) { fields = f; return q }, eq() { return q }, is() { return q }, order() { return q }, in() { return q },
     limit() { return q }, upsert(r) { action = 'write'; rows = r; return q },
+    update(r) { action = 'write'; rows = [r]; return q }, insert(r) { action = 'write'; rows = [r]; return q },
     async then(resolve, reject) {
       try {
         if (action === 'write') {

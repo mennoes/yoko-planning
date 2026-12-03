@@ -1,5 +1,5 @@
 'use client'
-import { getBoardIds } from '@/lib/boardsRegistry'
+import { getBoardIds, onBoardsRegistryUpdate } from '@/lib/boardsRegistry'
 import { completeLinkedTask, completionTargetForProject, loadPersonalCompletion } from '@/lib/personalCompletionClient'
 import { onCommentsUpdate } from '@/lib/commentsStore'
 
@@ -396,27 +396,42 @@ export default function HomePage() {
     const offTodos = onTodosUpdate(loadMine)
     const offComments = onCommentsUpdate(loadMine)
 
-    // Load all boards once for team status / deadlines / workload widgets
-    const projectList: Project[] = []
-    const allDeadlines: { board: string; item: BoardItem }[] = []
-    const now = Date.now(); const weekAhead = now + 7 * 86400000
-    for (const name of getBoardIds()) {
-      const groups = loadGroups(name, [] as BoardGroup[])
-      projectList.push(...groupsToProjects(name, groups))
-      for (const g of groups) for (const item of g.items) {
-        if (!item.deadline) continue
-        const dl = new Date(item.deadline as string).getTime()
-        if (dl >= now - 86400000 && dl <= weekAhead) {
-          allDeadlines.push({ board: name, item })
+    // Board contents arrive asynchronously, often after Home already rendered
+    // its local cache. Update every derived widget together on confirmation.
+    function refreshBoardWidgets() {
+      const projectList: Project[] = []
+      const allDeadlines: { board: string; item: BoardItem }[] = []
+      const now = Date.now(); const weekAhead = now + 7 * 86400000
+      for (const name of getBoardIds()) {
+        const groups = loadGroups(name, [] as BoardGroup[])
+        projectList.push(...groupsToProjects(name, groups))
+        for (const g of groups) for (const item of g.items) {
+          if (!item.deadline) continue
+          const dl = new Date(item.deadline as string).getTime()
+          if (dl >= now - 86400000 && dl <= weekAhead) {
+            allDeadlines.push({ board: name, item })
+          }
         }
       }
+      setAllProjects(projectList)
+      // Vrij-events cachen voor de countWorkdays-checks zodat memberContributions
+      // ze direct kan overslaan in de werkdruk-berekening.
+      setVrijDaysFromProjects(projectList)
+      allDeadlines.sort((a, b) => new Date(a.item.deadline as string).getTime() - new Date(b.item.deadline as string).getTime())
+      setDeadlineItems(allDeadlines)
     }
-    setAllProjects(projectList)
-    // Vrij-events cachen voor de countWorkdays-checks zodat memberContributions
-    // ze direct kan overslaan in de werkdruk-berekening.
-    setVrijDaysFromProjects(projectList)
-    allDeadlines.sort((a, b) => new Date(a.item.deadline as string).getTime() - new Date(b.item.deadline as string).getTime())
-    setDeadlineItems(allDeadlines)
+    refreshBoardWidgets()
+    let frame = 0
+    function queueBoardWidgets() {
+      if (frame) return
+      frame = requestAnimationFrame(() => { frame = 0; refreshBoardWidgets(); loadMine() })
+    }
+    function otherTab(event: StorageEvent) {
+      if (event.key === null || getBoardIds().some(id => event.key === `yoko-board-${id}`)) queueBoardWidgets()
+    }
+    window.addEventListener('yoko-board-update', queueBoardWidgets)
+    window.addEventListener('storage', otherTab)
+    const offRegistry = onBoardsRegistryUpdate(queueBoardWidgets)
 
     // Workload data per week is recomputed in a separate effect on weekOffset
     // Capacity: prefer the override the user set in the planning tool
@@ -451,7 +466,12 @@ export default function HomePage() {
 
     setHydrated(true)
 
-    return () => { offTodos(); offComments() }
+    return () => {
+      offTodos(); offComments(); offRegistry()
+      window.removeEventListener('yoko-board-update', queueBoardWidgets)
+      window.removeEventListener('storage', otherTab)
+      cancelAnimationFrame(frame)
+    }
   }, [memberId, viewMemberId])
 
   // Recompute the workload list whenever the week offset (or the project list
@@ -525,7 +545,8 @@ export default function HomePage() {
                 ...(c.project.completionSubitemId ? { subitemId: c.project.completionSubitemId } : {}),
               }
             : completionTargetForProject({ board: c.project.board, itemId: rawItemId })
-          return (target ? loadPersonalCompletion(target, memberId)?.done : undefined) ?? werkdrukDone.has(`${c.project.board}:${rawItemId}`)
+          return target ? (loadPersonalCompletion(target, shownMemberId)?.done ?? false)
+            : (shownMemberId === memberId && werkdrukDone.has(`${c.project.board}:${rawItemId}`))
         })(),
         parentName: c.project.parentName,
       }

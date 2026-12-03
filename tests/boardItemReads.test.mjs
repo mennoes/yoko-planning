@@ -2,21 +2,23 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readBoardItems } from '../lib/boardItemReads.ts'
 
-function database() {
+function database(cap = Infinity, onPage) {
   const rows = new Map([['a', { id: 'a', row_version: '1', notes: 'first' }], ['b', { id: 'b', row_version: '1', notes: 'second' }]])
   const reads = []
   const db = { from() {
-    let columns, ids, range
+    let columns, ids, range, count
     return {
-      select(value) { columns = value; return this },
+      select(value, options) { columns = value; count = options?.count; return this },
       eq() { return this }, is() { return this }, order() { return this },
       in(_, value) { ids = value; return this },
       range(from, to) { range = [from, to]; return this },
       then(resolve) {
         reads.push({ columns, ids, range })
         let matches = [...rows.values()].filter(r => !ids || ids.includes(r.id))
-        if (range) matches = matches.slice(range[0], range[1] + 1)
-        resolve({ data: matches.map(r =>
+        const total = matches.length
+        if (range) matches = matches.slice(range[0], Math.min(range[1] + 1, range[0] + cap))
+        if (onPage) matches = onPage(matches, range)
+        resolve({ count: count ? total : null, data: matches.map(r =>
           columns.startsWith('*') ? { ...r } : { id: r.id, row_version: r.row_version }) })
       },
     }
@@ -65,6 +67,19 @@ test('a separate mobile cache sees desktop Done and timeline changes on refresh'
     [['b', 'Done', '2026-12-10', '2026-12-12']])
 })
 
+test('a project row cap below 250 cannot silently truncate a board or skip the last item', async () => {
+  const { db, rows, reads } = database(60)
+  for (let i = 0; i < 118; i++) rows.set('item-' + i, { id: 'item-' + i, row_version: '1' })
+  const actual = await readBoardItems(db, 'small-cap', 'user', true)
+  assert.deepEqual(actual.map(row => row.id), [...rows.keys()])
+  assert.deepEqual(reads.map(read => read.range[0]), [0, 60], 'do not request an out-of-range extra page')
+})
+
+test('duplicated rows between pages are not accepted as a complete board', async () => {
+  const { db } = database(1, (rows, range) => range[0] > 0 ? [{ id: 'a', row_version: '1' }] : rows)
+  assert.equal(await readBoardItems(db, 'moved-between-pages', 'user', true), null)
+})
+
 test('overlapping board refreshes share the request and an unchanged board skips both tables', async () => {
   const { readFileSync } = await import('node:fs')
   const { runInNewContext } = await import('node:vm')
@@ -84,15 +99,15 @@ test('overlapping board refreshes share the request and an unchanged board skips
     window: { dispatchEvent() {} }, CustomEvent: class {}, readBoardItems: async () => { itemReads++; return [] } })
   await Promise.all([exported.pullBoardFromRemote('board'), exported.pullBoardFromRemote('board')])
   await exported.pullBoardFromRemote('board')
-  assert.deepEqual([rpcCalls, groupReads, itemReads], [2, 1, 1])
+  assert.deepEqual([rpcCalls, groupReads, itemReads], [3, 1, 1])
   version = 'next'
   await exported.pullBoardFromRemote('board')
-  assert.deepEqual([rpcCalls, groupReads, itemReads], [3, 2, 2])
+  assert.deepEqual([rpcCalls, groupReads, itemReads], [5, 2, 2])
   onlineGroups = []
   assert.deepEqual(await Promise.all([
     exported.pullBoardFromRemote('board', { force: true }),
     exported.pullBoardFromRemote('board', { force: true }),
   ]), [true, true])
-  assert.deepEqual([rpcCalls, groupReads, itemReads], [4, 3, 3])
+  assert.deepEqual([rpcCalls, groupReads, itemReads], [7, 3, 3])
   assert.equal(cache.get('board'), '[]', 'a successful empty response replaces stale cached groups')
 })

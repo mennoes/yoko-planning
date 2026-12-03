@@ -105,7 +105,8 @@ export function mergeGoogleMeetingHistory<T extends GoogleMeetingHistorySubitem>
     }
     const next = { ...previous, ...item } as T
     if (!(Number(item.estHours) > 0) && Number(previous.estHours) > 0) next.estHours = previous.estHours
-    if (statusRank(previous.status) > statusRank(item.status)) next.status = previous.status
+    if (item.statusOverride === 'active') next.status = item.status === 'Done' ? '' : item.status ?? ''
+    else if (statusRank(previous.status) > statusRank(item.status)) next.status = previous.status
     if (shouldBeDone(next, todayIso)) next.status = 'Done'
     merged.set(key, next)
   }

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
 
 // De belangrijkste databelofte van deze app: een bord opslaan voegt toe en
 // werkt bij, maar verwijdert nooit iets dat toevallig niet in de lokale
@@ -31,10 +33,7 @@ function deleteCalls() {
 
 // Functies die mogen verwijderen, met waarom.
 const TOEGESTAAN = {
-  purgeNieuwItemPlaceholders: "ruimt alleen rijen op die letterlijk 'Nieuw item' heten",
-  refreshBoard:               "ruimt alleen lege 'Nieuw item'-placeholders op",
   purgeTrashItem:             'papierbak legen — expliciete gebruikersactie',
-  hardDeleteItems:            "batch hard-delete van lege 'Nieuw item'-rijen",
 }
 
 test('opslaan verwijdert nooit items die niet in de lokale staat zitten', () => {
@@ -51,21 +50,32 @@ test('opslaan verwijdert nooit items die niet in de lokale staat zitten', () => 
   assert.doesNotMatch(snapshot, /\.delete\(\)/, 'pushBoardSnapshot verwijdert niets')
 })
 
-test('elke automatische verwijdering raakt alleen lege placeholders', () => {
+test('alleen expliciet legen van de papierbak mag rijen permanent verwijderen', () => {
   for (const call of deleteCalls()) {
     assert.ok(
       call.functie in TOEGESTAAN,
       `Nieuwe .delete() in ${call.functie}() op regel ${call.regel}: ${call.tekst}\n` +
-      'Verwijderen hoort alleen bij een expliciete gebruikersactie of bij lege ' +
-      "'Nieuw item'-placeholders. Klopt dit toch, voeg 'm dan hier toe met uitleg.",
+      'Permanent verwijderen hoort alleen bij een expliciete gebruikersactie.',
     )
   }
 })
 
-test("de placeholder-opruiming filtert echt op de naam 'Nieuw item'", () => {
-  // Anders zou 'opruimen' alsnog echte items kunnen raken.
-  assert.match(store, /\.eq\('board_id', boardName\)\.eq\('name', 'Nieuw item'\)/)
+test('openen en toevoegen verwijderen nooit een item dat op een ander apparaat wordt benoemd', () => {
+  const table = readFileSync(new URL('../components/BoardTable.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(table, /purgeNieuwItemPlaceholders|hardDeleteItems|routeOmdenkenNow/)
+  assert.match(store, /\.not\('deleted_at', 'is', null\)\.select\('id'\)/)
   const pull = store.slice(store.indexOf('async function refreshBoard'), store.indexOf('const STANDARD_FIELDS'))
   assert.match(pull, /g\.items\.filter\(i => !isEmptyNieuwItem\(i\) \|\| inProgressNewItems\.has\(i\.id\)\)/)
   assert.doesNotMatch(pull, /\.from\('board_items'\)\.delete\(/)
+})
+
+test('een tijdelijk naamloos item met een status, datum, subitem of aangepaste kolom blijft zichtbaar', () => {
+  const helper = store.slice(store.indexOf('function isEmptyNieuwItem'), store.indexOf('// In-progress'))
+  const code = ts.transpileModule(helper, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const isEmpty = runInNewContext(code + '\n;isEmptyNieuwItem')
+  const draft = { id: 'm', name: 'Nieuw item', startDate: null, estHours: 0, ownerIds: [], createdAt: '2026-12-03' }
+  assert.equal(isEmpty(draft), true)
+  for (const patch of [{ status: 'Done' }, { startDate: '2026-12-04' }, { subitems: [{ name: 'V1' }] }, { eigenKolom: 'tekst' }]) {
+    assert.equal(isEmpty({ ...draft, ...patch }), false)
+  }
 })

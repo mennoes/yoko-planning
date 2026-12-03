@@ -85,10 +85,8 @@ const FALLBACK: BoardConfig[] = [
     { key: 'estHours',       label: 'Est Time',       type: 'number',    width: 85  },
     { key: 'dagen',          label: 'Dagen',          type: 'number',    width: 70  },
   ] },
-  // Omdenken was oorspronkelijk alleen lokaal aangemaakt. Daardoor kon het
-  // na een remote pull uit de registry verdwijnen en bestond de parent-row
-  // niet altijd wanneer een item erheen werd verplaatst. Het is nu een vast,
-  // gedeeld bord en wordt net als de kern-agenda's automatisch hersteld.
+  // Alleen voor de offline startweergave; deze fallback maakt nooit
+  // een ontbrekende online agenda aan.
   { id: 'omdenken', name: 'Omdenken', emoji: '📋', color: '#c73561', columns: [
     { key: 'ownerIds',  label: 'Owner',    type: 'owners',    width: 90  },
     { key: 'status',    label: 'Status',   type: 'status',    width: 145 },
@@ -139,17 +137,61 @@ function writeCache(boards: BoardConfig[]): void {
   window.dispatchEvent(new CustomEvent(UPDATE_EVENT))
 }
 
-// Schrijft een nieuwe kolom-set voor één bord lokaal + pusht naar Supabase
-// zodat de wijziging bij alle gebruikers terugkomt. Heeft geen effect op
-// andere borden of overige board-config-velden.
+// Alleen expliciete kolomwijzigingen komen hier. Een oude tab mag nooit
+// de naam, kleur of positie meesturen of een verdwenen agenda aanmaken.
+const columnWrites = new Map<string, Promise<void>>()
+const confirmedColumns = new Map<string, ColumnDef[]>()
+function sameColumns(left: ColumnDef[], right: ColumnDef[]): boolean {
+  const key = (list: ColumnDef[]) =>
+    JSON.stringify(list.map(col => Object.entries(col).sort(([a], [b]) => a.localeCompare(b))))
+  return key(left) === key(right)
+}
 export async function setBoardColumns(boardId: string, columns: ColumnDef[]): Promise<void> {
   if (isOnDemoRoute()) { notifyDemoBlocked(); return }
-  const current = readCache()
-  const idx = current.findIndex(b => b.id === boardId)
-  if (idx < 0) return
-  const next = current.map((b, i) => i === idx ? { ...b, columns } : b)
-  writeCache(next)
-  upsertBoard(next[idx], idx).catch(() => {})
+  const db = supabase
+  const previous = getBoardConfig(boardId)
+  if (!previous || !db) return
+  const previousColumns = previous.columns
+  if (!columnWrites.has(boardId)) confirmedColumns.set(boardId, previousColumns)
+  const next = (columnWrites.get(boardId) ?? Promise.resolve()).then(async () => {
+    try {
+      if (!await getCurrentUserId()) throw new Error('Log opnieuw in.')
+      // Vraag de feitelijke JSON op: het bord Omdenken heeft een alleen
+      // lokaal aangevulde Dagen-kolom. Vergelijk ook in de UPDATE zelf
+      // zodat een gelijktijdige wijziging ná deze read niet verloren gaat.
+      const { data: row, error } = await db.from('boards').select('columns').eq('id', boardId).maybeSingle()
+      if (error || !row) throw new Error('De agenda is niet bereikbaar of bestaat niet meer.')
+      const online = displayColumns(boardId, row.columns)
+      confirmedColumns.set(boardId, online)
+      if (!sameColumns(online, columns)) {
+        if (!sameColumns(online, previousColumns)) throw new Error('De kolommen zijn intussen op een ander apparaat gewijzigd.')
+        const query = db.from('boards').update({ columns }).eq('id', boardId)
+        const written = await (row.columns === null ? query.is('columns', null) : query.eq('columns', JSON.stringify(row.columns))).select('id')
+        if (written.error || !written.data?.length) throw new Error('De kolommen konden niet worden bevestigd.')
+      }
+      confirmedColumns.set(boardId, columns)
+      localRevision++
+    } catch (e) {
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('yoko-push-failed', { detail: {
+        boardName: boardId, message: `Kolommen niet opgeslagen. ${e instanceof Error ? e.message : ''}`,
+      } }))
+    }
+  })
+  columnWrites.set(boardId, next)
+  localRevision++
+  writeCache(readCache().map(board => board.id === boardId ? { ...board, columns } : board))
+  try { await next } finally {
+    if (columnWrites.get(boardId) === next) {
+      columnWrites.delete(boardId)
+      const lastKnown = confirmedColumns.get(boardId)
+      confirmedColumns.delete(boardId)
+      if (lastKnown && !sameColumns(lastKnown, columns)) {
+        localRevision++
+        writeCache(readCache().map(board => board.id === boardId ? { ...board, columns: lastKnown } : board))
+      }
+      await pullBoardsFromRemote(true).catch(() => false)
+    }
+  }
 }
 
 export function getBoards(): BoardConfig[] { return readCache() }
@@ -196,16 +238,19 @@ function withStamp<T extends Record<string, unknown>>(row: T): T & { updated_at?
  *  de route alleen als laatste redmiddel.
  */
 export async function renameBoard(boardId: string, name: string): Promise<string | null> {
+  if (isOnDemoRoute()) { notifyDemoBlocked(); return 'Dit is een demo.' }
   const clean = name.trim()
   const current = readCache()
   const existing = current.find(board => board.id === boardId)
   if (!existing) return 'Deze agenda staat niet in de lijst.'
   if (!clean) return 'Geef een naam op.'
-  localRevision++
-  writeCache(current.map(board => board.id === boardId ? { ...board, name: clean } : board))
-  const rollback = () => writeCache(readCache().map(board => board.id === boardId ? existing : board))
-  if (!supabase) { rollback(); return 'Geen databaseverbinding.' }
-  if (!await getCurrentUserId()) { rollback(); return 'Je sessie is verlopen. Log opnieuw in.' }
+  if (!supabase) return 'Geen databaseverbinding.'
+  if (!await getCurrentUserId()) return 'Je sessie is verlopen. Log opnieuw in.'
+  const confirmed = () => {
+    localRevision++
+    writeCache(readCache().map(board => board.id === boardId ? { ...board, name: clean } : board))
+    return null
+  }
 
   // 1. Rechtstreeks alleen de naam bijwerken — raakt kolommen, kleur en
   //    positie niet aan, ook niet als een collega die net wijzigde.
@@ -217,13 +262,13 @@ export async function renameBoard(boardId: string, name: string): Promise<string
     boardsUpdatedAtSupported = false
     direct = await supabase.from('boards').update({ name: clean }).eq('id', boardId).select('id, name')
   }
-  if (!direct.error && direct.data?.some(row => row.id === boardId && row.name === clean)) return null
+  if (!direct.error && direct.data?.some(row => row.id === boardId && row.name === clean)) return confirmed()
 
-  // 2. Nul rijen geraakt? Dan bestond de rij nog niet (een agenda die
-  //    nooit gedeeld is). Alsnog aanmaken, mét de nieuwe naam.
+  // Een lokaal bekende agenda die online ontbreekt kan elders verwijderd
+  // zijn. Alleen de expliciete plusknop mag een agenda aanmaken.
   if (!direct.error) {
-    const index = Math.max(0, current.findIndex(board => board.id === boardId))
-    if (await upsertBoard({ ...existing, name: clean }, index)) return null
+    await pullBoardsFromRemote(true)
+    return 'Deze agenda staat niet meer online.'
   }
 
   // 3. Laatste redmiddel: de server-route met admin-rechten.
@@ -236,15 +281,12 @@ export async function renameBoard(boardId: string, name: string): Promise<string
         body: JSON.stringify({ boardId, name: clean }),
       })
       const result = await response.json() as { ok?: boolean; error?: string; board?: { id: string; name: string } }
-      if (response.ok && result.ok && result.board?.name === clean) return null
-      rollback()
+      if (response.ok && result.ok && result.board?.name === clean) return confirmed()
       return result.error ? `Opslaan geweigerd (${result.error}).` : 'Opslaan is geweigerd.'
     } catch {
-      rollback()
       return 'Geen verbinding met de server.'
     }
   }
-  rollback()
   return direct.error ? `Opslaan mislukt: ${direct.error.message}` : 'Opslaan is niet bevestigd.'
 }
 
@@ -256,11 +298,28 @@ export function onBoardsRegistryUpdate(handler: () => void): () => void {
 
 type Row = { id: string; name: string; emoji: string | null; color: string | null; columns: ColumnDef[] | null; position: number | null }
 
-export function pullBoardsFromRemote(): Promise<boolean> {
+let refreshAgain = false
+export function pullBoardsFromRemote(afterChange = false): Promise<boolean> {
+  if (registryRead && afterChange) refreshAgain = true
   if (registryRead) return registryRead
-  const task = refreshBoardsFromRemote().finally(() => { registryRead = undefined })
+  const task = (async () => {
+    try {
+      let ok: boolean
+      do {
+        refreshAgain = false
+        ok = await refreshBoardsFromRemote()
+      } while (refreshAgain)
+      return ok
+    } finally { registryRead = undefined }
+  })()
   registryRead = task
   return task
+}
+
+function displayColumns(id: string, raw: ColumnDef[] | null): ColumnDef[] {
+  const columns = Array.isArray(raw) ? raw : []
+  return id === 'omdenken' && !columns.some(col => col.key === 'dagen')
+    ? [...columns, { key: 'dagen', label: 'Dagen', type: 'number', width: 70 }] : columns
 }
 
 async function refreshBoardsFromRemote(): Promise<boolean> {
@@ -277,21 +336,21 @@ async function refreshBoardsFromRemote(): Promise<boolean> {
   // Een geslaagde online lijst is gezaghebbend, óók als die leeg is.
   // Een leesactie mag nooit een verdwenen agenda opnieuw aanmaken.
   const boards: BoardConfig[] = (data as Row[]).map(r => {
-    let columns = Array.isArray(r.columns) ? r.columns : []
-    if (r.id === 'omdenken' && !columns.some(col => col.key === 'dagen')) {
-      columns = [...columns, { key: 'dagen', label: 'Dagen', type: 'number', width: 70 }]
-    }
+    const columns = columnWrites.has(r.id) ? getBoardConfig(r.id)?.columns ?? displayColumns(r.id, r.columns) : displayColumns(r.id, r.columns)
     return { id: r.id, name: r.name ?? r.id, emoji: r.emoji ?? '📋', color: r.color ?? '#888', columns }
   })
   const next = JSON.stringify(boards)
   const wasConfirmed = registryConfirmed
   registryConfirmed = true
-  if (wasConfirmed && typeof window !== 'undefined' && localStorage.getItem(LS_KEY) === next) return true
+  if (wasConfirmed && JSON.stringify(cached) === next) {
+    try { if (typeof window !== 'undefined' && localStorage.getItem(LS_KEY) !== next) localStorage.setItem(LS_KEY, next) } catch {}
+    return true
+  }
   writeCache(boards)
   return true
 }
 
-export async function upsertBoard(cfg: BoardConfig, position: number): Promise<boolean> {
+export async function createBoard(cfg: BoardConfig, position: number): Promise<boolean> {
   if (isOnDemoRoute()) { notifyDemoBlocked(); return false }
   if (!supabase) return false
   if (!await getCurrentUserId()) return false
@@ -303,10 +362,10 @@ export async function upsertBoard(cfg: BoardConfig, position: number): Promise<b
     columns: cfg.columns,
     position,
   })
-  let result = await supabase.from('boards').upsert(row(), { onConflict: 'id' })
+  let result = await supabase.from('boards').insert(row())
   if (isMissingUpdatedAt(result.error)) {
     boardsUpdatedAtSupported = false
-    result = await supabase.from('boards').upsert(row(), { onConflict: 'id' })
+    result = await supabase.from('boards').insert(row())
   }
   if (result.error) return false
   localRevision++
@@ -319,8 +378,11 @@ export async function deleteBoard(id: string): Promise<boolean> {
   if (isOnDemoRoute()) { notifyDemoBlocked(); return false }
   if (!supabase) return false
   if (!await getCurrentUserId()) return false
-  const { error } = await supabase.from('boards').delete().eq('id', id)
-  return !error
+  const { error, data } = await supabase.from('boards').delete().eq('id', id).select('id')
+  if (error || !data?.length) return false
+  localRevision++
+  writeCache(readCache().filter(board => board.id !== id))
+  return true
 }
 
 let boardsChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null
@@ -330,9 +392,9 @@ export function subscribeRemoteBoards(): () => void {
   if (boardsChannel) return () => {}
   const ch = supabase.channel('boards')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'boards' }, () => {
-      pullBoardsFromRemote().catch(() => {})
+      pullBoardsFromRemote(true).catch(() => {})
     })
-    .subscribe(status => { if (status === 'SUBSCRIBED') void pullBoardsFromRemote().catch(() => {}) })
+    .subscribe(status => { if (status === 'SUBSCRIBED') void pullBoardsFromRemote(true).catch(() => {}) })
   boardsChannel = ch
   return () => {
     if (supabase && boardsChannel) {

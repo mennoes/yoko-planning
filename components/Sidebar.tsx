@@ -21,7 +21,7 @@ import { BOARD_CONFIGS } from '@/lib/boards'
 import { pullBoardFromRemote, BOARD_NAMES, moveItemToBoard, loadGroups, saveGroups, loadTrash, restoreTrashItem, type TrashItem } from '@/lib/boardStore'
 import type { BoardGroup } from '@/lib/boards'
 import {
-  upsertBoard, defaultColumnsForNewBoard, pullBoardsFromRemote,
+  createBoard, defaultColumnsForNewBoard, pullBoardsFromRemote,
   getBoards, getBoardConfig, renameBoard, onBoardsRegistryUpdate, hasConfirmedBoardRegistry,
 } from '@/lib/boardsRegistry'
 import { VacationButton } from './VacationButton'
@@ -387,8 +387,6 @@ function SectionBlock({
     saveSections(updated)
   }
   function renameItem(id: string, label: string) {
-    const previousLabel = section.items.find(i => i.id === id)?.label ?? label
-    updateItems(section.items.map(i => i.id === id ? { ...i, label } : i))
     if (section.type === 'projects') {
       const item = section.items.find(i => i.id === id)
       const boardId = item?.href.startsWith('/projects/') ? item.href.slice('/projects/'.length) : ''
@@ -400,16 +398,15 @@ function SectionBlock({
         return
       }
       setRenameError(null)
-      void renameBoard(boardId, label).then(async reason => {
-        if (!reason) { await pullBoardsFromRemote(); showToast(`Agenda hernoemd naar '${label}'.`); return }
-        updateItems(section.items.map(i => i.id === id ? { ...i, label: previousLabel } : i))
+      void renameBoard(boardId, label).catch(() => 'Geen verbinding met de server.').then(reason => {
+        if (!reason) { showToast(`Agenda hernoemd naar '${label}'.`); return }
         // De reden blijft staan onder het invoerveld. Een toast was te
         // makkelijk te missen: je zag de naam terugspringen zonder uitleg.
         setRenameError({ id, message: reason })
         setEditingItemId(id)
         showToast(`Naam niet opgeslagen. ${reason}`)
       })
-    }
+    } else updateItems(section.items.map(i => i.id === id ? { ...i, label } : i))
   }
   function removeItem(id: string) {
     const item = section.items.find(i => i.id === id)
@@ -448,7 +445,7 @@ function SectionBlock({
         columns: defaultColumnsForNewBoard(),
       }
       if (!slug || BOARD_NAMES.includes(slug)) { alert('Deze agenda bestaat al, of de naam is ongeldig.'); return }
-      const saved = await upsertBoard(cfg, section.items.length).catch(() => false)
+      const saved = await createBoard(cfg, section.items.length).catch(() => false)
       if (!saved) { alert('De agenda is niet opgeslagen. Controleer je verbinding en probeer opnieuw.'); return }
       // Een lege eerste groep zodat de tabel niet helemaal leeg start.
       saveGroups(slug, [{
@@ -457,7 +454,7 @@ function SectionBlock({
         color,
         collapsed: false,
         items: [],
-      }])
+      }], { newlyCreated: true })
       // Push naar Supabase + refresh van de registry op de achtergrond.
       void pullBoardsFromRemote()
     }

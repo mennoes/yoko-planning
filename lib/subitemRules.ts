@@ -10,7 +10,6 @@
 
 import type { BoardGroup, BoardItem, SubItem } from './boards'
 import { loadGroups, saveGroups, pushBoardToRemote } from './boardStore'
-import { getBoardIds } from './boardsRegistry'
 
 export type SubitemRule = {
   pattern:        string  // genormaliseerd
@@ -113,7 +112,7 @@ function itemToSubitem(item: BoardItem): SubItem {
 // Loopt over alle borden, vindt top-level Google-items waarvan de naam matcht
 // met een regel en verplaatst die items als subitem onder de geregistreerde
 // parent. Pusht alleen de borden die daadwerkelijk veranderden.
-export async function applySubitemRules(): Promise<{ moved: number }> {
+export async function applySubitemRules(boardIds: readonly string[]): Promise<{ moved: number }> {
   // Eénmalige cleanup: oude regels met pattern < 8 chars die door de
   // verlaagde drempel + prefix-match items onbedoeld lieten verspringen
   // tussen borden. Idempotent — daarna is er niks meer te slopen.
@@ -125,7 +124,6 @@ export async function applySubitemRules(): Promise<{ moved: number }> {
   const rules = getRules()
   if (rules.length === 0) return { moved: 0 }
 
-  const boardIds = getBoardIds()
   const boards = new Map<string, BoardGroup[]>()
   for (const id of boardIds) boards.set(id, loadGroups(id, []))
 

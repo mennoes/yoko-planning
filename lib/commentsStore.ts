@@ -36,6 +36,7 @@ export function toggleReaction(reply: CommentReply, emoji: string, memberId: str
 
 const KEY        = 'yoko-comments'
 const EVENT_NAME = 'yoko-comments-update'
+let memoryOnly: { raw: string | null; comments: CommentThread[] } | null = null
 
 /** Laat alle open schermen hun afgeleide comment-/taakstatus opnieuw lezen. */
 export function notifyCommentsUpdate(contextId?: string): void {
@@ -45,7 +46,12 @@ export function notifyCommentsUpdate(contextId?: string): void {
 
 export function loadAllComments(): CommentThread[] {
   if (typeof window === 'undefined') return []
-  try { const s = localStorage.getItem(KEY); return s ? JSON.parse(s) : [] } catch { return [] }
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (memoryOnly && raw === memoryOnly.raw) return memoryOnly.comments
+    memoryOnly = null
+    return raw ? JSON.parse(raw) : []
+  } catch { return memoryOnly?.comments ?? [] }
 }
 
 export function loadCommentsFor(contextId: string): CommentThread[] {
@@ -58,7 +64,16 @@ export function loadComment(id: string): CommentThread | undefined {
 
 function writeCache(all: CommentThread[], contextId?: string) {
   if (typeof window === 'undefined') return
-  try { localStorage.setItem(KEY, JSON.stringify(all)) } catch {}
+  commentRevision++
+  try {
+    localStorage.setItem(KEY, JSON.stringify(all))
+    memoryOnly = null
+  } catch {
+    // A confirmed personal tick must still be visible on a full device.
+    let raw: string | null = null
+    try { raw = localStorage.getItem(KEY) } catch {}
+    memoryOnly = { raw, comments: all }
+  }
   notifyCommentsUpdate(contextId)
 }
 
@@ -138,6 +153,8 @@ type VersionedComment = CommentRow & { version: string }
 let commentSnapshot: { userId: string; rows: Map<string, VersionedComment> } | undefined
 const commentReads = new Map<string, Promise<boolean>>()
 let lastRemoteRefreshAt = 0
+let commentRevision = 0
+let versionColumnSupported = true
 
 export async function pullCommentsAll(): Promise<boolean> {
   const userId = await getCurrentUserId()
@@ -151,13 +168,21 @@ export async function pullCommentsAll(): Promise<boolean> {
 
 async function refreshComments(userId: string): Promise<boolean> {
   if (!supabase) return false
-  const previous = commentSnapshot?.userId === userId ? commentSnapshot.rows : undefined
+  const revision = commentRevision
+  const cachedAtStart = localStorage.getItem(KEY)
+  const previous = versionColumnSupported && commentSnapshot?.userId === userId ? commentSnapshot.rows : undefined
   const data: VersionedComment[] = []
   for (let offset = 0; ; offset += 500) {
-    const columns = previous ? 'id,version:xmin' : '*,version:xmin'
+    const columns = !versionColumnSupported ? '*' : previous ? 'id,version:xmin' : '*,version:xmin'
     const page = await supabase.from('comments').select(columns)
       .order('created_at', { ascending: false }).order('id').range(offset, offset + 499)
-    if (page.error || !page.data) return false
+    if (page.error || !page.data) {
+      if (versionColumnSupported && page.error?.message?.includes('xmin')) {
+        versionColumnSupported = false
+        return refreshComments(userId)
+      }
+      return false
+    }
     if (!previous) data.push(...page.data as unknown as VersionedComment[])
     else {
       const changed: string[] = []
@@ -175,19 +200,19 @@ async function refreshComments(userId: string): Promise<boolean> {
     if (page.data.length < 500) break
   }
   if (await getCurrentUserId() !== userId) return false
-  if (data.length === 0 && !previous && loadAllComments().length > 0) {
-    // Remote leeg — upload de huidige lokale cache (eerste sync).
-    const local = loadAllComments()
-    const rows = local.map(c => ({
-      id:           c.id,
-      context_kind: inferKind(c.contextId),
-      context_id:   c.contextId,
-      quote:        c.quote ?? '',
-      thread:       c.thread,
-      resolved:     c.resolved,
-    }))
-    const result = await supabase.from('comments').upsert(rows, { onConflict: 'id' })
-    return !result.error
+  if (revision !== commentRevision || cachedAtStart !== localStorage.getItem(KEY)) {
+    // A confirmed personal tick/realtime change landed after the read began.
+    // Keep it visible and re-read once, instead of merging every historic
+    // device-only event into every future refresh.
+    schedulePull()
+    return false
+  }
+  if (data.length === 0 && !previous && loadAllComments().length) {
+    // An empty server is not permission to republish old personal Done
+    // events or comments. Keep the legacy snapshot locally for recovery.
+    try {
+      localStorage.setItem(`${KEY}-unverified-${Date.now()}`, JSON.stringify(loadAllComments()))
+    } catch { return false }
   }
   commentSnapshot = { userId, rows: new Map(data.map(row => [row.id, row])) }
   lastRemoteRefreshAt = Date.now()
@@ -199,12 +224,6 @@ async function refreshComments(userId: string): Promise<boolean> {
     resolved:  r.resolved ?? false,
     createdAt: r.created_at,
   }))
-  // An in-flight snapshot can predate a just-confirmed completion. These
-  // events are append-only: never hide a confirmed state on a stale pull.
-  const remoteIds = new Set(next.map(c => c.id))
-  for (const local of loadAllComments()) {
-    if (!remoteIds.has(local.id) && local.thread.some(r => r.personalCompletion)) next.push(local)
-  }
   next.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
   if (JSON.stringify(loadAllComments()) === JSON.stringify(next)) return true
   writeCache(next)

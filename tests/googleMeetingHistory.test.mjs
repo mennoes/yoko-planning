@@ -39,6 +39,15 @@ test('history merge preserves edited hours and respects dismissed occurrences', 
   assert.equal(merged[0].status, 'Done')
 })
 
+test('recovering an old Done copy cannot overwrite an explicitly reopened occurrence', () => {
+  const [result] = mergeGoogleMeetingHistory(
+    [{ id: 'now', sourceItemId: 'same', startDate: '2026-08-01', status: '', statusOverride: 'active' }],
+    [[{ id: 'old', sourceItemId: 'same', startDate: '2026-08-01', status: 'Done' }]],
+    new Set(), '2026-10-14',
+  )
+  assert.equal(result.status, '')
+})
+
 test('sync repairs duplicate parents before hiding them and reads two years back', () => {
   assert.match(sync, /const WINDOW_DAYS_PAST\s+= 730/)
   assert.match(sync, /mergeGoogleMeetingHistory/)

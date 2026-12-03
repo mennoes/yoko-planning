@@ -4,7 +4,6 @@
 
 import type { BoardGroup, BoardItem, SubItem } from './boards'
 import { loadGroups, saveGroups, pushBoardToRemote } from './boardStore'
-import { getBoardIds } from './boardsRegistry'
 import { createNotification } from './notificationsStore'
 import { autoMoveDoneItems } from './doneAutoMove'
 import { isVrijTitle, loadCategoryOverrides } from './workloadCategory'
@@ -47,9 +46,8 @@ function shouldAutoDone(
   return (todayTs - endTs) / 86400000 > AUTO_DONE_AFTER_DAYS_VRIJ
 }
 
-export async function applyAutoStatus(): Promise<{ changed: number }> {
+export async function applyAutoStatus(boardIds: readonly string[]): Promise<{ changed: number }> {
   const today = new Date().toISOString().slice(0, 10)
-  const boardIds = getBoardIds()
   let changed = 0
   const dirty = new Set<string>()
   // Category-overrides lokaal lezen zodat ook items waarvan de naam
@@ -131,10 +129,9 @@ export async function applyAutoStatus(): Promise<{ changed: number }> {
 // stuurt eenmalig een notificatie aan de huidige gebruiker per item — daarna
 // stempelen we 't item met expiryNotifiedAt zodat 't niet bij elke pull weer
 // een melding triggert.
-export async function notifyOverdueItems(currentMemberId: string | null | undefined): Promise<{ notified: number }> {
+export async function notifyOverdueItems(currentMemberId: string | null | undefined, boardIds: readonly string[]): Promise<{ notified: number }> {
   if (!currentMemberId) return { notified: 0 }
   const todayIso = new Date().toISOString().slice(0, 10)
-  const boardIds = getBoardIds()
   let notified = 0
 
   for (const boardId of boardIds) {

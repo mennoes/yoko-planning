@@ -17,7 +17,7 @@ import TimerIndicator from './TimerIndicator'
 import ThemeApply from './ThemeApply'
 import { FeedbackBubble } from './FeedbackBubble'
 import BoardSaveIndicator from './BoardSaveIndicator'
-import { requiresAuth } from '@/lib/supabase'
+import { hasSupabase, requiresAuth } from '@/lib/supabase'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { pullPagesFromRemote, subscribeRemotePages } from '@/lib/pagesStore'
 import { pullBoardFromRemote, subscribeRemoteBoard, hasPendingUserBoardEdits, BOARD_NAMES } from '@/lib/boardStore'
@@ -32,7 +32,7 @@ import { pullFeedback, subscribeRemoteFeedback } from '@/lib/feedbackStore'
 import { pullCommentsAll, subscribeRemoteComments } from '@/lib/commentsStore'
 // (BOARD_NAMES re-used by the auto-sync tick below)
 import { onAuthChange, isSyncing } from '@/lib/sync'
-import { routeOmdenkenNow, syncGoogleNow } from '@/lib/googleClient'
+import { syncGoogleNow } from '@/lib/googleClient'
 import { applySubitemRules } from '@/lib/subitemRules'
 import { applyAutoStatus, notifyOverdueItems } from '@/lib/autoStatus'
 import { pullExtrasFromRemote, subscribeRemoteExtras } from '@/lib/teamExtras'
@@ -51,6 +51,8 @@ function Inner({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [avatarReminderOpen, setAvatarReminderOpen] = useState(false)
   const mainRef = useRef<HTMLElement>(null)
+  const [unconfirmedPath, setUnconfirmedPath] = useState<string | null>(null)
+  const retryRefresh = useRef<(() => void) | null>(null)
 
   // Interne Link-navigatie blijft in dit document. Waarschuw bij een
   // document-unload alleen voor een eigen, nog onbevestigde wijziging.
@@ -139,29 +141,39 @@ function Inner({ children }: { children: ReactNode }) {
   // realtime. Mobiele browsers kunnen een tab uit slaap herstellen zonder
   // opnieuw te mounten of gemiste realtime-events af te leveren.
   useEffect(() => {
-    if (!isAuthenticated || isDemoRoute || pathname === '/login' || pathname.startsWith('/share') || pathname.startsWith('/auth')) return
+    if (!hasSupabase || !isAuthenticated || isDemoRoute || pathname === '/login' || pathname.startsWith('/share') || pathname.startsWith('/auth')) return
     let active = true
     let pending = false
     async function refreshFromOnline() {
       if (pending || document.visibilityState === 'hidden') return
       pending = true
       try {
-        await pullBoardsFromRemote()
+        let ok = await pullBoardsFromRemote()
         if (!active) return
         const agenda = pathname.startsWith('/projects/') ? pathname.split('/')[2] : null
         if (agenda && BOARD_NAMES.includes(agenda)) {
-          await pullBoardFromRemote(agenda, { force: true })
+          ok = await pullBoardFromRemote(agenda, { force: true }) && ok
+        } else if (pathname === '/' || pathname === '/todos') {
+          // A resumed Home/To do's page can miss realtime for any agenda.
+          const reads = await Promise.all([...BOARD_NAMES].map(name => pullBoardFromRemote(name)))
+          ok = reads.every(Boolean) && ok
         }
-      } catch { /* Offline keeps the existing local view. */ }
+        if (active && (agenda || ['/', '/todos', '/planning'].includes(pathname))) {
+          ok = await pullCommentsAll() && ok
+          if (active) setUnconfirmedPath(ok ? null : pathname)
+        }
+      } catch { if (active) setUnconfirmedPath(pathname) }
       finally { pending = false }
     }
     void refreshFromOnline()
+    retryRefresh.current = refreshFromOnline
     window.addEventListener('focus', refreshFromOnline)
     window.addEventListener('online', refreshFromOnline)
     window.addEventListener('pageshow', refreshFromOnline)
     document.addEventListener('visibilitychange', refreshFromOnline)
     return () => {
       active = false
+      retryRefresh.current = null
       window.removeEventListener('focus', refreshFromOnline)
       window.removeEventListener('online', refreshFromOnline)
       window.removeEventListener('pageshow', refreshFromOnline)
@@ -238,12 +250,15 @@ function Inner({ children }: { children: ReactNode }) {
     // pullen, wijzigen of snapshots voor de echte agenda's aanmaken.
     if (isDemoRoute) return
     const unsubs: Array<() => void> = []
+    let generation = 0
     async function start() {
+      const current = ++generation
       const syncing = await isSyncing()
-      if (!syncing) return
+      if (!syncing || current !== generation) return
       // Boards registry — eerst pullen zodat BOARD_NAMES gevuld is
       // voordat we per bord gaan pullen.
-      await pullBoardsFromRemote()
+      const registryOk = await pullBoardsFromRemote()
+      if (current !== generation) return
       unsubs.push(subscribeRemoteBoards())
       // Pages
       pullPagesFromRemote()
@@ -269,43 +284,33 @@ function Inner({ children }: { children: ReactNode }) {
       unsubs.push(subscribeRemoteComments())
       // Auto-plan Rewind-items voor huidige + volgende maand zodra de
       // boards zijn geladen. Idempotent (skipt bestaande).
-      ensureRewindItems(2)
+      const confirmed: string[] = []
       // Boards: remote ophalen en daarna realtime volgen.
       for (const b of BOARD_NAMES) {
         // Een mislukte pull betekent niet dat de online agenda leeg is. De
         // oude fallback pushte dan blind de lokale cache omhoog en kon zo
         // wijzigingen van een ander apparaat terugzetten. Nieuwe agenda's
         // worden al expliciet aangemaakt; hier is remote altijd leidend.
-        await pullBoardFromRemote(b)
+        const ok = await pullBoardFromRemote(b)
+        if (current !== generation) return
+        if (ok && registryOk) confirmed.push(b)
         unsubs.push(subscribeRemoteBoard(b))
       }
-      // Server-side reparatie: bestaande Omdenken-meetings echt uit Yoko
-      // verplaatsen. Niet stil falen — toon dezelfde pushfout als andere
-      // databasewrites zodat een RLS/config-probleem zichtbaar wordt.
-      try {
-        const routed = await routeOmdenkenNow()
-        if (!routed.ok) throw new Error(routed.error ?? 'onbekende fout')
-        if (routed.moved > 0) {
-          await Promise.all([pullBoardFromRemote('yoko'), pullBoardFromRemote('omdenken')])
-        }
-      } catch (error) {
-        window.dispatchEvent(new CustomEvent('yoko-push-failed', {
-          detail: { boardName: 'yoko', message: `Omdenken-verplaatsing mislukt: ${String(error)}` },
-        }))
-      }
+      if (confirmed.includes('yoko')) ensureRewindItems(2)
       // Eén keer na de initiële pull: items waarvan de timeline zojuist
       // 'live' is geworden krijgen status 'Working on...'. Loopt ook zonder
       // Google-sync (de tweede useEffect-tick) zodat een nieuwe dag direct
       // het juiste status-beeld geeft.
-      try { await applyAutoStatus() } catch {}
-      try { await notifyOverdueItems(profileRef.current?.memberId) } catch {}
+      if (current !== generation) return
+      try { await applyAutoStatus(confirmed) } catch {}
+      try { await notifyOverdueItems(profileRef.current?.memberId, confirmed) } catch {}
     }
     start()
     const offAuth = onAuthChange(() => {
       while (unsubs.length) unsubs.pop()?.()
       start()
     })
-    return () => { offAuth(); while (unsubs.length) unsubs.pop()?.() }
+    return () => { generation++; offAuth(); while (unsubs.length) unsubs.pop()?.() }
   }, [isDemoRoute])
 
   // Google Calendar sync — pull on mount + periodiek zolang de tab open is.
@@ -331,17 +336,23 @@ function Inner({ children }: { children: ReactNode }) {
       await syncGoogleNow()
       // Defensive force-pull — realtime can drop events, this guarantees the
       // local cache reflects whatever the sync just wrote.
-      await Promise.all(BOARD_NAMES.map(b => pullBoardFromRemote(b)))
+      if (cancelled || !await pullBoardsFromRemote()) return
+      const ids = [...BOARD_NAMES]
+      const successes = await Promise.all(ids.map(b => pullBoardFromRemote(b)))
+      if (cancelled) return
+      const confirmed = ids.filter((_, i) => successes[i])
       // Past geleerde nesting-regels toe: nieuwe Google-events die lijken op
       // een eerder handmatig genest item belanden direct onder dezelfde parent.
-      try { await applySubitemRules() } catch {}
+      if (confirmed.length === ids.length) {
+        try { await applySubitemRules(confirmed) } catch {}
+      }
       // Items waarvan de timeline 'nu' is en die nog geen status hebben
       // krijgen automatisch 'Working on...'. Manuele statussen blijven staan.
-      try { await applyAutoStatus() } catch {}
+      try { await applyAutoStatus(confirmed) } catch {}
       // Niet-Google items waarvan de eind-datum voorbij is sturen één keer
       // een 'klaar?'-notificatie aan de eigenaar (de huidige user). Google-
       // items handelen we via auto-Done in de server-sync af.
-      try { await notifyOverdueItems(profileRef.current?.memberId) } catch {}
+      try { await notifyOverdueItems(profileRef.current?.memberId, confirmed) } catch {}
       // Daily snapshot per bord — server-route is idempotent: maakt geen
       // tweede snapshot aan op dezelfde dag. Eerste user die de app vandaag
       // opent triggert effectief de cron. localStorage-flag voorkomt dat
@@ -505,6 +516,12 @@ function Inner({ children }: { children: ReactNode }) {
         overscrollBehaviorY: isMobile ? 'contain' : undefined,
       }}>
         {!isMobile && <BackButton pathname={pathname} />}
+        {unconfirmedPath === pathname && (pathname === '/' || pathname === '/todos' || pathname.startsWith('/projects/')) && (
+          <div role="status" style={{ padding: '8px 16px', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14 }}>
+            Nog niet alles is online gecontroleerd. Je ziet mogelijk een oudere versie.{' '}
+            <button type="button" onClick={() => retryRefresh.current?.()}>Opnieuw ophalen</button>
+          </div>
+        )}
         {children}
       </main>
       {(needsSetup || editOpen) && <ProfileSetup />}

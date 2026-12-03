@@ -22,7 +22,7 @@ test('een agenda hernoemen gaat rechtstreeks naar de database', () => {
   // de agenda nog geen rij in 'boards' had — in beide gevallen sprong de
   // naam terug. Nu eerst zelf schrijven, route als laatste redmiddel.
   assert.match(registry, /\.update\(withStamp\(\{ name: clean \}\)\)/)
-  assert.match(registry, /if \(await upsertBoard\(\{ \.\.\.existing, name: clean \}, index\)\) return null/)
+  assert.doesNotMatch(registry.split('export async function renameBoard')[1].split('export function onBoardsRegistryUpdate')[0], /\.upsert\(|\.insert\(|createBoard\(/)
   assert.match(registry, /export async function renameBoard\(boardId: string, name: string\): Promise<string \| null>/)
 })
 

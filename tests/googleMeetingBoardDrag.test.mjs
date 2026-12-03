@@ -44,7 +44,8 @@ test('manual Google moves are persisted as placement locks', () => {
 
 test('moving to an existing agenda does not rewrite all board metadata', () => {
   assert.match(moveStore, /\.from\('boards'\)[\s\S]{0,100}\.select\('id'\)\.eq\('id', targetBoard\)\.maybeSingle\(\)/)
-  assert.match(moveStore, /if \(!remoteTarget\) \{[\s\S]{0,220}?upsertBoard\(targetConfig, targetPosition\)/)
+  assert.match(moveStore, /if \(!remoteTarget\) \{\s*return \{ ok: false/)
+  assert.doesNotMatch(moveStore, /upsertBoard\(|createBoard\(/)
 })
 
 test('a failed move uses the sidebar toast instead of a blocking browser alert', () => {
