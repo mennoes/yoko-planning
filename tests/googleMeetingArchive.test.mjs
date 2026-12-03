@@ -6,11 +6,17 @@ import { googleMeetingArchiveCutoff, isOldGoogleMeetingDate, isPastGoogleMeeting
 const cutoff = googleMeetingArchiveCutoff(new Date('2026-12-02T23:15:00Z'))
 const meeting = { source: 'google', status: '', startDate: '2026-08-20', endDate: '2026-08-20', estHours: 2 }
 
-test('calendar archive uses Amsterdam dates and gives meetings three full days', () => {
-  assert.equal(cutoff, '2026-11-30')
-  assert.equal(isOldGoogleMeetingDate('2026-11-29', cutoff), true)
-  assert.equal(isOldGoogleMeetingDate('2026-11-30', cutoff), false)
+test('calendar archive includes meetings from two Amsterdam calendar days ago', () => {
+  assert.equal(cutoff, '2026-12-01')
+  assert.equal(isOldGoogleMeetingDate('2026-12-01', cutoff), true)
+  assert.equal(isOldGoogleMeetingDate('2026-12-02', cutoff), false)
   assert.equal(isOldGoogleMeetingDate('2026-12-04', cutoff), false)
+})
+
+test('a Monday meeting stays open on Tuesday and becomes eligible at Wednesday midnight', () => {
+  const monday = { source: 'google', startDate: '2026-11-30' }
+  assert.equal(isPastGoogleMeeting(monday, googleMeetingArchiveCutoff(new Date('2026-12-01T22:59:59Z'))), false)
+  assert.equal(isPastGoogleMeeting(monday, googleMeetingArchiveCutoff(new Date('2026-12-01T23:00:00Z'))), true)
 })
 
 test('past Google meetings go to the visual archive without changing hours or status', () => {

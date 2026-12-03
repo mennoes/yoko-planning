@@ -1,11 +1,12 @@
 const amsterdamDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' })
 export function googleMeetingArchiveCutoff(now: Date): string {
   const [y, m, d] = amsterdamDay.format(now).split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d - 3)).toISOString().slice(0, 10)
+  // Inclusive: a Monday meeting becomes eligible on Wednesday in Amsterdam.
+  return new Date(Date.UTC(y, m - 1, d - 2)).toISOString().slice(0, 10)
 }
 
 export function isOldGoogleMeetingDate(end: string | null | undefined, cutoff: string): boolean {
-  return !!end && /^\d{4}-\d{2}-\d{2}$/.test(end) && end < cutoff
+  return !!end && /^\d{4}-\d{2}-\d{2}$/.test(end) && end <= cutoff
 }
 
 type Meeting = {

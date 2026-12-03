@@ -44,9 +44,11 @@ test('legacy series use dated calendar child IDs without closing manual or futur
   assert.equal(check({ ...legacy, extra: { datesOverride: true }, subitems: [sub] }).closeParent, false)
 })
 
-test('only meetings older than three full days are closed', () => {
+test('meetings close from the second calendar day after their end or fallback start date', () => {
   assert.equal(check(parent).patch.status, 'Done')
-  assert.equal(check({ ...parent, end_date: '2026-11-30' }).closeParent, false)
+  assert.equal(check({ ...parent, end_date: '2026-12-01' }).closeParent, true)
+  assert.equal(check({ ...parent, end_date: null, start_date: '2026-12-01' }).closeParent, true)
+  assert.equal(check({ ...parent, start_date: '2026-12-01', end_date: '2026-12-02' }).closeParent, false)
   assert.equal(check({ ...parent, end_date: null }).closeParent, false)
   assert.equal(check({ ...parent, status: 'Done' }).closeParent, false)
 })

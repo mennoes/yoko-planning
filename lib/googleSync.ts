@@ -161,7 +161,7 @@ function resolveStatus(existing: string | null | undefined, end: string | null |
   const prev = (existing ?? '').trim()
   // Stuck nooit overschrijven — daar wil de gebruiker bewust naar kijken.
   if (prev === 'Stuck') return prev
-  // Een expliciete gebruikerskeuze wint van de automatische 3-dagenregel.
+  // Een expliciete gebruikerskeuze wint van de automatische tweedagenregel.
   // Dit maakt 'Done ongedaan maken' blijvend, ook na een Google-sync.
   if (statusOverride === 'active') return prev === 'Done' ? '' : prev
   if (statusOverride === 'done') return 'Done'
@@ -1279,7 +1279,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
       : resolveRecurringStatus(existingRow?.status, seriesEnd, exExtraRec.statusOverride)
     // Groep-keuze prioriteit: Done > Vrij > Doorlopend.
     //  - Done items horen in de Done-groep (ook wanneer de gebruiker zelf
-    //    op Done klikt of de hele reeks > 3 dagen geleden afliep).
+    //    op Done klikt of de hele reeks minstens twee kalenderdagen geleden afliep).
     //  - Recurring 'Vrij'/'Vakantie' etc. landen in de Vrij-groep zodat
     //    afwezigheid herkenbaar blijft.
     //  - Anders gaan recurring items naar de Doorlopend-groep van hun

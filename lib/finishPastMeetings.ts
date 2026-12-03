@@ -159,7 +159,7 @@ export async function finishPastMeetings(admin: SupabaseClient, now = new Date()
           action: entry.isSub ? 'rondde subitem automatisch af' : 'wijzigde status',
           ...(entry.isSub ? {} : { field: 'status', before: entry.status ?? '', after: 'Done' }),
           source: 'past_meetings',
-          detail: `${entry.name ?? row.name}: ${entry.status || '—'} → Done (meer dan drie dagen voorbij)`,
+          detail: `${entry.name ?? row.name}: ${entry.status || '—'} → Done (minstens twee kalenderdagen voorbij)`,
         })
         if (error) console.error('[past-meetings] activity:', error)
       }

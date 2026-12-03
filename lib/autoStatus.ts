@@ -12,7 +12,7 @@ const WORKING = 'Working on...'
 const DONE    = 'Done'
 // Vrij/vakantie-items mogen de dag erna automatisch naar Done. Google-
 // afspraken handelen hun status uitsluitend in googleSync af (met daar één
-// consistente 3-dagenregel); deze client-sweep mag ze niet na de eerste
+// consistente tweedagenregel); deze client-sweep mag ze niet na de eerste
 // render uit Meetings & doorlopend verplaatsen.
 const AUTO_DONE_AFTER_DAYS_VRIJ = 0
 
