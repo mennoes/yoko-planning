@@ -20,7 +20,7 @@ import BoardSaveIndicator from './BoardSaveIndicator'
 import { hasSupabase, requiresAuth } from '@/lib/supabase'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { pullPagesFromRemote, subscribeRemotePages } from '@/lib/pagesStore'
-import { pullBoardFromRemote, subscribeRemoteBoard, hasPendingUserBoardEdits, BOARD_NAMES } from '@/lib/boardStore'
+import { pullBoardFromRemote, subscribeRemoteBoard, hasPendingUserBoardEdits, boardHasWritableSnapshot, BOARD_NAMES } from '@/lib/boardStore'
 import { pullBoardsFromRemote, subscribeRemoteBoards } from '@/lib/boardsRegistry'
 import { loadSections as loadNavSections } from '@/lib/navStore'
 import teamData from '@/data/team.json'
@@ -293,7 +293,7 @@ function Inner({ children }: { children: ReactNode }) {
         // worden al expliciet aangemaakt; hier is remote altijd leidend.
         const ok = await pullBoardFromRemote(b)
         if (current !== generation) return
-        if (ok && registryOk) confirmed.push(b)
+        if (ok && registryOk && boardHasWritableSnapshot(b)) confirmed.push(b)
         unsubs.push(subscribeRemoteBoard(b))
       }
       if (confirmed.includes('yoko')) ensureRewindItems(2)
@@ -340,7 +340,7 @@ function Inner({ children }: { children: ReactNode }) {
       const ids = [...BOARD_NAMES]
       const successes = await Promise.all(ids.map(b => pullBoardFromRemote(b)))
       if (cancelled) return
-      const confirmed = ids.filter((_, i) => successes[i])
+      const confirmed = ids.filter((id, i) => successes[i] && boardHasWritableSnapshot(id))
       // Past geleerde nesting-regels toe: nieuwe Google-events die lijken op
       // een eerder handmatig genest item belanden direct onder dezelfde parent.
       if (confirmed.length === ids.length) {
@@ -517,7 +517,7 @@ function Inner({ children }: { children: ReactNode }) {
       }}>
         {!isMobile && <BackButton pathname={pathname} />}
         {unconfirmedPath === pathname && (pathname === '/' || pathname === '/todos' || pathname.startsWith('/projects/')) && (
-          <div role="status" style={{ padding: '8px 16px', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14 }}>
+          <div role="status" style={{ padding: isMobile ? '12px 16px 12px 62px' : '8px 16px', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14 }}>
             Nog niet alles is online gecontroleerd. Je ziet mogelijk een oudere versie.{' '}
             <button type="button" onClick={() => retryRefresh.current?.()}>Opnieuw ophalen</button>
           </div>

@@ -133,7 +133,7 @@ export async function pullIdeas(): Promise<boolean> {
   } else {
     writeCache(remote)
   }
-  localStorage.setItem(REMOTE_BOOTSTRAP_KEY, 'done')
+  try { localStorage.setItem(REMOTE_BOOTSTRAP_KEY, 'done') } catch { return false }
   return true
 }
 

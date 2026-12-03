@@ -1,4 +1,5 @@
 import { createClient, type LockFunc } from '@supabase/supabase-js'
+import { browserAuthStorage } from './authStorage'
 
 const url    = process.env.NEXT_PUBLIC_SUPABASE_URL  ?? ''
 const key    = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ''
@@ -29,6 +30,7 @@ export const supabase = hasConfig
       flowType: 'implicit',
       persistSession: true,
       autoRefreshToken: true,
+      ...(typeof window !== 'undefined' ? { storage: browserAuthStorage() } : {}),
       ...(skipMobileAuthLock ? { lock: directAuthLock } : {}),
     } })
   : null

@@ -98,7 +98,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         if (data) {
           const p = dbToProfile(data as DbProfile)
           setProfileState(p)
-          saveProfile(p) // local backup
+          try { saveProfile(p) } catch { /* Optional offline copy, not a condition for loading the signed-in profile. */ }
         }
         setLoaded(true)
       } catch { /* A slow or unavailable profile must not block a verified session. */ }

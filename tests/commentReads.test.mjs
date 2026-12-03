@@ -42,4 +42,11 @@ test('opening a phone with an obsolete personal Done never uploads that event to
   assert.equal(await api.pullCommentsAll(), true)
   assert.equal(store.get('yoko-comments'), '[]')
   assert.ok([...store].some(([key, value]) => key.startsWith('yoko-comments-unverified-') && value === bytes))
+
+  const full = {}
+  runInNewContext(code, { exports: full, require: name => name === './sync' ? { getCurrentUserId: async () => 'user' } : { supabase: db },
+    window: { dispatchEvent() {} }, CustomEvent: class {}, localStorage: { getItem: k => k === 'yoko-comments' ? bytes : null,
+      setItem() { throw Error('quota') } } })
+  assert.equal(await full.pullCommentsAll(), true)
+  assert.equal(full.loadAllComments().length, 0)
 })

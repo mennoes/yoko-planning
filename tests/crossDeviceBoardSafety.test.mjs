@@ -45,7 +45,7 @@ test('sluiten waarschuwt alleen voor nog niet bevestigde wijzigingen uit deze ta
       setItem: (key, value) => data.set(key, value),
       removeItem: key => data.delete(key),
     },
-    lastLocalWriteAt: {}, emitBoardSaveStatus() {},
+    lastLocalWriteAt: {}, currentTabBoard: () => null, emitBoardSaveStatus() {},
     window: { dispatchEvent() {} }, CustomEvent: class {},
     pushBoardToRemote: async () => confirm,
   })

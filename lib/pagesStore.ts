@@ -135,12 +135,14 @@ export async function pullPagesFromRemote(): Promise<boolean> {
   if (error || !data) return false
   // Replace cache with remote
   const ids: string[] = []
-  for (const r of data) {
-    const doc = rowToDoc(r as Record<string, unknown>)
-    localStorage.setItem(PREFIX + doc.id, JSON.stringify(doc))
-    ids.push(doc.id)
-  }
-  localStorage.setItem(RECENT_KEY, JSON.stringify(ids))
+  try {
+    for (const r of data) {
+      const doc = rowToDoc(r as Record<string, unknown>)
+      localStorage.setItem(PREFIX + doc.id, JSON.stringify(doc))
+      ids.push(doc.id)
+    }
+    localStorage.setItem(RECENT_KEY, JSON.stringify(ids))
+  } catch { return false } // An optional cache must not break Home on a full phone.
   window.dispatchEvent(new CustomEvent('yoko-pages-update'))
   return true
 }

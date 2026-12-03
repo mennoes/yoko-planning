@@ -1,7 +1,7 @@
 import type { BoardGroup, BoardItem, SubItem } from './boards'
 import { supabase } from './supabase'
 import { readBoardItems } from './boardItemReads'
-import { getCurrentUserId } from './sync'
+import { getCurrentUserId, knownSyncUserId } from './sync'
 import { getBoardIds, getBoardConfig } from './boardsRegistry'
 import { normalizeTitle } from './subitemRules'
 import { preserveStoredHistory } from './googleMeetingHistory'
@@ -132,7 +132,8 @@ export function markItemInProgress(itemId: string): void {
 export function loadGroups(boardName: string, fallback: BoardGroup[]): BoardGroup[] {
   if (typeof window === 'undefined') return fallback
   try {
-    const raw = localStorage.getItem(key(boardName))
+    const disk = localStorage.getItem(key(boardName))
+    const raw = currentTabBoard(boardName, disk)?.online ?? disk
     if (!raw) return fallback
     const parsed = JSON.parse(raw) as BoardGroup[]
     // Filter lege 'Nieuw item'-placeholders uit, tenzij ze net door deze
@@ -177,7 +178,24 @@ export function hasPendingUserBoardEdits(): boolean {
 export function saveGroups(boardName: string, groups: BoardGroup[], options: { background?: boolean; newlyCreated?: boolean } = {}): void {
   const next = JSON.stringify(groups)
   const prev = localStorage.getItem(key(boardName))
-  if (prev === next && !options.newlyCreated) {
+  const tabView = currentTabBoard(boardName, prev)
+  let baselineBeforeTabEdit: string | null = null
+  // The online view is safe for reading, but the older disk copy is NOT
+  // its merge base. Never queue a full-board diff against that stale copy.
+  if (tabView && !options.newlyCreated) {
+    if (next === tabView.online || options.background) return
+    try {
+      if (tabView.keptDraft) throw new Error('unverified draft')
+      baselineBeforeTabEdit = localStorage.getItem(pulledKey(boardName))
+      localStorage.setItem(pulledKey(boardName), tabView.online)
+    } catch {
+      window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
+      emitBoardSaveStatus({ boardName, state: 'error', retryable: false, message:
+        'Je ziet de online agenda, maar dit apparaat kon je bewerking niet bewaren. Voer die op een ander apparaat opnieuw in. Wis de sitegegevens niet.' })
+      return
+    }
+  }
+  if (!tabView && prev === next && !options.newlyCreated) {
     // Zelfde UI-state, maar een eerdere databasewrite kan zijn mislukt.
     // Dan is dit geen echte no-op: probeer de nog dirty wijziging opnieuw.
     if (localStorage.getItem(dirtyKey(boardName))) {
@@ -222,6 +240,10 @@ export function saveGroups(boardName: string, groups: BoardGroup[], options: { b
       if (previousDirty === null) localStorage.removeItem(dirtyKey(boardName))
       else localStorage.setItem(dirtyKey(boardName), previousDirty)
     }
+    if (tabView && !options.newlyCreated && localStorage.getItem(pulledKey(boardName)) === tabView.online) {
+      if (baselineBeforeTabEdit === null) localStorage.removeItem(pulledKey(boardName))
+      else localStorage.setItem(pulledKey(boardName), baselineBeforeTabEdit)
+    }
     if (stagedBaseline && localStorage.getItem(pulledKey(boardName)) === '[]') {
       if (previousBaseline === null) localStorage.removeItem(pulledKey(boardName))
       else localStorage.setItem(pulledKey(boardName), previousBaseline)
@@ -233,6 +255,7 @@ export function saveGroups(boardName: string, groups: BoardGroup[], options: { b
   }
   if (includesUserEdit) localUserEdits.set(boardName, dirtyAt)
   else localUserEdits.delete(boardName)
+  if (tabView) tabBoards.delete(boardName)
   try { sessionStorage.setItem(dirtySessionKey(boardName), dirtyAt) } catch {}
   lastLocalWriteAt[boardName] = Date.now()
   emitBoardSaveStatus({ boardName, state: 'saving' })
@@ -368,6 +391,24 @@ function rowToItem(r: Record<string, unknown>): BoardItem {
 
 const boardReads = new Map<string, { task: Promise<boolean>; force: boolean }>()
 const signatures = new Map<string, string>()
+type TabBoard = { userId: string; online: string; disk: string | null; keptDraft: string | null }
+const tabBoards = new Map<string, TabBoard>()
+function currentTabBoard(board: string, disk: string | null): TabBoard | null {
+  const view = tabBoards.get(board)
+  if (!view) return null
+  if (view.userId !== knownSyncUserId() || view.disk !== disk || view.keptDraft !== localStorage.getItem(dirtyKey(board))) {
+    tabBoards.delete(board)
+    return null
+  }
+  return view
+}
+/** The online view is valid for display. Background changes (e.g. creating
+ * notifications before stamping them as delivered) also need writable storage. */
+export function boardHasWritableSnapshot(board: string): boolean {
+  if (typeof window === 'undefined') return false
+  try { return !currentTabBoard(board, localStorage.getItem(key(board))) }
+  catch { return false }
+}
 
 export async function pullBoardFromRemote(boardName: string, options: { force?: boolean; afterInFlight?: boolean } = {}): Promise<boolean> {
   if (!supabase) return false
@@ -401,6 +442,7 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
   // Niet-bevestigde lokale wijzigingen mogen NOOIT worden overschreven door
   // een pull. Push 'em eerst omhoog; faalt dat, dan slaan we de pull over.
   // Unconfirmed edits never expire: retry them even after a long offline period.
+  let keptDraft: string | null = null
   if (typeof window !== 'undefined') {
     const dirtyRaw = localStorage.getItem(dirtyKey(boardName))
     if (dirtyRaw) {
@@ -415,9 +457,10 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
         if (unverified) {
           // Bewaar onbevestigde lokale inhoud zonder te gokken welke oude
           // rijen nieuwe edits zijn of ze automatisch opnieuw aan te maken.
-          localStorage.setItem(`${key(boardName)}-unverified-${dirtyRaw}`, unverified)
+          try { localStorage.setItem(`${key(boardName)}-unverified-${dirtyRaw}`, unverified) }
+          catch { keptDraft = dirtyRaw } // Can't duplicate it: preserve both the draft AND its marker in place.
         }
-        localStorage.removeItem(dirtyKey(boardName))
+        if (!keptDraft) localStorage.removeItem(dirtyKey(boardName))
       } else {
         const localRaw = localStorage.getItem(key(boardName))
         if (localRaw) {
@@ -539,7 +582,7 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
   }
 
   // A request started before an edit must never replace that edit on arrival.
-  if (localStorage.getItem(dirtyKey(boardName)) || localStorage.getItem(key(boardName)) !== localAtReadStart) {
+  if (localStorage.getItem(dirtyKey(boardName)) !== keptDraft || localStorage.getItem(key(boardName)) !== localAtReadStart) {
     // Niet weggooien: de wijziging van de collega staat nog steeds online.
     // Probeer het opnieuw zodra de eigen save is afgerond.
     schedulePull(boardName, LOCAL_WRITE_LOCK_MS)
@@ -553,7 +596,10 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
   // zodat we weten dat we tot dit moment in sync zijn met remote.
   const oldBaseline = localStorage.getItem(pulledKey(boardName))
   const changed = localAtReadStart !== serialized
+  const previousTab = currentTabBoard(boardName, localAtReadStart)
+  const previousView = previousTab?.online ?? localAtReadStart
   try {
+    if (keptDraft) throw new Error('preserve unverified local edits')
     localStorage.setItem(pulledKey(boardName), serialized)
     if (changed) localStorage.setItem(key(boardName), serialized)
   } catch {
@@ -562,14 +608,22 @@ async function refreshBoard(boardName: string, userId: string, scope: string, fo
       if (oldBaseline === null) localStorage.removeItem(pulledKey(boardName))
       else localStorage.setItem(pulledKey(boardName), oldBaseline)
     }
-    emitBoardSaveStatus({ boardName, state: 'error', retryable: false, cacheReadError: true,
-      message: 'De nieuwe online versie past niet in de lokale opslag. Je ziet de vorige versie. Maak ruimte vrij en ververs; wis de sitegegevens niet.' })
-    return false
+    // The complete, verified response is valid even when it cannot be
+    // cached offline. Keep it for this account/tab. Leave any old draft
+    // untouched and do not bless stale disk data with a fresh signature.
+    tabBoards.set(boardName, { userId, online: serialized, disk: localAtReadStart, keptDraft })
+    if (keptDraft && previousTab?.keptDraft !== keptDraft) {
+      emitBoardSaveStatus({ boardName, state: 'error', retryable: false, message:
+        'Je ziet de online agenda. Een oudere, onbevestigde lokale versie is apart gehouden en niet verstuurd. Wis de sitegegevens niet.' })
+    }
+    if (previousView !== serialized) window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
+    return true
   }
+  tabBoards.delete(boardName)
   writeLastSync(boardName)
   if (typeof signature === 'string') signatures.set(scope, signature)
   else signatures.delete(scope)
-  if (changed) window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
+  if (changed || previousView !== serialized) window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
   return true
 }
 
@@ -636,7 +690,9 @@ export function pushBoardToRemote(boardName: string, groups: BoardGroup[], optio
   const task = previous.catch(() => false).then(async () => {
     // Queued callers may carry an old snapshot. Always send the newest
     // unconfirmed local state, including when retrying immediately after reload.
-    const raw = localStorage.getItem(dirtyKey(boardName)) ? localStorage.getItem(key(boardName)) : null
+    const disk = localStorage.getItem(key(boardName))
+    if (currentTabBoard(boardName, disk)) return false // no durable edit was staged from the online-only view
+    const raw = localStorage.getItem(dirtyKey(boardName)) ? disk : null
     // A newer save may already have drained the queue while this caller
     // waited. Never replay its older snapshot over the confirmed cache.
     if (!raw && localStorage.getItem(key(boardName)) !== JSON.stringify(groups)) return true
@@ -683,6 +739,7 @@ async function ensureBoardParentExists(boardName: string): Promise<BoardParentSt
 }
 
 function discardRetiredBoardCache(boardName: string): void {
+  tabBoards.delete(boardName)
   // De remote agenda én de registry-entry zijn weg: dit zijn uitsluitend
   // achtergebleven lokale snapshots/retries. Laat ze niet eindeloos toast
   // na toast produceren en voorkom dat een later nieuw bord met dezelfde
@@ -1784,13 +1841,17 @@ export async function moveItemToBoard(
       return { ok: false, message: `Verplaatsen kon niet worden opgeslagen: ${detail}. Het item blijft in de oorspronkelijke agenda.` }
     }
   }
-  // Publish both caches together after the server confirms the move.
-  // Do not push the whole source board: a stale snapshot could move it back.
-  for (const [board, groups] of [[sourceBoard, updatedSource], [targetBoard, updatedTarget]] as const) {
-    localStorage.setItem(key(board), JSON.stringify(groups))
-  }
-  for (const boardName of [sourceBoard, targetBoard]) {
-    window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
+  if (supabase) {
+    // The row already moved online. Re-read both boards (including on
+    // memory-only devices); two blind cache writes here could throw after
+    // success or discard a sibling tab's draft made during the move.
+    await Promise.allSettled([sourceBoard, targetBoard].map(board =>
+      pullBoardFromRemote(board, { force: true, afterInFlight: true })))
+  } else {
+    for (const [boardName, groups] of [[sourceBoard, updatedSource], [targetBoard, updatedTarget]] as const) {
+      localStorage.setItem(key(boardName), JSON.stringify(groups))
+      window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
+    }
   }
   if (movedItem.source === 'google') learnBoardRoutingRule(movedItem.name, targetBoard).catch(() => {})
   // Vastleggen in het activiteitenoverzicht. Een verhuizing tussen

@@ -54,6 +54,17 @@ import type { BoardGroup, BoardItem } from '@/lib/boards'
 
 type TodoItem = { id: string; text: string; done: boolean }
 
+// Both the checkbox and the personal "Check even" reminder must follow
+// the same member's completion for the same stable parent/occurrence ID.
+function projectDoneFor(project: Project, memberId: string, legacy?: ReadonlySet<string>) {
+  if (project.status === 'done') return true
+  const rawId = project.id.startsWith(`${project.board}__`) ? project.id.slice(project.board.length + 2) : project.id
+  const target = project.completionParentItemId
+    ? { parentItemId: project.completionParentItemId, ...(project.completionSubitemId ? { subitemId: project.completionSubitemId } : {}) }
+    : completionTargetForProject({ board: project.board, itemId: rawId })
+  return target ? (loadPersonalCompletion(target, memberId)?.done ?? false) : !!legacy?.has(`${project.board}:${rawId}`)
+}
+
 type SectionId = 'taken' | 'werkdruk' | 'team' | 'deadlines' | 'overload' | 'documenten' | 'paginas'
 const DEFAULT_SECTION_ORDER: SectionId[] = ['werkdruk', 'team', 'deadlines', 'overload', 'paginas', 'documenten']
 
@@ -538,16 +549,7 @@ export default function HomePage() {
         startTime: c.project.startTime, endTime: c.project.endTime,
         source: c.project.source, externalLink: c.project.externalLink,
         meetLink: c.project.meetLink,
-        done: c.project.status === 'done' || (() => {
-          const target = c.project.completionParentItemId
-            ? {
-                parentItemId: c.project.completionParentItemId,
-                ...(c.project.completionSubitemId ? { subitemId: c.project.completionSubitemId } : {}),
-              }
-            : completionTargetForProject({ board: c.project.board, itemId: rawItemId })
-          return target ? (loadPersonalCompletion(target, shownMemberId)?.done ?? false)
-            : (shownMemberId === memberId && werkdrukDone.has(`${c.project.board}:${rawItemId}`))
-        })(),
+        done: projectDoneFor(c.project, shownMemberId, shownMemberId === memberId ? werkdrukDone : undefined),
         parentName: c.project.parentName,
       }
     }))
@@ -964,12 +966,13 @@ export default function HomePage() {
   const fortnightAgoMs = today.getTime() - 14 * 86400000
   const behindSchedule = memberId
     ? allProjects
-        .filter(p => p.status !== 'done' && (p.ownerIds || []).includes(memberId))
+        .filter(p => (p.ownerIds || []).includes(memberId))
         .filter(p => {
           if (!p.endDate) return false
           const e = new Date(p.endDate); e.setHours(23, 59, 59, 999)
           return e.getTime() < today.getTime() && e.getTime() >= fortnightAgoMs
         })
+        .filter(p => !projectDoneFor(p, memberId))
         .slice(0, 2)
     : []
 

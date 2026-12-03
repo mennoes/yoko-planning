@@ -26,6 +26,10 @@ test('an active recurring occurrence or unfinished manual child keeps its parent
   assert.equal(isPastGoogleMeeting({ ...meeting, subitems: [meeting] }, cutoff), true)
   assert.equal(isPastGoogleMeeting({ ...meeting, subitems: [{ ...meeting, endDate: '2026-12-04' }] }, cutoff), false)
   assert.equal(isPastGoogleMeeting({ ...meeting, subitems: [{ source: 'manual', status: '' }] }, cutoff), false)
+  const legacy = { id: 'si_g_x', endDate: '2026-07-02' }
+  assert.equal(isPastGoogleMeeting({ source: 'google', name: 'Facturen check', subitems: [legacy] }, cutoff), true)
+  assert.equal(isPastGoogleMeeting({ ...meeting, subitems: [{ ...legacy, status: 'Done', endDate: '2026-12-07' }] }, cutoff), false)
+  assert.equal(isPastGoogleMeeting({ source: 'google', datesOverride: true, subitems: [legacy] }, cutoff), false)
 })
 
 test('history-only events are skipped before routing and normal sync no longer rewrites whole groups', () => {

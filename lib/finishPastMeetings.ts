@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { googleMeetingArchiveCutoff, isOldGoogleMeetingDate } from './googleMeetingArchive'
+import { googleMeetingArchiveCutoff, isCalendarOccurrence, isOldGoogleMeetingDate } from './googleMeetingArchive'
 import { effectiveCategory, isVrijGroup, type WorkloadCategory } from './workloadCategory'
 import { isBirthdayReminder } from './workload'
 import { logSystemItemActivity, type SystemItemActivity } from './systemItemActivity'
@@ -35,7 +35,7 @@ type Row = {
 
 export function pastMeetingChanges(row: Row, cutoff: string, categories: ReadonlyMap<string, WorkloadCategory>, groupName?: string) {
   const projectId = `${row.board_id}__${row.id}`
-  const source = row.source === 'google' || !!row.external_id ? 'google' : undefined
+  const source = row.source === 'google' || !!row.external_id || /(^|_)it_g_|^gcal_/i.test(row.id) ? 'google' : undefined
   const isMeeting = (entry: Sub, id: string) => {
     const name = entry.name ?? ''
     return !isVrijGroup(groupName) && !isBirthdayReminder(name)
@@ -45,21 +45,31 @@ export function pastMeetingChanges(row: Row, cutoff: string, categories: Readonl
     && !['Done', 'Stuck'].includes((entry.status ?? '').trim())
     && (!entry.autoFinishedMeetingDate || entry.autoFinishedMeetingDate !== (entry.endDate ?? entry.startDate))
     && isOldGoogleMeetingDate(entry.endDate ?? entry.startDate, cutoff)
+  const excludedSeries = source === 'google' && !isMeeting({ name: row.name, source }, projectId)
   const subs = Array.isArray(row.subitems) ? row.subitems : []
   const changedSubs: Sub[] = []
   const subitems = subs.map((sub, index) => {
     if (!sub || !canFinish(sub)) return sub
-    const subSource = sub.source ?? (sub.googleSeriesId ? 'google' : undefined)
+    const subSource = isCalendarOccurrence(sub) ? 'google' : sub.source
+    // Historic Google children are often named only 'wo 3 jun'. Never
+    // classify such a vacation/birthday occurrence as a meeting by its ID.
+    if (subSource === 'google' && excludedSeries) return sub
     if (!isMeeting({ ...sub, source: subSource }, `${projectId}__si${index}`)) return sub
     changedSubs.push(sub)
     return { ...sub, status: 'Done', ...(subSource !== 'google' ? { autoFinishedMeetingDate: sub.endDate ?? sub.startDate } : {}) }
   })
 
+  // Some legacy series have dates only on the children; infer a date only
+  // for their roll-up. Undated, future or deliberately active children veto
+  // completion of the parent below. Never fill in a cleared timeline.
+  const seriesEnd = source && !row.extra?.datesOverride && subs.length
+    ? subs.reduce((last, sub) => { const end = sub?.endDate ?? sub?.startDate ?? ''; return end > last ? end : last }, '')
+    : null
   const parent: Sub = { name: row.name, source, status: row.status ?? undefined, statusOverride: row.extra?.statusOverride,
     autoFinishedMeetingDate: row.extra?.autoFinishedMeetingDate,
-    startDate: row.start_date, endDate: row.end_date, estHours: Number(row.est_hours) || 0 }
+    startDate: row.start_date, endDate: row.end_date ?? row.start_date ?? seriesEnd, estHours: Number(row.est_hours) || 0 }
   const closeParent = canFinish(parent) && isMeeting(parent, projectId)
-    && subitems.every(sub => sub?.status === 'Done' && isOldGoogleMeetingDate(sub.endDate ?? sub.startDate, cutoff))
+    && subitems.every(sub => sub?.status === 'Done' && sub.statusOverride !== 'active' && isOldGoogleMeetingDate(sub.endDate ?? sub.startDate, cutoff))
 
   return {
     patch: {
@@ -92,13 +102,31 @@ export async function logMeetingCompletion(admin: SupabaseClient, entry: SystemI
 
 export async function finishPastMeetings(admin: SupabaseClient, now = new Date()) {
   const cutoff = googleMeetingArchiveCutoff(now)
-  const [{ data: overrides, error: categoryError }, { data: groups, error: groupError }] = await Promise.all([
-    admin.from('workload_categories').select('item_id, category'),
-    admin.from('board_groups').select('id, name').is('deleted_at', null),
+  // Classifications and live groups must be complete before writing even
+  // one status: an omitted 'Vrij' override must never become a meeting.
+  async function allReferences(table: string, fields: string, key: string, activeOnly = false) {
+    const records: Record<string, string>[] = []
+    let after: string | undefined
+    for (;;) {
+      let query = admin.from(table).select(fields).order(key).limit(300)
+      if (activeOnly) query = query.is('deleted_at', null)
+      if (after) query = query.gt(key, after)
+      const { data, error } = await query
+      if (error || !data) throw new Error(error?.message ?? 'Onvolledige meetingcontrole')
+      if (!data.length) return records
+      const page = data as unknown as Record<string, string>[]
+      records.push(...page)
+      after = page[page.length - 1][key]
+    }
+  }
+  const [overrides, groups, boards] = await Promise.all([
+    allReferences('workload_categories', 'item_id,category', 'item_id'),
+    allReferences('board_groups', 'id,board_id,name', 'id', true),
+    allReferences('boards', 'id', 'id'),
   ])
-  if (categoryError || groupError) throw new Error(categoryError?.message ?? groupError?.message)
-  const categories = new Map<string, WorkloadCategory>((overrides ?? []).map(row => [row.item_id, row.category]))
-  const groupNames = new Map<string, string>((groups ?? []).map(row => [row.id, row.name]))
+  const categories = new Map<string, WorkloadCategory>(overrides.map(r => [r.item_id, r.category as WorkloadCategory]))
+  const activeBoards = new Set(boards.map(r => r.id))
+  const activeGroups = new Map(groups.map(r => [r.id, r]))
   let items = 0, subitems = 0, conflicts = 0
   let lastId: string | undefined
   for (;;) {
@@ -110,12 +138,14 @@ export async function finishPastMeetings(admin: SupabaseClient, now = new Date()
     const rows = (data ?? []) as Row[]
     if (!rows.length) break
     const finishRow = async (row: Row) => {
-      if (!row.updated_at || !row.board_id || (row.group_id && !groupNames.has(row.group_id))) return
-      const { patch, closeParent, changedSubs } = pastMeetingChanges(row, cutoff, categories, groupNames.get(row.group_id ?? ''))
+      const group = activeGroups.get(row.group_id ?? '')
+      if (!row.updated_at || !activeBoards.has(row.board_id) || !group || group.board_id !== row.board_id) return
+      const { patch, closeParent, changedSubs } = pastMeetingChanges(row, cutoff, categories, group.name)
       if (!closeParent && !changedSubs.length) return
       // Onlangs door een collega aangepast? Nooit een oude snapshot
       // terugschrijven; de volgende sweep beslist opnieuw.
       const result = await admin.from('board_items').update(patch).eq('id', row.id)
+        .eq('board_id', row.board_id).eq('group_id', group.id)
         .eq('updated_at', row.updated_at).is('deleted_at', null).select('id').maybeSingle()
       if (result.error) throw new Error(result.error.message)
       if (!result.data) { conflicts++; return }
@@ -139,7 +169,8 @@ export async function finishPastMeetings(admin: SupabaseClient, now = new Date()
     for (let offset = 0; offset < rows.length; offset += 8) {
       await Promise.all(rows.slice(offset, offset + 8).map(finishRow))
     }
-    if (rows.length < 300) break
+    // PostgREST can impose a smaller limit than requested. Only an empty
+    // page is EOF. Keyset paging remains stable as statuses are updated.
     lastId = rows[rows.length - 1].id
   }
   return { items, subitems, conflicts }

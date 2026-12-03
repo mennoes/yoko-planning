@@ -77,9 +77,6 @@ const RECURRING_DAYS_FUTURE = RECURRING_MEETING_FUTURE_DAYS
 const WINDOW_DAYS_PAST   = 730  // Twee jaar terug: oude recurring instances
                                  // worden opnieuw ingelezen en blijven als
                                  // Done-subitems met hun uren beschikbaar.
-const AUTO_DONE_AFTER_DAYS = 3  // events waarvan de end-date > N dagen
-                                 //   geleden is, worden auto op 'Done' gezet
-                                 //   tenzij de gebruiker 'Stuck' heeft gezet
 
 /** Verplaats bestaande Omdenken-items daadwerkelijk van Yoko naar Omdenken. */
 export async function routeLegacyOmdenkenItems(
@@ -150,11 +147,8 @@ export async function routeLegacyOmdenkenItems(
   return { moved: movedNames.length, names: movedNames }
 }
 
-function isPastByDays(end: string | null | undefined, days: number): boolean {
-  if (!end) return false
-  const endTs = Date.parse(end)
-  if (Number.isNaN(endTs)) return false
-  return Date.now() - endTs > days * 86400000
+function isPastMeeting(end: string | null | undefined): boolean {
+  return isOldGoogleMeetingDate(end, googleMeetingArchiveCutoff(new Date()))
 }
 
 function isTodayOrFuture(end: string | null | undefined): boolean {
@@ -178,10 +172,10 @@ function resolveStatus(existing: string | null | undefined, end: string | null |
   // Een Google-afspraak die na een eerdere datum opnieuw is ingepland, is
   // niet langer het oude afgeronde item. Maak 'm weer actief als de nieuwe
   // datum niet opnieuw ruimschoots voorbij is.
-  if (prev === 'Done' && previousEnd && end && previousEnd !== end && !isPastByDays(end, AUTO_DONE_AFTER_DAYS)) return ''
+  if (prev === 'Done' && previousEnd && end && previousEnd !== end && !isPastMeeting(end)) return ''
   // Door gebruiker handmatig op Done gezet? Laat staan.
   if (prev === 'Done') return prev
-  if (isPastByDays(end, AUTO_DONE_AFTER_DAYS)) return 'Done'
+  if (isPastMeeting(end)) return 'Done'
   return prev
 }
 
@@ -197,7 +191,7 @@ function resolveRecurringStatus(existing: string | null | undefined, lastEnd: st
   if (statusOverride === 'done') return 'Done'
   if (prev === 'Done' && isTodayOrFuture(lastEnd)) return 'Doorlopend'
   if (prev === 'Done')  return prev
-  if (isPastByDays(lastEnd, AUTO_DONE_AFTER_DAYS)) return 'Done'
+  if (isPastMeeting(lastEnd)) return 'Done'
   return 'Doorlopend'
 }
 
@@ -986,7 +980,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
       // een Done-groep of ander bord heeft gesleept, mag Google die niet
       // weer terugsturen naar de target-groep volgens de route-regels.
       const keepBoard = resolveMeetingBoard(existingRow?.board_id, route, exExtraSingle.googlePlacementLocked === true)
-      const newStatus = resolveStatus(existingRow?.status, end ?? start, existingRow?.end_date, exExtraSingle.statusOverride)
+      const newStatus = resolveStatus(existingRow?.status, finalEnd ?? finalStart, existingRow?.end_date, exExtraSingle.statusOverride)
       // Vrij/Vakantie-events bundelen we in een eigen Vrij-groep zodat
       // afwezigheid meteen herkenbaar is in het bord. Done heeft daarna
       // voorrang (events kunnen oud-en-afgehandeld zijn). Anders volgen we
@@ -1219,7 +1213,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
         googleCalendarMemberIds: memberId ? [memberId] : [],
         ...(prev?.ownerIdsLocked ? { ownerIdsLocked: true } : {}),
         ...(prev?.ownerHours && prev.ownerIdsLocked ? { ownerHours: prev.ownerHours } : {}),
-        status:    resolveStatus(prev?.status, end ?? start, undefined, prev?.statusOverride),
+        status:    resolveStatus(prev?.status, prev?.datesOverride ? prev.endDate ?? prev.startDate : end ?? start, undefined, prev?.statusOverride),
         ...(prev?.statusOverride ? { statusOverride: prev.statusOverride } : {}),
         startDate: prev?.datesOverride ? (prev.startDate ?? null) : start,
         endDate:   prev?.datesOverride ? (prev.endDate ?? null) : (end ?? start),
@@ -1275,7 +1269,14 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
     if (nestedIds.has(id)) continue
     if (existingRow) updated++; else added++
     const keepBoard = resolveMeetingBoard(existingRow?.board_id, route, exExtraRec.googlePlacementLocked === true)
-    const newStatus = resolveRecurringStatus(existingRow?.status, maxEnd ?? minStart, exExtraRec.statusOverride)
+    const seriesEnd = exExtraRec.datesOverride === true
+      ? existingRow?.end_date ?? existingRow?.start_date : maxEnd ?? minStart
+    // Include preserved/manual children, not just Google's fetched window.
+    // A future, undated or deliberately reopened occurrence keeps a series open.
+    const protectedChild = mergedSubitems.some(s => s.status !== 'Done' || s.statusOverride === 'active' || !isPastMeeting(s.endDate ?? s.startDate))
+    const newStatus = protectedChild && exExtraRec.statusOverride !== 'done' && existingRow?.status !== 'Stuck'
+      ? exExtraRec.statusOverride === 'active' && existingRow?.status !== 'Done' ? existingRow?.status ?? '' : 'Doorlopend'
+      : resolveRecurringStatus(existingRow?.status, seriesEnd, exExtraRec.statusOverride)
     // Groep-keuze prioriteit: Done > Vrij > Doorlopend.
     //  - Done items horen in de Done-groep (ook wanneer de gebruiker zelf
     //    op Done klikt of de hele reeks > 3 dagen geleden afliep).

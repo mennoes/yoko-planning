@@ -6,7 +6,7 @@ import ts from 'typescript'
 
 // Nagebootste browseromgeving + database, zodat we de echte
 // renameBoard-logica kunnen doorlopen zonder Supabase.
-function load({ updateResult, columnRow = { columns: [] }, insertError = null, upsertError = null, online = { data: [], error: null } }) {
+function load({ updateResult, columnRow = { columns: [] }, insertError = null, upsertError = null, online = { data: [], error: null }, legacyBoardTable = false }) {
   const source = readFileSync(new URL('../lib/boardsRegistry.ts', import.meta.url), 'utf8')
   const js = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
@@ -22,10 +22,15 @@ function load({ updateResult, columnRow = { columns: [] }, insertError = null, u
   const supabase = {
     from() {
       return {
-        select() { return this },
+        select(fields) { this.fields = fields; return this },
         eq() { return this },
         maybeSingle() { return Promise.resolve({ data: columnRow, error: null }) },
-        order() { return Promise.resolve(typeof online === 'function' ? online() : online) },
+        order() {
+          if (legacyBoardTable && this.fields.split(',').some(key => key.trim() === 'columns')) {
+            return Promise.resolve({ data: null, error: { code: '42703', message: 'column boards.columns does not exist' } })
+          }
+          return Promise.resolve(typeof online === 'function' ? online() : online)
+        },
         update(patch) {
           const chain = {
             eq(...filter) { calls.checks.push(filter); return chain },
@@ -77,6 +82,25 @@ test('een mislukte online agendalijst bewaart de cache, ook als het antwoord lee
   assert.equal(await registry.pullBoardsFromRemote(), false)
   assert.equal(registry.hasConfirmedBoardRegistry(), false)
   assert.equal(registry.getBoards()[0].id, 'vlaanderen')
+})
+
+test('een volle telefoon leest U Studio rechtstreeks uit het productieschema zonder columns en behoudt de layout', async () => {
+  const { registry, localStorage, calls } = load({
+    legacyBoardTable: true,
+    online: { data: [{ id: 'pnp', name: 'U Studio', position: 0 }, { id: 'nieuw', name: 'Nieuwe agenda', position: 1 }], error: null },
+  })
+  const stale = JSON.stringify([{ id: 'pnp', name: 'PnP', columns: [{ key: 'timeline', label: 'Tijdlijn' }] },
+    { id: 'verwijderd', name: 'Verwijderde agenda', columns: [] }])
+  localStorage.setItem('yoko-boards-registry', stale)
+  localStorage.setItem = () => { throw new Error('QuotaExceededError') }
+  assert.equal(registry.getBoards()[0].name, 'PnP')
+  assert.equal(await registry.pullBoardsFromRemote(), true)
+  assert.equal(registry.hasConfirmedBoardRegistry(), true)
+  assert.deepEqual(Array.from(registry.getBoards(), b => b.name), ['U Studio', 'Nieuwe agenda'])
+  assert.equal(registry.getBoardConfig('pnp').columns[0].label, 'Tijdlijn')
+  assert.ok(registry.getBoardConfig('nieuw').columns.some(col => col.key === 'timeline'))
+  assert.equal(localStorage.getItem('yoko-boards-registry'), stale)
+  assert.equal(calls.updates.length + calls.inserts.length + calls.upserts.length, 0)
 })
 
 test('hernoemen schrijft rechtstreeks naar de boards-tabel en controleert de opgeslagen naam', async () => {

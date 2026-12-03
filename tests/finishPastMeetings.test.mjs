@@ -6,11 +6,11 @@ import ts from 'typescript'
 import * as archive from '../lib/googleMeetingArchive.ts'
 
 const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
-test('scheduled maintenance and calendar sync do not automatically complete meetings during the pause', () => {
-  for (const route of ['app/api/google/sync/route.ts', 'app/api/maintenance/prune/route.ts']) {
-    assert.doesNotMatch(read(route), /finishPastMeetings/)
-    assert.match(read(route), /finishedMeetings: null/)
-  }
+test('only authenticated daily maintenance performs the historical sweep, never a user calendar refresh', () => {
+  const route = read('app/api/maintenance/prune/route.ts')
+  assert.match(route, /if \(auth !== `Bearer \$\{secret\}`\)/)
+  assert.match(route, /finishedMeetings: secret \? await finishPastMeetingsOnSync\(supabaseAdmin\) : null/)
+  assert.doesNotMatch(read('app/api/google/sync/route.ts'), /finishPastMeetings/)
 })
 
 function load(source, deps) {
@@ -22,7 +22,7 @@ function load(source, deps) {
 const workloadCategory = load(read('lib/workloadCategory.ts'), { './supabase': {}, './sync': {} })
 const birthday = read('lib/workload.ts').split('export function isBirthdayReminder')[1].split('\n}\n')[0]
 const workload = load(`export function isBirthdayReminder${birthday}\n}`, {})
-const { pastMeetingChanges, logMeetingCompletion } = load(read('lib/finishPastMeetings.ts'), {
+const { pastMeetingChanges, logMeetingCompletion, finishPastMeetings } = load(read('lib/finishPastMeetings.ts'), {
   './googleMeetingArchive': archive, './workloadCategory': workloadCategory, './workload': workload,
   './systemItemActivity': { logSystemItemActivity: async () => "Could not find the 'meta' column of 'activity' in the schema cache" },
 })
@@ -30,6 +30,19 @@ const cutoff = archive.googleMeetingArchiveCutoff(new Date('2026-12-03T11:00:00Z
 const parent = { id: 'm', board_id: 'yoko', name: 'Weekstart', source: 'google', status: '', end_date: '2026-11-29' }
 const occurrence = { id: 's', name: 'Weekstart', source: 'google', endDate: '2026-11-29', estHours: 0.5 }
 const check = (row, categories = new Map(), group = 'Meetings & doorlopend') => pastMeetingChanges(row, cutoff, categories, group)
+
+test('legacy series use dated calendar child IDs without closing manual or future occurrences', () => {
+  const legacy = { ...parent, id: 'it_g_legacy', name: 'Facturen check (2×)', source: null, end_date: null }
+  const sub = { id: 'si_g_event', name: 'vr 2 jul', endDate: '2026-07-02' }
+  const result = check({ ...legacy, subitems: [sub] })
+  assert.equal(result.closeParent, true)
+  assert.equal(result.patch.subitems[0].status, 'Done')
+  for (const keep of [{ ...sub, id: 'manual' }, { ...sub, source: 'manual' }, { ...sub, statusOverride: 'active' },
+    { ...sub, status: 'Done', endDate: '2027-01-13' }, { ...sub, endDate: null }]) {
+    assert.equal(check({ ...legacy, subitems: [sub, keep] }).closeParent, false)
+  }
+  assert.equal(check({ ...legacy, extra: { datesOverride: true }, subitems: [sub] }).closeParent, false)
+})
 
 test('only meetings older than three full days are closed', () => {
   assert.equal(check(parent).patch.status, 'Done')
@@ -51,14 +64,67 @@ test('only old meeting occurrences close and a future occurrence keeps its paren
   assert.equal(check({ ...parent, subitems: [occurrence] }).closeParent, true)
 })
 
+test('Home never reminds Menno about a meeting he has checked off even if its team status is active', () => {
+  const home = read('app/page.tsx')
+  const impl = home.slice(home.indexOf('function projectDoneFor('), home.indexOf('\ntype SectionId'))
+  const { projectDoneFor } = load(`import { loadPersonalCompletion, completionTargetForProject } from 'states'\nexport ${impl}`, {
+    states: {
+      loadPersonalCompletion: (target, userId) => ({ done: userId === 'menno' && target.subitemId === 'marije' }),
+      completionTargetForProject: () => null,
+    },
+  })
+  const project = { board: 'yoko', id: 'yoko__meeting__si4', completionParentItemId: 'meeting', completionSubitemId: 'marije', status: 'working' }
+  assert.equal(projectDoneFor(project, 'menno'), true)
+  assert.equal(projectDoneFor(project, 'odette'), false)
+  assert.match(home, /done: projectDoneFor\(c.project, shownMemberId/)
+  assert.match(home, /behindSchedule = memberId[\s\S]*?\.filter\(p => !projectDoneFor\(p, memberId\)\)/)
+})
+
 test('manual meeting classification, leave and explicit overrides are respected', () => {
   assert.equal(check({ ...parent, source: 'manual' }).closeParent, true)
   assert.equal(check({ ...parent, source: 'manual', name: 'Brainstorm' }, new Map([['yoko__m', 'meeting']])).closeParent, true)
   assert.equal(check({ ...parent, name: 'Michel jarig!' }).closeParent, false)
+  assert.equal(check({ ...parent, name: 'Michel jarig!', subitems: [occurrence] }).changedSubs.length, 0)
+  assert.equal(check({ ...parent, subitems: [occurrence] }, new Map([['yoko__m', 'vrij']])).changedSubs.length, 0)
   assert.equal(check(parent, new Map(), 'Vrij').closeParent, false)
   assert.equal(check({ ...parent, status: 'Stuck' }).closeParent, false)
   assert.equal(check({ ...parent, extra: { statusOverride: 'active' } }).closeParent, false)
   assert.equal(check({ ...parent, source: 'manual', extra: { autoFinishedMeetingDate: parent.end_date } }).closeParent, false)
+})
+
+test('a capped database scan skips inactive agendas, preserved Vrij overrides and concurrent changes', async () => {
+  const rows = ['a','b','c','d'].map(id => ({
+    ...parent, id, group_id: 'g', updated_at: 'revision1', source: 'manual', status: 'Working on...',
+  }))
+  const tables = {
+    boards: [{ id: 'yoko' }],
+    board_groups: [{ id: 'g', name: 'Meetings', board_id: 'yoko' }, { id: 'gone', name: 'Meetings', board_id: 'retired' }],
+    workload_categories: [{ item_id: 'yoko__a', category: 'meeting' }, { item_id: 'yoko__d', category: 'vrij' }],
+    board_items: [rows[0], { ...rows[1], board_id: 'retired', group_id: 'gone' }, ...rows.slice(2)],
+  }
+  const attempts = [], logs = []
+  const db = { from(table) {
+    let order, gt, fields = {}, changed
+    return {
+      select() { return this }, order(k) { order = k; return this }, limit() { return this },
+      is() { return this }, eq(k, v) { fields[k] = v; return this }, gt(k, v) { gt = v; return this },
+      update(p) { changed = p; return this },
+      async maybeSingle() {
+        assert.deepEqual(fields, { id: fields.id, board_id: 'yoko', group_id: 'g', updated_at: 'revision1' })
+        assert.equal(changed.status, 'Done')
+        attempts.push(fields.id)
+        // A colleague edited row c after the SELECT.
+        return { data: fields.id === 'c' ? null : { id: fields.id } }
+      },
+      async insert(entry) { logs.push(entry); return {} },
+      then(resolve) { resolve({ data: tables[table].filter(r => !gt || r[order] > gt).slice(0, 1) }) },
+    }
+  } }
+  const result = await finishPastMeetings(db, new Date('2026-12-03T11:00:00Z'))
+  assert.deepEqual(attempts, ['a', 'c'])
+  assert.equal(result.items, 1)
+  assert.equal(result.conflicts, 1)
+  assert.equal(logs.length, 1)
 })
 
 test('legacy production still records meeting completion without activity metadata', async () => {

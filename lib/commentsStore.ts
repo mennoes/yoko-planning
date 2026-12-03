@@ -37,6 +37,7 @@ export function toggleReaction(reply: CommentReply, emoji: string, memberId: str
 const KEY        = 'yoko-comments'
 const EVENT_NAME = 'yoko-comments-update'
 let memoryOnly: { raw: string | null; comments: CommentThread[] } | null = null
+let recoveryRaw: string | null = null
 
 /** Laat alle open schermen hun afgeleide comment-/taakstatus opnieuw lezen. */
 export function notifyCommentsUpdate(contextId?: string): void {
@@ -66,6 +67,10 @@ function writeCache(all: CommentThread[], contextId?: string) {
   if (typeof window === 'undefined') return
   commentRevision++
   try {
+    if (recoveryRaw !== null && localStorage.getItem(KEY) === recoveryRaw) {
+      localStorage.setItem(`${KEY}-unverified-${Date.now()}`, recoveryRaw)
+    }
+    recoveryRaw = null
     localStorage.setItem(KEY, JSON.stringify(all))
     memoryOnly = null
   } catch {
@@ -210,9 +215,10 @@ async function refreshComments(userId: string): Promise<boolean> {
   if (data.length === 0 && !previous && loadAllComments().length) {
     // An empty server is not permission to republish old personal Done
     // events or comments. Keep the legacy snapshot locally for recovery.
-    try {
-      localStorage.setItem(`${KEY}-unverified-${Date.now()}`, JSON.stringify(loadAllComments()))
-    } catch { return false }
+    // Keep the old bytes recoverable even if a separate backup will not
+    // fit. writeCache then leaves them untouched and publishes the confirmed
+    // personal checkboxes in memory rather than displaying old ticks.
+    recoveryRaw = cachedAtStart ?? null
   }
   commentSnapshot = { userId, rows: new Map(data.map(row => [row.id, row])) }
   lastRemoteRefreshAt = Date.now()

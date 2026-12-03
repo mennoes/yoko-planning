@@ -4,6 +4,9 @@ import { supabase } from './supabase'
 
 let cachedUserId: string | null | undefined  // undefined = not yet checked
 
+// Synchronous reads from a tab-only snapshot must never cross accounts.
+export function knownSyncUserId(): string | null | undefined { return cachedUserId }
+
 export async function getCurrentUserId(): Promise<string | null> {
   if (!supabase) return null
   if (cachedUserId !== undefined) return cachedUserId

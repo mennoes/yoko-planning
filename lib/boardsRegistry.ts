@@ -296,7 +296,7 @@ export function onBoardsRegistryUpdate(handler: () => void): () => void {
   return () => window.removeEventListener(UPDATE_EVENT, handler)
 }
 
-type Row = { id: string; name: string; emoji: string | null; color: string | null; columns: ColumnDef[] | null; position: number | null }
+type Row = { id: string; name: string; emoji: string | null; color: string | null; columns?: ColumnDef[] | null; position: number | null }
 
 let refreshAgain = false
 export function pullBoardsFromRemote(afterChange = false): Promise<boolean> {
@@ -329,14 +329,21 @@ async function refreshBoardsFromRemote(): Promise<boolean> {
   if (!await getCurrentUserId()) return false
   const { data, error } = await supabase
     .from('boards')
-    .select('id, name, emoji, color, columns, position')
+    // Schema 0002 has board names but no `columns`; explicitly selecting
+    // that optional field rejects *every* row, including its current name.
+    // Read the board metadata as it exists, for both schema versions.
+    .select('*')
     .order('position', { ascending: true })
   if (error || !data || revision !== localRevision) return false
 
   // Een geslaagde online lijst is gezaghebbend, óók als die leeg is.
   // Een leesactie mag nooit een verdwenen agenda opnieuw aanmaken.
   const boards: BoardConfig[] = (data as Row[]).map(r => {
-    const columns = columnWrites.has(r.id) ? getBoardConfig(r.id)?.columns ?? displayColumns(r.id, r.columns) : displayColumns(r.id, r.columns)
+    const localColumns = getBoardConfig(r.id)?.columns
+    const layout = r.columns === undefined
+      ? (localColumns?.length ? localColumns : FALLBACK.find(b => b.id === r.id)?.columns ?? defaultColumnsForNewBoard())
+      : r.columns
+    const columns = displayColumns(r.id, columnWrites.has(r.id) ? localColumns ?? layout : layout)
     return { id: r.id, name: r.name ?? r.id, emoji: r.emoji ?? '📋', color: r.color ?? '#888', columns }
   })
   const next = JSON.stringify(boards)

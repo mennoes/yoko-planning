@@ -12,6 +12,7 @@
 
 import { NextRequest } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
+import { finishPastMeetingsOnSync } from '@/lib/finishPastMeetings'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -49,6 +50,8 @@ async function run(req: NextRequest) {
     activityPruned:  row?.activity_pruned  ?? 0,
     itemsPurged:     row?.items_purged     ?? 0,
     groupsPurged:    row?.groups_purged    ?? 0,
-    finishedMeetings: null, // Automatic completion is paused.
+    // Never start a cross-board write on an unauthenticated request, even
+    // on legacy installations where the existing retention RPC is public.
+    finishedMeetings: secret ? await finishPastMeetingsOnSync(supabaseAdmin) : null,
   })
 }

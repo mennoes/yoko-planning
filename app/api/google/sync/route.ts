@@ -16,7 +16,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const results = await syncCalendarsForUser(supabaseAdmin, data.user.id)
-    // Pause automatic completion while missing agenda entries are investigated.
+    // Closing historical meetings runs in authenticated daily maintenance,
+    // not as a global side effect of refreshing one person's calendar.
     return Response.json({ ok: true, results, finishedMeetings: null })
   } catch (e) {
     return Response.json({ ok: false, error: String(e).slice(0, 200) }, { status: 500 })

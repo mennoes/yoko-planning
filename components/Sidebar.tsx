@@ -294,7 +294,8 @@ function SectionBlock({
     setOpenRaw(prev => {
       const v = typeof next === 'function' ? next(prev) : next
       if (typeof window !== 'undefined') {
-        localStorage.setItem(openStorageKey, v ? '1' : '0')
+        // Opening the menu must still work when the offline cache is full.
+        try { localStorage.setItem(openStorageKey, v ? '1' : '0') } catch {}
       }
       return v
     })
