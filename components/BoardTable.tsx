@@ -61,6 +61,7 @@ import { mergeDetailPatch } from '@/lib/boardItemPatch'
 import { sortSubitems, type AgendaSort } from '@/lib/sortSubitems'
 import { moveTimelineItem } from '@/lib/moveTimelineItem'
 import { splitCompletedArchive } from '@/lib/completedArchive'
+import { googleMeetingArchiveCutoff, isPastGoogleMeeting } from '@/lib/googleMeetingArchive'
 import { itemRollupHours } from '@/lib/itemHours'
 import { prepareItemForGroupMove } from '@/lib/groupMove'
 import { suggestSubitemPlans, type SuggestedDateRange, type SuggestedSubitemPlan } from '@/lib/subitemDateSuggestions'
@@ -1781,8 +1782,10 @@ function SubitemRows({ subitems, cols, gridTemplate, rail, suggestedPlans, selec
   reorderOne: (draggedId: string, targetId: string) => void
 }) {
   const [doneOpen, setDoneOpen] = useState(false)
-  const active = subitems.filter(s => s.status !== 'Done')
-  const done   = subitems.filter(s => s.status === 'Done')
+  const cutoff = googleMeetingArchiveCutoff(new Date())
+  const isDone = (s: SubItem) => s.status === 'Done' || isPastGoogleMeeting(s, cutoff)
+  const active = subitems.filter(s => !isDone(s))
+  const done   = subitems.filter(isDone)
   // 'Laatste' = bepaalt of de verticale connector na deze rij doorloopt.
   // Wanneer Done bestaat is de Done-header de laatste; anders de laatste
   // actieve rij. Bij geopende Done is de laatste done-rij de finale.
@@ -3714,10 +3717,13 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
   // per definitie een archief-groep — daar juist NIET verbergen, anders
   // toont die groep standaard niks.
   const isDoneGroup = group.name.toLowerCase().trim().startsWith('done')
-  const currentItems  = renderItems.filter(i => i.id === openRequest?.id || (!isOpkomendItem(i) && (isDoneGroup || i.status !== 'Done')))
-  const doneItems     = isDoneGroup ? [] : renderItems.filter(i => i.id !== openRequest?.id && !isOpkomendItem(i) && i.status === 'Done')
+  const now = new Date()
+  const cutoff = googleMeetingArchiveCutoff(now)
+  const isDone = (i: BoardItem) => i.status === 'Done' || isPastGoogleMeeting(i, cutoff)
+  const currentItems  = renderItems.filter(i => i.id === openRequest?.id || (!isOpkomendItem(i) && (isDoneGroup || !isDone(i))))
+  const doneItems     = isDoneGroup ? [] : renderItems.filter(i => i.id !== openRequest?.id && !isOpkomendItem(i) && isDone(i))
   const opkomendItems = renderItems.filter(i => i.id !== openRequest?.id && isOpkomendItem(i))
-  const { recent: recentDoneItems, older: olderDoneItems } = splitCompletedArchive(doneItems, item => itemDatums(item).endDate, new Date(), !sortBy)
+  const { recent: recentDoneItems, older: olderDoneItems } = splitCompletedArchive(doneItems, item => itemDatums(item).endDate, now, !sortBy)
   const [olderDoneOpen, setOlderDoneOpen] = useState(false)
   const [opkomendOpen, setOpkomendOpen] = useState(false)
   const [doneOpen, setDoneOpen] = useState(false)

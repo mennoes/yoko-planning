@@ -14,6 +14,7 @@ import {
   historicalOccurrencesOnly,
 } from './googleMeetingHistory'
 import { RECURRING_MEETING_FUTURE_DAYS } from './recurringMeetingWindow'
+import { googleMeetingArchiveCutoff, isOldGoogleMeetingDate } from './googleMeetingArchive'
 
 // Map @studioyoko.nl emails → member-id, opgebouwd uit een unie van
 // team.json (statische seed) ÉN public.team_members (live tabel) zodat
@@ -546,14 +547,13 @@ async function ensureMeetingsGroup(
   admin:   SupabaseClient,
   boardId: string,
 ): Promise<string> {
-  // Inclusief soft-deleted groepen — anders maken we per ongeluk 'n nieuwe
-  // groep terwijl er een in de prullenbak staat, of geven items een soft-
-  // deleted group_id (de UI filtert die weg → onzichtbare items).
-  const { data: rows } = await admin
-    .from('board_groups').select('id, name, deleted_at, position')
-    .eq('board_id', boardId)
+  // Select a default for new meetings, without reviving or merging groups.
+  const { data: rows, error } = await admin
+    .from('board_groups').select('id, name, position')
+    .eq('board_id', boardId).is('deleted_at', null)
     .order('position', { ascending: true })
-  const groups = (rows as { id: string; name: string; deleted_at: string | null; position: number | null }[] | null) ?? []
+  if (error) throw new Error(`Meetings-groep laden mislukt: ${error.message}`)
+  const groups = rows ?? []
   const norm = (s: string) => s.toLowerCase().trim()
   // Verzamel ALLE meeting-achtige groepen (kan in praktijk meerdere zijn na
   // historische splits: 'Meetings' + 'Meetings & doorlopend' + 'Doorlopend'…).
@@ -567,41 +567,17 @@ async function ensureMeetingsGroup(
   if (matches.length > 0) {
     // Canonicale keuze: 'Meetings & doorlopend' wint van 'Meetings' wint
     // van 'Doorlopend'. Bij gelijke prioriteit pakken we de eerste in
-    // position-volgorde. Active boven soft-deleted.
+    // position-volgorde.
     const rank = (n: string) =>
       n === 'meetings & doorlopend' || n === 'meetings en doorlopend' ? 0
       : n === 'meetings' ? 1
       : n === 'doorlopend' ? 2 : 3
-    const sorted = matches.slice().sort((a, b) => {
-      // active eerst, daarna op rank, daarna position
-      const aDead = a.deleted_at ? 1 : 0
-      const bDead = b.deleted_at ? 1 : 0
-      if (aDead !== bDead) return aDead - bDead
+    const sorted = matches.sort((a, b) => {
       const rA = rank(norm(a.name)); const rB = rank(norm(b.name))
       if (rA !== rB) return rA - rB
       return (a.position ?? 0) - (b.position ?? 0)
     })
-    const canonical = sorted[0]
-    if (canonical.deleted_at) {
-      await admin.from('board_groups').update({ deleted_at: null }).eq('id', canonical.id)
-    }
-    // Items uit de óverige meeting-groepen migreren naar de canonical. Zo
-    // krimpt 't bord automatisch terug naar één meeting-bucket bij
-    // elke sync waarin er meerdere bestaan. De duplicate groepen worden
-    // soft-deleted zodat ze uit de UI verdwijnen maar in de prullenbak
-    // terug te halen zijn als 't toch onbedoeld was.
-    const duplicates = sorted.slice(1).filter(d => d.id !== canonical.id)
-    if (duplicates.length > 0) {
-      const dupIds = duplicates.map(d => d.id)
-      await admin.from('board_items')
-        .update({ group_id: canonical.id })
-        .in('group_id', dupIds)
-      await admin.from('board_groups')
-        .update({ deleted_at: new Date().toISOString() })
-        .in('id', dupIds)
-        .is('deleted_at', null)
-    }
-    return canonical.id
+    return sorted[0].id
   }
 
   const { data: posRows } = await admin
@@ -680,26 +656,6 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
     return gid
   }
 
-  // Legacy Opkomend/Toekomstig-groepen opruimen: items terug naar de
-  // Meetings-groep migreren, dan de losse Opkomend-groep soft-deleten.
-  // De client rendert 'Opkomend' nu als in-line subsectie binnen Meetings
-  // & doorlopend zelf — geen aparte database-groep meer nodig.
-  const opkomendCleaned = new Set<string>()
-  async function cleanupLegacyOpkomend(boardId: string): Promise<void> {
-    if (opkomendCleaned.has(boardId)) return
-    opkomendCleaned.add(boardId)
-    const { data: rows } = await admin
-      .from('board_groups').select('id, name, deleted_at')
-      .eq('board_id', boardId)
-      .is('deleted_at', null)
-    const groups = (rows as { id: string; name: string; deleted_at: string | null }[] | null) ?? []
-    const opkomendGroups = groups.filter(g => isOpkomendName(g.name))
-    if (opkomendGroups.length === 0) return
-    const meetingsGid = await getMeetingsGroupFor(boardId)
-    const ids = opkomendGroups.map(g => g.id)
-    await admin.from('board_items').update({ group_id: meetingsGid }).in('group_id', ids)
-    await admin.from('board_groups').update({ deleted_at: new Date().toISOString() }).in('id', ids)
-  }
   void ensureToekomstigGroup
   void updateOpkomendCount
 
@@ -802,6 +758,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
   }
 
   const now     = new Date()
+  const archiveCutoff = googleMeetingArchiveCutoff(now)
   const timeMin = new Date(now.getTime() - WINDOW_DAYS_PAST   * 86400000).toISOString()
   const timeMax = new Date(now.getTime() + WINDOW_DAYS_FUTURE * 86400000).toISOString()
   const events  = await listEvents(accessToken, cal.calendar_id, timeMin, timeMax)
@@ -996,6 +953,14 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
   const upserts: Record<string, unknown>[] = []
 
   for (const [groupKey, instances] of groupedByRec) {
+    const historyOnly = instances.every(ev => {
+      const { start, end } = eventDates(ev)
+      return isOldGoogleMeetingDate(end ?? start, archiveCutoff)
+    })
+    // The long lookback is for reconstructing occurrences of ongoing series.
+    // Don't backfill or revive a standalone row or a whole series that has ended.
+    // Keep existing history as-is, including its group and its booked hours.
+    if (historyOnly) continue
     const routingEvents = [...instances].sort((a, b) => (eventDates(a).start ?? '').localeCompare(eventDates(b).start ?? ''))
     const route = routeGoogleMeeting(routingEvents, rules, availableBoards)
     const meetingName = [...routingEvents].reverse().find(e => e.summary?.trim())?.summary?.trim() ?? '(geen titel)'
@@ -1025,7 +990,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
       if (alreadyPlaced) updated++; else added++
       continue
     }
-    if (instances.length === 1) {
+    if (instances.length === 1 && !instances[0].recurringEventId) {
       // Single, non-recurring event
       const ev = instances[0]
       const { start, end } = eventDates(ev)
@@ -1754,25 +1719,10 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
   // verlies meer.
 
   await admin.from('google_calendars').update({ last_sync_at: new Date().toISOString() }).eq('id', cal.id)
-  // Legacy Opkomend/Toekomstig-groepen opruimen voor alle borden die
-  // deze sync heeft aangeraakt. Client rendert Opkomend nu als in-line
-  // subsectie binnen de Meetings-groep zelf.
-  const touchedBoards = new Set<string>()
-  for (const u of upserts) {
-    const b = u.board_id
-    if (typeof b === 'string') touchedBoards.add(b)
-  }
-  for (const boardId of touchedBoards) {
-    try { await cleanupLegacyOpkomend(boardId) } catch {}
-  }
   return { added, updated, removed }
 }
 
 export async function syncCalendarsForUser(admin: SupabaseClient, userId: string) {
-  // Eerst bestaande verkeerd-geroute Omdenken-events corrigeren. Daarna ziet
-  // dezelfde sync ze al op hun definitieve bord en kan Yoko ze niet terughalen.
-  await routeLegacyOmdenkenItems(admin)
-
   // Eenmalige opruim: oude auto-geleerde routing-regels met een te-kort
   // pattern (< 8 chars) verwijderen. Die ontstonden vóór de bijgewerkte
   // drempel en sleepten via substring-match onbedoeld events mee naar
