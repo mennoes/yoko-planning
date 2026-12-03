@@ -33,11 +33,22 @@ test('manual Google meeting placement remains in the Done group', () => {
   assert.equal(result[0].items.length, 0)
 })
 
-test('legacy unlocked Google meetings are still repaired to Meetings', () => {
+test('old Google meetings without a known original group stay in Done', () => {
   const result = autoMoveDoneItems([
     { id: 'meetings', name: 'Meetings', items: [] },
     { id: 'done', name: 'Done', items: [{ id: 'meet-1', name: 'Google Meet', source: 'google', status: 'Done' }] },
   ])
+  assert.equal(result[0].items.length, 0)
+  assert.equal(result[1].items[0].id, 'meet-1')
+})
+
+test('old Google meetings with a recorded original group can still return there', () => {
+  const result = autoMoveDoneItems([
+    { id: 'project', name: 'Project', items: [] },
+    { id: 'meetings', name: 'Meetings', items: [] },
+    { id: 'done', name: 'Done', items: [{ id: 'meet-1', name: 'Google Meet', source: 'google', status: 'Done', originGroupId: 'project' }] },
+  ])
   assert.equal(result[0].items[0].id, 'meet-1')
   assert.equal(result[1].items.length, 0)
+  assert.equal(result[2].items.length, 0)
 })

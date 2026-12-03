@@ -6,27 +6,18 @@
 // Wat 'ie wel nog doet: eenmalig herstel van items die door de OUDE
 // (verwijderde) auto-move-logica al in zo'n Done-groep terecht waren
 // gekomen — teruggezet naar hun oorspronkelijke groep (via de bewaarde
-// originGroupId), of voor Google-items zonder die tag naar de bord's
-// Meetings & doorlopend-groep, wat de logische thuis-groep is voor elke
-// gesyncte meeting ongeacht status. Items zonder aanknopingspunt (geen
-// originGroupId, geen Google-herkomst) laten we met rust — gokken naar de
-// verkeerde groep is erger dan even laten staan.
+// originGroupId). Zonder bekende herkomst is Done een geldige plaatsing:
+// de sync mag niet gokken in welke actieve groep de afspraak thuishoort.
 //
 // Idempotent: een tweede pass op een al-herstelde staat verandert niks.
 
 import type { BoardGroup, BoardItem } from './boards'
 import { isDoneGroupName } from './groupMove'
 
-function isMeetingsGroupName(name: string): boolean {
-  const n = name.toLowerCase().trim()
-  return n === 'meetings & doorlopend' || n === 'meetings en doorlopend' || n === 'meetings' || n === 'doorlopend'
-}
-
 export function autoMoveDoneItems(next: BoardGroup[]): BoardGroup[] {
   const doneGroups = next.filter(g => isDoneGroupName(g.name))
   if (doneGroups.length === 0) return next
   const doneGroupIds = new Set(doneGroups.map(g => g.id))
-  const meetingsGroup = next.find(g => isMeetingsGroupName(g.name) && !doneGroupIds.has(g.id))
 
   const restorations: Array<{ item: BoardItem; targetGroupId: string }> = []
 
@@ -43,9 +34,7 @@ export function autoMoveDoneItems(next: BoardGroup[]): BoardGroup[] {
       }
       const originId = (i as { originGroupId?: string }).originGroupId
       const originAlive = originId && next.some(g2 => g2.id === originId && !doneGroupIds.has(g2.id))
-      const target = originAlive
-        ? originId!
-        : (i.source === 'google' && meetingsGroup ? meetingsGroup.id : null)
+      const target = originAlive ? originId : null
       if (!target) { keep.push(i); continue }
       const { originGroupId: _drop, ...clean } = i as BoardItem & { originGroupId?: string }
       void _drop
