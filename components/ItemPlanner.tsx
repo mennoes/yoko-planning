@@ -22,6 +22,7 @@ import { useTeam } from './TeamContext'
 
 import { PlanTimeline } from './PlanTimeline'
 import { planToBoardItem, type AiItemPlan } from '@/lib/aiPlan'
+import { isWeekendDeadline, weekendDeadlineMessage } from '@/lib/changeDeadline'
 import {
   planUitSjabloon, verdeelWerkdagen, stappenNaarTekst, tekstNaarStappen, SJABLONEN,
   UREN_PER_DAG, werkdagenIn,
@@ -154,7 +155,8 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
   function vulVelden(uit: { naam: string | null; deadline: string | null; stappen: Array<{ naam: string; dagen: number }> }, hoe: string, extra = '') {
     const gevonden: string[] = []
     if (uit.naam && !klusNaam.trim()) { setKlusNaam(uit.naam); gevonden.push('een naam') }
-    if (uit.deadline) { setDeadline(uit.deadline); gevonden.push('een datum') }
+    if (isWeekendDeadline(uit.deadline)) setFout(weekendDeadlineMessage)
+    else if (uit.deadline) { setDeadline(uit.deadline); gevonden.push('een datum') }
     if (uit.stappen.length > 0) {
       setStappenTekst(stappenNaarTekst(uit.stappen))
       gevonden.push(`${uit.stappen.length} stappen`)
@@ -254,6 +256,9 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
     let teller = Date.now()
     const ownedPlan = tab === 'sjabloon' ? {...plan, ownerIds: projectOwners, subitems: plan.subitems.map((sub, index) => ({...sub, ownerIds: stepOwners[index] ?? projectOwners}))} : plan
     const item = applyClientMoments({ ...planToBoardItem(ownedPlan, () => String(teller++)), deadline },clientMoments,tab==='sjabloon'&&sjabloonId==='explainer')
+    if (isWeekendDeadline(item.deadline) || item.subitems?.some(s => isWeekendDeadline(s.deadline))) {
+      setFout(weekendDeadlineMessage); return
+    }
     // Ook wanneer de gebruiker het voorstel eerst controleert of bijwerkt,
     // blijft zichtbaar dat ChatGPT de basis heeft gemaakt. Dit attribuut
     // wordt alleen gebruikt voor de aanmaakregel in het logboek; ChatGPT
@@ -341,7 +346,7 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
               <label style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 Deadline
                 <div style={{ marginTop: 4 }}>
-                  <DatumVeld value={deadline} onChange={value => updateSteps(steps, null, value)} ariaLabel="Deadline"
+                  <DatumVeld deadlineOnly value={deadline} onChange={value => updateSteps(steps, null, value)} ariaLabel="Deadline"
                     style={{ ...vak, width: '100%' }} />
                 </div>
               </label>

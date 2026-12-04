@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation'
 import { BOARD_COLORS } from '@/lib/workload'
 import { staticAvatarUrl } from '@/lib/avatarAssets'
 import { UREN_PER_DAG } from '@/lib/sjabloonPlan'
+import { hoursInSelectedRange } from '@/lib/workdayHours'
 import { DatumVeld } from '@/components/DatumVeld'
 
 const nlNumber = new Intl.NumberFormat('nl-NL', { maximumFractionDigits: 1 })
@@ -70,21 +71,6 @@ function monthEnd(d: Date): string {
 }
 function addMonths(d: Date, n: number): Date {
   return new Date(d.getFullYear(), d.getMonth() + n, 1)
-}
-
-function hoursInSelectedRange(start: string | null, end: string | null, hours: number, from: string, until: string): number {
-  if (!start || hours <= 0) return 0
-  const s = new Date(`${start}T00:00:00`)
-  const e = new Date(`${end ?? start}T00:00:00`)
-  if (e < s) return 0
-  const rangeStart = from ? new Date(`${from}T00:00:00`) : s
-  const rangeEnd = until ? new Date(`${until}T23:59:59`) : e
-  const overlapStart = s > rangeStart ? s : rangeStart
-  const overlapEnd = e < rangeEnd ? e : rangeEnd
-  if (overlapEnd < overlapStart) return 0
-  const totalDays = Math.round((e.getTime() - s.getTime()) / 86400000) + 1
-  const overlapDays = Math.round((overlapEnd.getTime() - overlapStart.getTime()) / 86400000) + 1
-  return hours * (overlapDays / Math.max(1, totalDays))
 }
 
 function ShareOwnerAvatar({ owner }: { owner: ShareOwner }) {

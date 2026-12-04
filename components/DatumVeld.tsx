@@ -8,11 +8,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { naarIso, naarNl } from '@/lib/datumInvoer'
+import { isWeekendDeadline, weekendDeadlineMessage } from '@/lib/changeDeadline'
+import { useUndo } from './UndoContext'
 import { IconAgenda } from './Icon'
 import SingleDateCalendar from './SingleDateCalendar'
 
 export function DatumVeld({
-  value, onChange, disabled, style, ariaLabel, title, autoFocus, onBlur, min,
+  value, onChange, disabled, style, ariaLabel, title, autoFocus, onBlur, min, deadlineOnly = false,
 }: {
   /** ISO: 'jjjj-mm-dd', of leeg. */
   value: string | null | undefined
@@ -24,7 +26,14 @@ export function DatumVeld({
   autoFocus?: boolean
   onBlur?: () => void
   min?: string
+  deadlineOnly?: boolean
 }) {
+  const { showToast } = useUndo()
+  function invalidDeadline(iso: string | null) {
+    if (!deadlineOnly || !isWeekendDeadline(iso)) return false
+    showToast(weekendDeadlineMessage, 7500)
+    return true
+  }
   const [concept, setConcept] = useState(() => naarNl(value))
   const [bezig, setBezig] = useState(false)
   const [kalenderOpen, setKalenderOpen] = useState(false)
@@ -44,7 +53,7 @@ export function DatumVeld({
     const iso = naarIso(tekst)
     // Niet te lezen? Zet terug wat er stond; een veld leeggooien omdat
     // iemand zich vertikt is erger dan niets doen.
-    if (!iso) { setConcept(naarNl(value)); return }
+    if (!iso || (iso !== value && invalidDeadline(iso))) { setConcept(naarNl(value)); return }
     setConcept(naarNl(iso))
     if (iso !== (value ?? null)) onChange(iso)
   }
@@ -60,7 +69,7 @@ export function DatumVeld({
         onChange={event => setConcept(event.target.value)}
         onBlur={() => { setBezig(false); bevestig(concept); onBlur?.() }}
         onKeyDown={event => {
-          if (event.key === 'Enter') { event.currentTarget.blur() }
+          if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
           if (event.key === 'Escape') { setConcept(naarNl(value)); setBezig(false); event.currentTarget.blur() }
         }}
         style={{ minWidth: 0, ...style }} />
@@ -85,6 +94,7 @@ export function DatumVeld({
           {kalenderOpen && <SingleDateCalendar anchor={kalenderKnop} value={value ?? null} min={min}
             onClose={sluitKalender}
             onChange={date => {
+              if (invalidDeadline(date)) return
               setConcept(naarNl(date))
               onChange(date)
             }} />}

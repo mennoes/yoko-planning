@@ -1,4 +1,6 @@
 import { NextRequest } from 'next/server'
+import { hoursInSelectedRange } from '@/lib/workdayHours'
+import { lokaleIso } from '@/lib/timelineCols'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { signShare, validShare } from '@/lib/shareToken'
 import { randomUUID } from 'node:crypto'
@@ -6,7 +8,6 @@ import { groupsToProjects, type Project } from '@/lib/workload'
 import type { BoardGroup, BoardItem, SubItem } from '@/lib/boards'
 import teamData from '@/data/team.json'
 import { TEAM_PHOTO_META_PREFIX } from '@/lib/teamMemberIdentity'
-
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
@@ -89,23 +90,6 @@ const NL_MONTHS_FULL = [
   'juli', 'augustus', 'september', 'oktober', 'november', 'december',
 ]
 
-// Verdeelt `hours` gelijk over elke kalenderdag tussen start en end
-// (inclusief), en telt de dagen die in `from`..`to` vallen op bij de
-// teruggegeven som. Zelfde model als lib/workload.ts: 10u over 10 dagen
-// = 1u/dag, ongeacht weekend — simpel en voorspelbaar voor een klant.
-function hoursInRange(start: string, end: string, hours: number, from: Date, to: Date): number {
-  if (hours <= 0) return 0
-  const s = new Date(start); s.setHours(0, 0, 0, 0)
-  const e = new Date(end);   e.setHours(0, 0, 0, 0)
-  if (e < s) return 0
-  const totalDays = Math.round((e.getTime() - s.getTime()) / 86400000) + 1
-  const rate = hours / totalDays
-  const overlapStart = s > from ? s : from
-  const overlapEnd   = e < to   ? e : to
-  if (overlapEnd < overlapStart) return 0
-  const overlapDays = Math.round((overlapEnd.getTime() - overlapStart.getTime()) / 86400000) + 1
-  return rate * overlapDays
-}
 
 function monthBounds(offset: number): { from: Date; to: Date; key: string; label: string; isCurrent: boolean } {
   const now = new Date()
@@ -128,7 +112,8 @@ function computeMonthlyHours(projects: Project[]): MonthlyHours[] {
   })
   return [-1, 0, 1].map(offset => {
     const { from, to, key, label, isCurrent } = monthBounds(offset)
-    const hours = sources.reduce((sum, src) => sum + hoursInRange(src.start, src.end, src.hours, from, to), 0)
+    const first = lokaleIso(from), last = lokaleIso(to)
+    const hours = sources.reduce((sum, src) => sum + hoursInSelectedRange(src.start, src.end, src.hours, first, last), 0)
     return { key, label, isCurrent, hours: Math.round(hours * 10) / 10 }
   })
 }

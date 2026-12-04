@@ -68,9 +68,9 @@ export function UndoProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ pushUndo, clearUndo, showToast }}>
       {children}
       {toast && (
-        <div style={{
+        <div role="status" style={{
           position: 'fixed', bottom: 20, right: 20,
-          zIndex: 9500,
+          zIndex: 15000,
           background: 'var(--bg-card)', border: '1px solid var(--border)',
           borderRadius: 10, padding: '10px 14px',
           display: 'flex', alignItems: 'center', gap: 12,

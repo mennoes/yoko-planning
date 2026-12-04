@@ -1338,6 +1338,7 @@ function WeekTimeGrid({ onDeadlineChange, cols, projects, isMemberVisible, membe
       if (p.endDate && p.startDate && p.endDate !== p.startDate) {
         const s = new Date(p.startDate); const e = new Date(p.endDate)
         for (let d = new Date(s); d <= e; d.setDate(d.getDate() + 1)) {
+          if (d.getDay() === 0 || d.getDay() === 6) continue
           const iso = localIso(d)
           timed.push({ ...p, id: `${p.id}__day_${iso}`, startDate: iso, endDate: iso } as Project)
         }
@@ -1360,6 +1361,8 @@ function WeekTimeGrid({ onDeadlineChange, cols, projects, isMemberVisible, membe
     // zou een 40u-project dat van maandag t/m vrijdag loopt als één
     // 8u-blok op maandag verschijnen i.p.v. uitgesmeerd over de week.
     if (p.estHours > 0 && p.startDate && (!p.endDate || p.endDate === p.startDate)) {
+      const day = new Date(p.startDate + 'T12:00:00').getDay()
+      if (day === 0 || day === 6) { allDay.push(p); continue }
       const dur = Math.max(0.25, Math.min(8, p.estHours))
       const endH = 9 + Math.floor(dur)
       const endM = Math.round((dur - Math.floor(dur)) * 60)
@@ -1378,6 +1381,7 @@ function WeekTimeGrid({ onDeadlineChange, cols, projects, isMemberVisible, membe
       const s = new Date(p.startDate!)
       const e = p.endDate ? new Date(p.endDate) : new Date(p.startDate!)
       for (let d = new Date(s); d <= e; d.setDate(d.getDate() + 1)) {
+        if (d.getDay() === 0 || d.getDay() === 6) continue
         const iso = localIso(d)
         timed.push({
           ...p,
@@ -3737,7 +3741,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
           <Row label="Deadline">
             {/* Stond hier alleen als er al een deadline was, en dan nog
                 alleen om naar te kijken. Op de agenda vul je 'm gewoon in. */}
-            <DatumVeld value={(rawItem?.deadline as string | undefined) ?? null}
+            <DatumVeld deadlineOnly value={(rawItem?.deadline as string | undefined) ?? null}
               ariaLabel="Deadline"
               onChange={iso => commit({ deadline: iso })}
               style={{ ...dateInput, width: 150 }} />
@@ -4248,7 +4252,7 @@ function NewItemPopup({ onClose, onCreate, defaultMemberId, defaultStart, defaul
               <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} style={popupSelect} />
             </label>
             <label style={popupLabel}>Deadline
-              <DatumVeld value={deadline} ariaLabel="Deadline" onChange={v => setDeadline(v ?? '')} style={popupSelect} />
+              <DatumVeld deadlineOnly value={deadline} ariaLabel="Deadline" onChange={v => setDeadline(v ?? '')} style={popupSelect} />
             </label>
           </div>
 

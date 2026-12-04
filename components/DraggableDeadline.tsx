@@ -2,8 +2,11 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react'
 import {createPortal} from 'react-dom'
 import DeadlineFlag from './DeadlineFlag'
+import { isWeekendDeadline, weekendDeadlineMessage } from '@/lib/changeDeadline'
+import { useUndo } from './UndoContext'
 export default function DraggableDeadline({date,subitem,label,xForDate,onChange,onOpen,style}:{date:string;subitem:boolean;label:string;xForDate:(date:string)=>number|null;onChange?:(date:string)=>void;onOpen:()=>void;style:CSSProperties}){
  const [preview,setPreview]=useState<string|null>(null)
+ const {showToast}=useUndo()
  const [hover,setHover]=useState<{left:number;top:number}|null>(null)
  const showHint=(el:HTMLButtonElement)=>{const r=el.getBoundingClientRect();setHover({left:Math.max(8,Math.min(r.left,window.innerWidth-272)),top:Math.max(8,Math.min(r.bottom+8,window.innerHeight-100))})}
  const cleanup=useRef<(()=>void)|null>(null)
@@ -27,14 +30,14 @@ export default function DraggableDeadline({date,subitem,label,xForDate,onChange,
        const iso=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
        const pos=xForDate(iso);if(pos===null)break
        const gap=Math.abs(pos-origin-dx)
-       if(gap<distance){best=iso;distance=gap}
+       if(gap<distance || (gap===distance && isWeekendDeadline(best) && !isWeekendDeadline(iso))){best=iso;distance=gap}
        if(direction*(pos-origin-dx)>0)break
      }
      next=best;setPreview(best)
    }
    const clear=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',cancel);window.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancel);cleanup.current=null}
    const cancel=()=>{suppress.current=true;clear();setPreview(null)}
-   const up=()=>{clear();setPreview(null);if(moved&&next!==date)onChange(next)}
+   const up=()=>{clear();setPreview(null);if(!moved||next===date)return;if(isWeekendDeadline(next)){showToast(weekendDeadlineMessage,7500);return}onChange(next)}
    const key=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();cancel()}}
    cleanup.current=clear
    window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',cancel);window.addEventListener('keydown',key,true);window.addEventListener('blur',cancel)

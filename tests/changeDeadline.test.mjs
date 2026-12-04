@@ -8,6 +8,10 @@ runInNewContext(ts.transpileModule(readFileSync(new URL('../lib/changeDeadline.t
 const change=exports.changeDeadline
 const groups=[{id:'g',items:[{id:'p',startDate:'2026-11-09',endDate:'2026-11-20',deadline:'2026-11-20',estHours:80,ownerIds:['m'],subitems:[{id:'a',startDate:'2026-11-09',endDate:'2026-11-11',deadline:'2026-11-12',estHours:24},{id:'b',deadline:'2026-11-15'}]}]}]
 const plain=x=>JSON.parse(JSON.stringify(x))
+test('weekend deadlines never reschedule the parent or any subitem',()=>{
+ for(const date of ['2026-12-05','2026-12-06']) for(const sub of [undefined,'a'])
+   assert.equal(change(groups,'p',sub,date),groups)
+})
 test('parent deadline changes without changing any planning or steps',()=>{
  const result=plain(change(groups,'p',undefined,'2026-11-25'))
  const expected=plain(groups);expected[0].items[0].deadline='2026-11-25'

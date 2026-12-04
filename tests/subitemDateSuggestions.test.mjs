@@ -98,5 +98,5 @@ test('de agenda toont de voorgestelde timeline en deadline zonder ze vanzelf op 
   assert.match(board, /suggestSubitemPlans\(parentStartDate, parentEndDate, parentDeadline, subitems\)/)
   assert.match(board, /suggestedRange=\{suggestedPlan\}/)
   assert.match(board, /suggestedValue=\{suggestedPlan\?\.deadline\}/)
-  assert.match(board, /onClick=\{\(\) => onChange\(suggestedValue\)\}/)
+  assert.match(board, /onClick=\{\(\) => \{\s*if \(deadlineOnly && isWeekendDeadline\(suggestedValue\)\)[^\n]+return \}\s*onChange\(suggestedValue\)/)
 })

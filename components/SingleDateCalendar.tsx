@@ -94,7 +94,7 @@ export default function SingleDateCalendar({ anchor, value, min, onChange, onClo
       // vóór een dag kon worden aangeklikt.
       onMouseDown={event => { event.preventDefault(); event.stopPropagation() }}
       style={{
-        position: 'fixed', top: position.top, left: position.left, zIndex: 10000,
+        position: 'fixed', top: position.top, left: position.left, zIndex: 14000,
         visibility: ready ? 'visible' : 'hidden', width: 326, maxWidth: 'calc(100vw - 16px)',
         padding: 16, borderRadius: 12, border: '1px solid var(--border)',
         background: 'var(--bg-card)', boxShadow: '0 12px 38px rgba(0,0,0,.32)',

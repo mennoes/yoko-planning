@@ -1,5 +1,4 @@
 'use client'
-
 import { useState, useEffect, useRef, useMemo, useId, createContext, useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 // Note: bewust GEEN useSearchParams uit next/navigation — die zet de hele
@@ -14,6 +13,7 @@ import { useTeamPhotos }  from './TeamPhotosContext'
 import { useTeam }        from './TeamContext'
 import { UserAvatar }     from './UserAvatar'
 import { DatumVeld }      from './DatumVeld'
+import { hoursInSelectedRange, weekdays } from '@/lib/workdayHours'
 import {
   DateRangeCell as GedeeldeDateRangeCell, RangeCalendar, PortalDropdown,
   editInput, fmtDate, fmtRange, pushRecentPeriod,
@@ -27,7 +27,7 @@ import { IconComment, IconSearch, IconActivity, IconHistory, IconSpark } from '.
 import { BoardTrashDrawer } from './BoardTrashDrawer'
 import { createNotification } from '@/lib/notificationsStore'
 import { logItemActivity, logItemCreated } from '@/lib/itemActivity'
-import { changeDeadline } from '@/lib/changeDeadline'
+import { changeDeadline, isWeekendDeadline, weekendDeadlineMessage } from '@/lib/changeDeadline'
 import BoardTimeline from './BoardTimeline'
 import {
   loadCommentsFor, saveComment, newCommentId, onCommentsUpdate,
@@ -96,10 +96,12 @@ type MasterPlanningSyncResult = {
   ok: boolean
   added?: string[]
   updated?: Array<{ name: string; fields: string[] }>
+  deadlineWarnings?: string[]
   error?: string
 }
 
 function MasterPlanningControls({ menu = false }: { menu?: boolean }) {
+  const { showToast } = useUndo()
   const [state, setState] = useState<'idle' | 'syncing' | 'success' | 'error'>('idle')
   const [summary, setSummary] = useState('')
 
@@ -125,6 +127,12 @@ function MasterPlanningControls({ menu = false }: { menu?: boolean }) {
       const updated = result.updated?.length ?? 0
       const message = added || updated ? `${added} toegevoegd · ${updated} bijgewerkt` : 'Alles is al actueel'
       setSummary(message)
+      if (result.deadlineWarnings?.length) {
+        showToast(result.deadlineWarnings[0] + (result.deadlineWarnings.length > 1 ? ` (+${result.deadlineWarnings.length - 1} andere)` : ''), 10000)
+        setSummary(result.deadlineWarnings.join('\n'))
+        setState('error')
+        return
+      }
       setState('success')
       window.setTimeout(() => setState('idle'), 7000)
     } catch (error) {
@@ -408,7 +416,7 @@ function MobileCreateItemSheet({ kind, groups, onClose, onCreate }: {
 
           {kind === 'item' && <>
             <label style={labelStyle}>Deadline
-              <DatumVeld value={deadline} ariaLabel="Deadline" onChange={v => setDeadline(v ?? '')} style={fieldStyle} />
+              <DatumVeld deadlineOnly value={deadline} ariaLabel="Deadline" onChange={v => setDeadline(v ?? '')} style={fieldStyle} />
             </label>
             <label style={labelStyle}>Beschrijving
               <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={4} placeholder="Korte briefing of omschrijving…" style={{ ...fieldStyle, resize: 'vertical' }} />
@@ -528,14 +536,17 @@ function ProRatableNumberCell({ displayValue, editValue, isProrated, onChange }:
 }
 
 function EditableCell({
-  value, inputType, onChange, suggestedValue, suggestionTitle,
+  value, inputType, onChange, suggestedValue, suggestionTitle, deadlineOnly = false,
 }: {
   value:     string | number | null | undefined
   inputType: 'text' | 'number' | 'date' | 'url'
   onChange:  (v: string | number | null) => void
   suggestedValue?: string | null
   suggestionTitle?: string
+  deadlineOnly?: boolean
 }) {
+  const { showToast } = useUndo()
+  const legacyWeekend = deadlineOnly && typeof value === 'string' && isWeekendDeadline(value)
   const [editing, setEditing] = useState(false)
   const [draft,   setDraft]   = useState('')
   // Zie EstHoursSummedCell: erin klikken en weer weg is geen wijziging,
@@ -558,7 +569,7 @@ function EditableCell({
   const display = inputType === 'date' ? fmtDate(value as string) : value
 
   if (editing && inputType === 'date') return (
-    <DatumVeld autoFocus value={draft || null}
+    <DatumVeld autoFocus deadlineOnly={deadlineOnly} value={draft || null}
       onChange={gekozen => { onChange(gekozen); setDraft(gekozen ?? '') }}
       onBlur={() => setEditing(false)}
       style={editInput} />
@@ -575,7 +586,10 @@ function EditableCell({
   )
 
   if (!display && inputType === 'date' && suggestedValue) return (
-    <button type="button" onClick={() => onChange(suggestedValue)}
+    <button type="button" onClick={() => {
+      if (deadlineOnly && isWeekendDeadline(suggestedValue)) { showToast(weekendDeadlineMessage); start(); return }
+      onChange(suggestedValue)
+    }}
       title={suggestionTitle ?? 'Gebruik deze voorgestelde datum'}
       style={{ width: '100%', minWidth: 0, border: 0, background: 'transparent', padding: '0 4px',
         color: 'var(--accent)', cursor: 'pointer', fontSize: celFont(11.5), fontWeight: 650,
@@ -590,8 +604,8 @@ function EditableCell({
       color: display ? 'var(--text-secondary)' : 'var(--text-muted)',
       whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
       userSelect: 'none', width: '100%',
-    }} title={display?.toString() ?? ''}>
-      {display?.toString() || '—'}
+    }} title={legacyWeekend ? weekendDeadlineMessage : display?.toString() ?? ''}>
+      {legacyWeekend ? '⚠ ' : ''}{display?.toString() || '—'}
     </div>
   )
 }
@@ -919,35 +933,6 @@ export function urenLabel(uren: number): string {
 }
 
 // ─── Pro-rated hours/days in een datum-window ────────────────────────────────
-// Wanneer de gebruiker een periode-filter zet, wil het totaal alléén de uren
-// optellen die binnen dat window vallen — niet de volledige itemduur. We
-// pro-raten lineair: als een item 28 mrt – 24 mei (58 dagen, 20u) loopt en
-// het filter is 1–31 mei, dan tellen we 24/58 × 20 ≈ 8.3u mee.
-//
-// Items met subitems behandelen we per subitem (zelfde pro-ratie). Items
-// zonder timeline (geen startDate/endDate) tellen volledig mee — daar kunnen
-// we geen window-overlap berekenen, maar ze horen wel bij het filter
-// (anders waren ze niet in de result-set beland).
-function daysInclusive(startISO: string | null | undefined, endISO: string | null | undefined): number {
-  if (!startISO) return 0
-  const start = Date.parse(startISO)
-  const end   = endISO ? Date.parse(endISO) : start
-  if (Number.isNaN(start) || Number.isNaN(end)) return 0
-  return Math.max(1, Math.round((end - start) / 86400000) + 1)
-}
-function overlapDays(
-  startISO: string | null | undefined, endISO: string | null | undefined,
-  fromTs: number | null, untilTs: number | null,
-): number {
-  if (!startISO) return 0
-  const start = Date.parse(startISO)
-  const end   = endISO ? Date.parse(endISO) : start
-  if (Number.isNaN(start) || Number.isNaN(end)) return 0
-  const lo = fromTs  != null ? Math.max(start, fromTs)  : start
-  const hi = untilTs != null ? Math.min(end,   untilTs) : end
-  if (hi < lo) return 0
-  return Math.round((hi - lo) / 86400000) + 1
-}
 // ─── Cel dispatcher ───────────────────────────────────────────────────────────
 function Cell({ item, col, onUpdate, statusExtra, avatarSize }: {
   item: BoardItem; col: ColumnDef; onUpdate: (u: Partial<BoardItem>) => void; statusExtra?: React.ReactNode
@@ -1070,6 +1055,7 @@ function Cell({ item, col, onUpdate, statusExtra, avatarSize }: {
   return (
     <EditableCell
       value={item[col.key] as string | number | null}
+      deadlineOnly={col.key === 'deadline'}
       inputType={col.type === 'currency' ? 'number' : col.type as 'text' | 'number' | 'date'}
       onChange={v => onUpdate({ [col.key]: col.type === 'currency' ? (v as number) : v })}
     />
@@ -1219,7 +1205,7 @@ function SubItemRow({ subitem, cols, gridTemplate, rail, selected, onToggleSelec
       case 'echtGewerkt':
         return <div style={cellBorder}><EditableCell value={subitem.echtGewerkt ?? null} inputType="number" onChange={v => onUpdate({ echtGewerkt: v != null ? (v as number) : undefined })} /></div>
       case 'deadline':
-        return <div style={cellBorder}><EditableCell value={subitem.deadline ?? null} inputType="date"
+        return <div style={cellBorder}><EditableCell deadlineOnly value={subitem.deadline ?? null} inputType="date"
           suggestedValue={suggestedPlan?.deadline}
           suggestionTitle={suggestedPlan
             ? `${Math.round(suggestedPlan.effortDays * 10) / 10} werkdagen voor deze stap · ${suggestedPlan.availableDays} werkdagen beschikbaar${suggestedPlan.isTight ? ' · planning is krap' : ''}`
@@ -5208,18 +5194,12 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
       if (until !== null && ms > until) return false
       return true
     }
-    // Pro-rate de estHours van een item/subitem naar het deel van zijn span
-    // dat binnen [from, until] valt. 20u over 58 dagen, filter 24 dagen
-    // overlappend → 8.3u. Bij ontbrekende datums of geen filter blijft het
-    // origineel staan.
+    // Alleen de overlappende werkdagen krijgen een deel van het urenbudget.
     const prorate = (hours: number, startISO: string | null | undefined, endISO: string | null | undefined): number => {
       if (from === null && until === null) return hours
-      if (!startISO) return hours
-      const span = daysInclusive(startISO, endISO)
-      if (span === 0) return hours
-      const overlap = overlapDays(startISO, endISO, from, until)
-      if (overlap === 0) return 0
-      return Math.round(hours * (overlap / span) * 10) / 10
+      if (!startISO && !endISO) return filterFrom && filterUntil && !weekdays(filterFrom, filterUntil) ? 0 : hours
+      if (!startISO) startISO = endISO!
+      return Math.round(hoursInSelectedRange(startISO, endISO ?? startISO, hours, filterFrom || '', filterUntil || '') * 10) / 10
     }
     return groups.map(g => ({
       ...g,
@@ -6439,7 +6419,7 @@ function BulkActionBar({ count, color, groups, selectedOwners, onClear, onDelete
         {open === 'deadline' && (
           <div style={{ ...popoverStyle, padding: 10, minWidth: 200 }}>
             <label style={popoverLabel}>Datum
-              <DatumVeld value={deadln} ariaLabel="Deadline" onChange={v => setDeadln(v ?? '')} style={popoverInput} />
+              <DatumVeld deadlineOnly value={deadln} ariaLabel="Deadline" onChange={v => setDeadln(v ?? '')} style={popoverInput} />
             </label>
             <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
               <button onClick={() => { onUpdate({ deadline: deadln || null }); setOpen('') }}

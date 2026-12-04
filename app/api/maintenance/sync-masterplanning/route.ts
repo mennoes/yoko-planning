@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { requireTeamAdmin } from '@/lib/teamAdminServer'
+import { isWeekendDeadline } from '@/lib/changeDeadline'
 import {
   MASTER_PLANNING_CSV_URL,
   canonicalTopic,
@@ -85,12 +86,16 @@ export async function POST(req: NextRequest) {
   const added: string[] = []
   const updated: Array<{ name: string; fields: string[] }> = []
   const skipped: string[] = []
+  const deadlineWarnings: string[] = []
   const newRows: Record<string, unknown>[] = []
   const activity: SystemItemActivity[] = []
   let nextPosition = Math.max(-1, ...(itemData as ExistingItem[]).map(item => Number(item.position ?? -1))) + 1
 
   for (const episode of episodes) {
     const existing = existingByKey.get(episode.key)
+    const weekend = isWeekendDeadline(episode.deadline)
+    if (weekend && episode.deadline !== existing?.deadline)
+      deadlineWarnings.push(`${episode.name}: ${episode.deadline} valt in het weekend. Kies een werkdag in de masterplanning.`)
     const sourceMeta = {
       masterPlanningKey: episode.key,
       masterPlanningSyncedAt: now,
@@ -128,7 +133,7 @@ export async function POST(req: NextRequest) {
           { startDate: existing.start_date, endDate: existing.end_date },
           { startDate: episode.startDate, endDate: episode.endDate })
       }
-      if (episode.deadline && !same(existing.deadline, episode.deadline)) {
+      if (!weekend && episode.deadline && !same(existing.deadline, episode.deadline)) {
         patch.deadline = episode.deadline; fields.push('deadline')
         logChange('wijzigde automatisch de deadline', 'deadline', existing.deadline, episode.deadline)
       }
@@ -168,7 +173,7 @@ export async function POST(req: NextRequest) {
       status: '',
       start_date: episode.startDate,
       end_date: episode.endDate,
-      deadline: episode.deadline,
+      deadline: weekend ? null : episode.deadline,
       est_hours: episode.estHours,
       dagen: episode.estHours / 8,
       notes: null,
@@ -194,7 +199,7 @@ export async function POST(req: NextRequest) {
         name: episode.name,
         startDate: episode.startDate,
         endDate: episode.endDate,
-        deadline: episode.deadline,
+        deadline: weekend ? null : episode.deadline,
         contactpersoon: episode.contactpersoon,
         estHours: episode.estHours,
       },
@@ -217,6 +222,7 @@ export async function POST(req: NextRequest) {
     updated,
     unchanged: episodes.length - added.length - updated.length - skipped.length,
     skipped: skipped.length,
+    deadlineWarnings,
     sourceRows: episodes.length,
   })
 }
