@@ -83,10 +83,32 @@ function writeCache(all: CommentThread[], contextId?: string) {
 }
 
 function inferKind(contextId: string): string {
+  if (contextId.startsWith('idea:')) return 'idea'
   if (contextId.startsWith('todo:')) return 'todo'
   if (contextId.startsWith('board:') || contextId.startsWith('board-item:')) return 'board_item'
   if (contextId.startsWith('page:'))  return 'page'
   return 'page'  // pages don't use a prefix in our codebase
+}
+
+// Eén rij per reactie: gelijktijdige reacties overschrijven elkaar niet.
+export async function addIdeaComment(ideaId: string, author: { memberId: string; name: string }, text: string) {
+  const body = text.trim()
+  if (!body || !author.name.trim() || !author.memberId) throw new Error('Naam en reactie zijn verplicht')
+  const id = crypto.randomUUID()
+  const createdAt = new Date().toISOString()
+  const comment: CommentThread = {
+    id, contextId: `idea:${ideaId}`, quote: '', resolved: false, createdAt,
+    thread: [{ id, author: author.name, authorId: author.memberId, body, createdAt }],
+  }
+  if (supabase) {
+    const userId = await getCurrentUserId()
+    if (!userId) throw new Error('Niet ingelogd')
+    const { error } = await supabase.from('comments').insert({
+      id, context_kind: 'idea', context_id: comment.contextId, author_id: userId, thread: comment.thread,
+    })
+    if (error) throw error
+  }
+  cacheComment(comment)
 }
 
 export function saveComment(c: CommentThread): void {

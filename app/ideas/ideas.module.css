@@ -58,11 +58,37 @@
 .board { position: absolute; top: 0; left: 0; width: 3200px; min-height: 2400px; padding: 74px 82px 120px; display: flex; align-items: flex-start; gap: 38px; transform-origin: 0 0; will-change: transform; }
 .categoryLane { width: 290px; flex: 0 0 290px; display: flex; flex-direction: column; gap: 18px; }
 .categoryHeading { min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px 10px; border-bottom: 2px solid color-mix(in srgb, var(--text-primary) 20%, transparent); color: var(--text-primary); }
-.categoryHeading h2 { margin: 0 0 3px; font-size: 16px; line-height: 1.15; letter-spacing: -.01em; }
-.categoryHeading span { display: block; color: var(--text-muted); font-size: 11px; font-weight: 700; }
+.categoryLane:nth-child(even) { margin-top: 44px; }
+.categoryLane:focus-within { z-index: 3; }
+.categoryHeading h2 { margin: 0; flex: 1; min-width: 0; font-size: 16px; line-height: 1.15; letter-spacing: -.01em; }
+.categoryHeading .laneHandle { display: flex; align-items: center; gap: 8px; padding: 5px; width: 100%; height: auto; font: inherit; font-weight: 800; text-align: left; overflow-wrap: anywhere; cursor: grab; touch-action: none; border: 0; background: transparent; }
+.laneHandle:active { cursor: grabbing; }
+.laneHandle span:first-child { opacity: .55; font-size: 20px; }
+.laneHandle small { display: block; margin-top: 3px; font-size: 11px; font-weight: 600; opacity: .7; }
 .categoryHeading button { width: 30px; height: 30px; flex: 0 0 30px; border: 1px solid var(--border); border-radius: 9px; background: color-mix(in srgb, var(--bg-card) 86%, transparent); color: var(--text-primary); font: inherit; font-size: 19px; line-height: 1; cursor: pointer; }
 .categoryHeading button:hover, .categoryHeading button:focus-visible { background: var(--text-primary); color: var(--bg-card); outline: none; }
 .categoryNotes { display: flex; flex-direction: column; gap: 22px; }
+.noteTools .commentButton { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.discussion { margin: auto; padding: 0; width: min(440px, calc(100vw - 28px)); max-height: 85dvh; color: var(--text-primary); background: var(--bg-card); border: 0; border-radius: 18px; box-shadow: 0 18px 75px #0004; }
+.discussion[open] { display: flex; flex-direction: column; }
+.discussion::backdrop { background: #12121580; }
+.discussion header, .discussion form > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.discussion header { padding: 18px 20px; color: #29231b; }
+.discussion h2 { font-size: 21px; line-height: 1.15; font-weight: 800; margin-top: 4px; overflow-wrap: anywhere; }
+.discussion button { padding: 9px 12px; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.discussion header button { background: #ffffff60; color: inherit; padding: 8px; }
+.replies { padding: 6px 20px; overflow: auto; overscroll-behavior: contain; }
+.replies > p { padding: 18px 0; color: var(--text-secondary); }
+.replies article { display: flex; align-items: flex-start; gap: 10px; padding: 14px 0; font-size: 14px; }
+.replies article + article, .discussion form { border-top: 1px solid var(--border); }
+.replies article > div { min-width: 0; overflow-wrap: anywhere; }
+.replies time, .discussion form span { font-size: 12px; color: var(--text-secondary); }
+.replies article p { margin-top: 3px; white-space: pre-wrap; }
+.discussion form { padding: 16px 20px; }
+.discussion textarea { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 16px; color: inherit; background: var(--bg-base); resize: vertical; }
+.discussion form > div { margin-top: 8px; }
+.discussion form button { background: var(--text-primary); color: var(--bg-card); }
+.discussion button:disabled { opacity: .5; cursor: default; }
 .note { --note-color: #fff0a8; --tilt: 0deg; --note-x: 0px; --note-y: 0px; position: relative; min-height: 290px; display: flex; flex-direction: column; overflow: visible; background: var(--note-color); color: #29231b; border-radius: 2px 3px 16px 3px; box-shadow: 0 8px 18px rgba(43, 36, 18, .09), 0 2px 3px rgba(43, 36, 18, .08); transform: translate(var(--note-x), var(--note-y)) rotate(var(--tilt)); transition: transform .2s ease, box-shadow .2s ease, background-color .15s ease; z-index: 1; }
 .note:hover { transform: translate(var(--note-x), calc(var(--note-y) - 4px)) rotate(0); box-shadow: 0 16px 30px rgba(43,36,18,.14); z-index: 3; }
 .note.dragging { transform: translate(var(--note-x), var(--note-y)) rotate(1.2deg) scale(1.025); transition: none; box-shadow: 0 22px 45px rgba(43,36,18,.25); z-index: 20; }

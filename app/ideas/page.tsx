@@ -2,7 +2,8 @@
 
 import { FormEvent, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useProfile } from '@/components/ProfileContext'
-import { IconClose, IconIdea } from '@/components/Icon'
+import { IconClose, IconComment, IconIdea } from '@/components/Icon'
+import { addIdeaComment, loadAllComments, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
 import { UserAvatar } from '@/components/UserAvatar'
 import {
   createIdea, deleteIdea, loadIdeas, onIdeasChange, pullIdeas,
@@ -131,9 +132,81 @@ function IdeaAuthor({ id, name, createdAt }: { id: string | null; name: string |
   )
 }
 
+function IdeaDiscussion({ idea, replies, close }: { idea: IdeaItem; replies: CommentReply[]; close: () => void }) {
+  const { profile } = useProfile()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [text, setText] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState(false)
+  useEffect(() => { dialog.current?.showModal() }, [])
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!profile || sending || !text.trim()) return
+    setSending(true)
+    setError(false)
+    try {
+      await addIdeaComment(idea.id, profile, text)
+      setText('')
+    } catch {
+      setError(true)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="discussion-title" className={styles.discussion}
+      onCancel={event => { if (sending) event.preventDefault() }} onClose={close}
+      onClick={event => { if (event.target === event.currentTarget && !sending && !text) dialog.current?.close() }}>
+      <header style={{ background: idea.color }}>
+        <div><small>Reacties · {replies.length}</small><h2 id="discussion-title">{idea.title}</h2></div>
+        <button type="button" disabled={sending} onClick={() => dialog.current?.close()} aria-label="Reacties sluiten"><IconClose size={20} /></button>
+      </header>
+      <div className={styles.replies} aria-live="polite">
+        {!replies.length && <p>Wat vind je van dit idee?</p>}
+        {replies.map(reply => (
+          <article key={reply.id}>
+            {reply.authorId && <UserAvatar memberId={reply.authorId} size={30} />}
+            <div><strong>{reply.author}</strong> <time dateTime={reply.createdAt}>{relativeDate(reply.createdAt)}</time>
+              <p>{reply.body}</p>
+            </div>
+          </article>
+        ))}
+      </div>
+      <form onSubmit={submit}>
+        <textarea aria-label="Je reactie" placeholder="Schrijf een reactie…" value={text} readOnly={sending}
+          onChange={event => setText(event.target.value)} maxLength={2000} rows={3} />
+        {error && <p role="alert">Niet geplaatst. Controleer je verbinding en probeer opnieuw.</p>}
+        <div><span>{profile ? `Als ${profile.name}` : 'Log in om te reageren'}</span>
+          <button type="submit" disabled={!profile || sending || !text.trim()}>{sending ? 'Plaatsen…' : 'Plaats reactie'}</button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
 export default function IdeasPage() {
   const { profile } = useProfile()
   const [ideas, setIdeas] = useState<IdeaItem[]>([])
+  const [discussionId, setDiscussionId] = useState<string | null>(null)
+  const discussion = ideas.find(idea => idea.id === discussionId)
+  const [replies, setReplies] = useState(new Map<string, CommentReply[]>())
+  useEffect(() => {
+    function refresh() {
+      const byIdea = new Map<string, CommentReply[]>()
+      for (const comment of loadAllComments()) {
+        if (!comment.contextId.startsWith('idea:')) continue
+        const id = comment.contextId.slice(5)
+        if (!byIdea.has(id)) byIdea.set(id, [])
+        byIdea.get(id)!.push(...comment.thread)
+      }
+      for (const list of byIdea.values()) list.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      setReplies(byIdea)
+    }
+    refresh()
+    return onCommentsUpdate(refresh)
+  }, [])
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active')
   const [composerOpen, setComposerOpen] = useState(false)
@@ -436,7 +509,12 @@ export default function IdeasPage() {
     window.addEventListener('pointercancel', onUp, { once: true })
   }
 
-  function nudgeNote(ideaId: string, dx: number, dy: number) {
+  function moveWithKeys(event: React.KeyboardEvent, ideaId: string) {
+    const step = event.shiftKey ? 30 : 10
+    const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
+    const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+    if (!dx && !dy) return
+    event.preventDefault()
     const current = positions[ideaId] ?? { x: 0, y: 0 }
     persistPositions({ ...positions, [ideaId]: { x: current.x + dx, y: current.y + dy } })
   }
@@ -546,7 +624,7 @@ export default function IdeasPage() {
 
       <div className={`${styles.canvasViewport} ${panning ? styles.panning : ''}`} ref={boardRef}
         onPointerDown={startCanvasPan}>
-        <div className={styles.canvasHint}>Sleep de lege ruimte om rond te kijken</div>
+        <div className={styles.canvasHint}>Sleep de lege ruimte om rond te kijken · Sleep een categorienaam om de groep te verplaatsen</div>
         {visible.length === 0 ? (
           <div className={styles.empty}>
             <div className={styles.emptyNotes} aria-hidden>
@@ -558,18 +636,28 @@ export default function IdeasPage() {
           </div>
         ) : (
           <div className={styles.board} style={{ transform: `translate(${canvasView.x}px, ${canvasView.y}px) scale(${canvasView.zoom})` }}>
-          {visibleSections.map(section => (
-          <section className={styles.categoryLane} key={section.value} aria-labelledby={`idea-category-${section.value}`}>
+          {visibleSections.map((section, laneIndex) => {
+          const laneId = `category:${section.value}`
+          const offset = positions[laneId] ?? { x: 0, y: 0 }
+          return (
+          <section className={styles.categoryLane} key={section.value} aria-labelledby={`idea-category-${laneIndex}`}
+            style={{ translate: `${offset.x}px ${offset.y}px`, zIndex: draggingId === laneId || section.ideas.some(i => i.id === draggingId) ? 5 : undefined }}>
             <header className={styles.categoryHeading}>
-              <div>
-                <h2 id={`idea-category-${section.value}`}>{section.label}</h2>
-                <span>{section.ideas.length} {section.ideas.length === 1 ? 'idee' : 'ideeën'}</span>
-              </div>
+              <h2 id={`idea-category-${laneIndex}`}>
+                <button type="button" className={styles.laneHandle} aria-label={`Categorie ${section.label} verplaatsen`}
+                  title="Sleep de hele categorie of gebruik de pijltjestoetsen"
+                  onPointerDown={event => startNoteDrag(event, laneId)}
+                  onKeyDown={event => moveWithKeys(event, laneId)}>
+                  <span aria-hidden>⠿</span>
+                  <span>{section.label}<small>{section.ideas.length} {section.ideas.length === 1 ? 'idee' : 'ideeën'}</small></span>
+                </button>
+              </h2>
               <button type="button" onClick={() => addToCategory(section.value)} title={`Idee toevoegen aan ${section.label}`} aria-label={`Idee toevoegen aan ${section.label}`}>+</button>
             </header>
             <div className={styles.categoryNotes}>
           {section.ideas.map(idea => {
           const index = visible.findIndex(entry => entry.id === idea.id)
+          const comments = replies.get(idea.id) ?? []
           return (
           <article
             key={idea.id}
@@ -589,17 +677,7 @@ export default function IdeasPage() {
               title="Sleep om deze post-it te verplaatsen"
               onPointerDown={event => startNoteDrag(event, idea.id)}
               onClick={event => { event.preventDefault(); event.stopPropagation() }}
-              onKeyDown={event => {
-                const step = event.shiftKey ? 30 : 10
-                const delta = event.key === 'ArrowLeft' ? [-step, 0]
-                  : event.key === 'ArrowRight' ? [step, 0]
-                    : event.key === 'ArrowUp' ? [0, -step]
-                      : event.key === 'ArrowDown' ? [0, step]
-                        : null
-                if (!delta) return
-                event.preventDefault()
-                nudgeNote(idea.id, delta[0], delta[1])
-              }}
+              onKeyDown={event => moveWithKeys(event, idea.id)}
             ><span /><span /><span /><span /><span /><span /></button>
             {editing?.id === idea.id ? (
               <form className={styles.inlineEditor} onSubmit={saveEdit} onClick={event => event.stopPropagation()}>
@@ -653,6 +731,11 @@ export default function IdeasPage() {
             <footer className={styles.noteFooter}>
               <IdeaAuthor id={idea.authorId} name={idea.authorName} createdAt={idea.createdAt} />
               <div className={styles.noteTools} aria-label="Idee-acties">
+                <button type="button" className={styles.commentButton} aria-label={`Reacties op ${idea.title} (${comments.length})`}
+                  title={comments.length ? [...new Set(comments.map(reply => reply.author))].join(', ') : 'Reageer op dit idee'}
+                  onClick={() => setDiscussionId(idea.id)}>
+                  <IconComment size={17} />{comments.length > 0 && comments.length}
+                </button>
                 {editing?.id !== idea.id && <button type="button" onClick={() => { setDeleteArmed(false); setEditing({ ...idea }) }} title="Bewerk in deze post-it" aria-label="Bewerk in deze post-it">✎</button>}
                 {idea.status === 'open' && <button className={styles.claimButton} type="button" onClick={() => claim(idea)} title="Steek je hand op en pak dit idee" aria-label="Ik pak dit idee op">
                   <span aria-hidden>✋</span>
@@ -668,7 +751,7 @@ export default function IdeasPage() {
           )})}
             </div>
           </section>
-          ))}
+          )})}
           </div>
         )}
         <div className={styles.canvasControls} aria-label="Canvasweergave">
@@ -678,6 +761,7 @@ export default function IdeasPage() {
         </div>
       </div>
 
+      {discussion && <IdeaDiscussion idea={discussion} replies={replies.get(discussion.id) ?? []} close={() => setDiscussionId(null)} />}
     </main>
   )
 }

@@ -4,6 +4,39 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 
+test('idea comments reach a second client independently, with no phantom on failed insert', async () => {
+  const rows = []
+  const db = { from(table) {
+    assert.equal(table, 'comments')
+    return {
+      insert(row) {
+        if (row.thread[0].body === 'offline') return { error: new Error('offline') }
+        rows.push({ ...row, version: '1', created_at: row.thread[0].createdAt })
+        return { error: null }
+      },
+      select() { return { order() { return this }, range() { return { data: rows } } } },
+    }
+  } }
+  const source = readFileSync(new URL('../lib/commentsStore.ts', import.meta.url), 'utf8')
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  function client(userId) {
+    const exports = {}, store = new Map()
+    runInNewContext(code, { exports, crypto, require: name => name === './sync' ? { getCurrentUserId: async () => userId } : { supabase: db },
+      window: { dispatchEvent() {} }, CustomEvent: class {}, localStorage: { getItem: k => store.get(k), setItem: (k,v) => store.set(k,v) } })
+    return exports
+  }
+  const a = client('u1'), b = client('u2')
+  const author = { memberId: 'menno', name: 'Menno' }
+  await Promise.all([a.addIdeaComment('one', author, 'Hallo'), b.addIdeaComment('one', { memberId: 'odette', name: 'Odette' }, 'Ja!')])
+  assert.notEqual(rows[0].id, rows[1].id)
+  assert.equal(rows[0].context_kind, 'idea')
+  assert.equal(rows[0].author_id, 'u1')
+  assert.equal(await b.pullCommentsAll(), true)
+  assert.deepEqual(Array.from(b.loadCommentsFor('idea:one'), c => c.thread[0].author).sort(), ['Menno', 'Odette'])
+  await assert.rejects(b.addIdeaComment('two', author, 'offline'), /offline/)
+  assert.equal(b.loadCommentsFor('idea:two').length, 0)
+})
+
 test('parallel opens share a read, idle checks omit bodies and a single edit fetches one thread', async () => {
   const row = id => ({ id, version: '1', context_id: 'test', thread: [], created_at: '2026-11-24' })
   let rows = [row('a'), row('b')]
