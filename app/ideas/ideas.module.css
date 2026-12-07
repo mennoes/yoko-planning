@@ -84,6 +84,8 @@
 .mediaPlay { position: absolute; z-index: 2; left: 50%; top: 50%; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; background: rgba(255,255,255,.9); color: #1d1b18; box-shadow: 0 4px 15px rgba(0,0,0,.24); font-size: 15px; transform: translate(-50%, -50%); }
 .mediaLabel { position: absolute; z-index: 2; left: 10px; bottom: 8px; padding: 4px 7px; border-radius: 5px; background: rgba(20,18,15,.72); color: white; font-size: 10px; font-weight: 800; letter-spacing: .02em; }
 .compactMediaPreview { max-width: 420px; min-height: 118px; }
+.mediaVideo { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; background: #1d1b18; }
+.mediaHint { color: #625447; font-size: 12px; }
 .composer .compactMediaPreview { border: 1px solid rgba(41,35,27,.13); }
 .inlineEditor .compactMediaPreview { min-height: 105px; }
 .noteFooter { min-height: 58px; padding: 9px 12px 10px 18px; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid rgba(41,35,27,.10); font-size: 12px; color: rgba(41,35,27,.58); }

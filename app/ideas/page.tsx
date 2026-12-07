@@ -46,19 +46,19 @@ function ideaMedia(text: string): IdeaMedia | null {
 
       const youtubeId = host === 'youtu.be'
         ? path.split('/').filter(Boolean)[0]
-        : host.endsWith('youtube.com')
+          : (host === 'youtube.com' || host.endsWith('.youtube.com'))
           ? url.searchParams.get('v') ?? path.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1]
           : null
       if (youtubeId && /^[\w-]{6,20}$/.test(youtubeId)) {
         return { href, previewUrl: `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`, kind: 'image', label: 'YouTube', playable: true }
       }
 
-      const vimeoId = host.endsWith('vimeo.com') ? path.match(/\/(?:video\/)?(\d+)/)?.[1] : null
+      const vimeoId = (host === 'vimeo.com' || host.endsWith('.vimeo.com')) ? path.match(/\/(?:video\/)?(\d+)/)?.[1] : null
       if (vimeoId) {
         return { href, previewUrl: `https://vumbnail.com/${vimeoId}.jpg`, kind: 'image', label: 'Vimeo', playable: true }
       }
 
-      const loomId = host.endsWith('loom.com') ? path.match(/\/(?:share|embed)\/([\w-]+)/)?.[1] : null
+      const loomId = (host === 'loom.com' || host.endsWith('.loom.com')) ? path.match(/\/(?:share|embed)\/([\w-]+)/)?.[1] : null
       if (loomId) {
         return { href, previewUrl: `https://cdn.loom.com/sessions/thumbnails/${loomId}-with-play.gif`, kind: 'image', label: 'Loom', playable: true }
       }
@@ -73,7 +73,7 @@ function ideaMedia(text: string): IdeaMedia | null {
       }
       if (/\.(?:avif|gif|jpe?g|png|svg|webp)(?:$|[?#])/i.test(href)
         || /^(?:images\.unsplash\.com|i\.imgur\.com|images\.pexels\.com)$/.test(host)) {
-        return { href, previewUrl: href, kind: 'image', label: 'Afbeelding', playable: false }
+        return { href, previewUrl: href, kind: 'image', label: /\.gif$/i.test(path) ? 'GIF' : 'Afbeelding', playable: false }
       }
     } catch {}
   }
@@ -83,7 +83,16 @@ function ideaMedia(text: string): IdeaMedia | null {
 function IdeaMediaPreview({ text, compact = false }: { text: string; compact?: boolean }) {
   const media = useMemo(() => ideaMedia(text), [text])
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  if (!media || failedUrl === media.previewUrl) return null
+  if (!media) return null
+  if (failedUrl === media.previewUrl) return (
+    <a href={media.href} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>
+      {media.label} openen ↗
+    </a>
+  )
+  if (media.kind === 'video' && !compact) return (
+    <video className={styles.mediaVideo} src={media.previewUrl} controls playsInline preload="none"
+      aria-label="Video bij dit idee" onClick={event => event.stopPropagation()} onError={() => setFailedUrl(media.previewUrl)} />
+  )
   return (
     <a className={`${styles.mediaPreview} ${compact ? styles.compactMediaPreview : ''}`}
       href={media.href} target="_blank" rel="noopener noreferrer"
@@ -94,7 +103,7 @@ function IdeaMediaPreview({ text, compact = false }: { text: string; compact?: b
         // Externe ideeënlinks komen van veel verschillende hosts; een gewone
         // img kan ze tonen zonder iedere host vooraf in Next te configureren.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={media.previewUrl} alt="" loading="lazy" onError={() => setFailedUrl(media.previewUrl)} />
+        <img src={media.previewUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailedUrl(media.previewUrl)} />
       )}
       {media.playable && <span className={styles.mediaPlay} aria-hidden>▶</span>}
       <span className={styles.mediaLabel}>{media.label} ↗</span>
@@ -478,7 +487,8 @@ export default function IdeasPage() {
           </div>
           <div className={styles.composerFields}>
             <input autoFocus value={title} onChange={event => setTitle(event.target.value)} placeholder="Wat is het idee?" maxLength={120} />
-            <textarea value={body} onChange={event => setBody(event.target.value)} placeholder="Een gedachte, link of kleine toelichting (mag leeg)" rows={3} />
+            <textarea value={body} onChange={event => setBody(event.target.value)} placeholder="Een toelichting of link naar een foto, GIF of filmpje (optioneel)" rows={3} />
+            <small className={styles.mediaHint}>Plak een medialink in je tekst om die op het kaartje te tonen.</small>
             <IdeaMediaPreview text={body} compact />
           </div>
           <div className={styles.composerOptions}>

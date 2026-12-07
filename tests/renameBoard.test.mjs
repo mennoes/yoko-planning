@@ -213,6 +213,13 @@ test('een wijzigingssignaal tijdens een trage eerste pull wordt daarna opnieuw o
   assert.equal(registry.getBoards()[0].name, 'Nieuw')
 })
 
+test('Omdenken toont Dagen ook op het productieschema zonder columns-veld', async () => {
+  const { registry, calls } = load({ online: { data: [{ id: 'omdenken', name: 'Omdenken' }], error: null } })
+  assert.equal(await registry.pullBoardsFromRemote(), true)
+  assert.equal(registry.getBoardConfig('omdenken').columns.find(col => col.key === 'dagen')?.label, 'Dagen')
+  assert.equal(calls.updates.length + calls.upserts.length + calls.inserts.length, 0)
+})
+
 test('een al bijgewerkte localStorage van de buur-tab is geen bewijs dat deze tab zelf bijgewerkt is', async () => {
   const row = { id: 'vlaanderen', name: 'Oud', emoji: '📋', color: '#888', columns: [] }
   const online = { data: [row], error: null }

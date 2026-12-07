@@ -78,6 +78,9 @@ test('image and video links become visual previews on the ideas wall', () => {
   assert.match(page, /<IdeaMediaPreview text=\{body\} compact \/>/)
   assert.match(page, /<IdeaMediaPreview text=\{idea\.body\} \/>/)
   assert.match(css, /\.mediaPreview/)
+  assert.match(page, /<video className=\{styles\.mediaVideo\}[^\n]*controls playsInline preload="none"/)
+  assert.match(page, /\? 'GIF' : 'Afbeelding'/)
+  assert.match(page, /Plak een medialink in je tekst/)
 })
 
 test('ideas are edited inside their post-it with title before a labelled goal', () => {
