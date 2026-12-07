@@ -164,8 +164,10 @@ export function loadGroups(boardName: string, fallback: BoardGroup[]): BoardGrou
 // Only edits made in this document can trigger the browser's leave warning.
 // The durable dirty flags still protect all queued edits and retries.
 const localUserEdits = new Map<string, string>()
+const onlineOnlyEdits = new Set<string>()
 
 export function hasPendingUserBoardEdits(): boolean {
+  if (onlineOnlyEdits.size > 0) return true
   try {
     for (const [boardName, stamp] of localUserEdits) {
       if (localStorage.getItem(dirtyKey(boardName)) === stamp &&
@@ -175,25 +177,42 @@ export function hasPendingUserBoardEdits(): boolean {
   return false
 }
 
+function saveFromOnlineView(boardName: string, groups: BoardGroup[], view: TabBoard): void {
+  const redraw = () => window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
+  if (onlineOnlyEdits.has(boardName)) {
+    redraw()
+    emitBoardSaveStatus({ boardName, state: 'saving', message: 'Wacht tot de vorige wijziging is opgeslagen en voer deze wijziging dan opnieuw in.' })
+    return
+  }
+  onlineOnlyEdits.add(boardName)
+  emitBoardSaveStatus({ boardName, state: 'saving' })
+  redraw()
+  void (async () => {
+    try {
+      // Only diff the new action against the verified view for this account.
+      // Never use or replay an older, unverified local draft.
+      const ok = await pushBoardSnapshot(boardName, groups, true, view)
+      const refreshed = await pullBoardFromRemote(boardName, { force: true, afterInFlight: true })
+      if (ok && refreshed) emitBoardSaveStatus({ boardName, state: 'saved' })
+      else if (ok) emitBoardSaveStatus({ boardName, state: 'error', retryable: false, message:
+        'De online wijziging is verwerkt, maar de agenda kon niet opnieuw worden geladen. Ververs de agenda.' })
+    } catch {
+      emitBoardSaveStatus({ boardName, state: 'error', retryable: false, message:
+        'De online opslag kon niet worden bevestigd. Ververs de agenda en controleer je wijziging. Wis je sitegegevens niet.' })
+    } finally {
+      onlineOnlyEdits.delete(boardName)
+    }
+  })()
+}
+
 export function saveGroups(boardName: string, groups: BoardGroup[], options: { background?: boolean; newlyCreated?: boolean } = {}): void {
   const next = JSON.stringify(groups)
   const prev = localStorage.getItem(key(boardName))
   const tabView = currentTabBoard(boardName, prev)
-  let baselineBeforeTabEdit: string | null = null
-  // The online view is safe for reading, but the older disk copy is NOT
-  // its merge base. Never queue a full-board diff against that stale copy.
   if (tabView && !options.newlyCreated) {
     if (next === tabView.online || options.background) return
-    try {
-      if (tabView.keptDraft) throw new Error('unverified draft')
-      baselineBeforeTabEdit = localStorage.getItem(pulledKey(boardName))
-      localStorage.setItem(pulledKey(boardName), tabView.online)
-    } catch {
-      window.dispatchEvent(new CustomEvent('yoko-board-update', { detail: { boardName } }))
-      emitBoardSaveStatus({ boardName, state: 'error', retryable: false, message:
-        'Je ziet de online agenda, maar dit apparaat kon je bewerking niet bewaren. Voer die op een ander apparaat opnieuw in. Wis de sitegegevens niet.' })
-      return
-    }
+    saveFromOnlineView(boardName, groups, tabView)
+    return
   }
   if (!tabView && prev === next && !options.newlyCreated) {
     // Zelfde UI-state, maar een eerdere databasewrite kan zijn mislukt.
@@ -239,10 +258,6 @@ export function saveGroups(boardName: string, groups: BoardGroup[], options: { b
     if (stagedMarker && localStorage.getItem(dirtyKey(boardName)) === dirtyAt) {
       if (previousDirty === null) localStorage.removeItem(dirtyKey(boardName))
       else localStorage.setItem(dirtyKey(boardName), previousDirty)
-    }
-    if (tabView && !options.newlyCreated && localStorage.getItem(pulledKey(boardName)) === tabView.online) {
-      if (baselineBeforeTabEdit === null) localStorage.removeItem(pulledKey(boardName))
-      else localStorage.setItem(pulledKey(boardName), baselineBeforeTabEdit)
     }
     if (stagedBaseline && localStorage.getItem(pulledKey(boardName)) === '[]') {
       if (previousBaseline === null) localStorage.removeItem(pulledKey(boardName))
@@ -766,10 +781,11 @@ function sameConfirmedValue(actual: unknown, expected: unknown): boolean {
   return JSON.stringify(actual ?? null, normalize) === JSON.stringify(expected ?? null, normalize)
 }
 
-async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], preferRemoteConflicts = false): Promise<boolean> {
+async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], preferRemoteConflicts = false, onlineView?: TabBoard): Promise<boolean> {
   const fail = (message: string): false => {
+    if (onlineView) message = message.replace(/ De wijziging blijft lokaal bewaard en wordt opnieuw geprobeerd\.| Je wijziging blijft lokaal bewaard; probeer opnieuw\./g, '')
     if (typeof window !== 'undefined') {
-      emitBoardSaveStatus({ boardName, state: 'error', message })
+      emitBoardSaveStatus({ boardName, state: 'error', message, ...(onlineView ? { retryable: false } : {}) })
       window.dispatchEvent(new CustomEvent('yoko-push-failed', {
         detail: { boardName, message },
       }))
@@ -779,11 +795,15 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
   if (!supabase) return fail('Opslaan is niet beschikbaar: databaseverbinding ontbreekt.')
   const userId = await getCurrentUserId()
   if (!userId) return fail('Opslaan is niet gelukt: je sessie is verlopen. Log opnieuw in.')
+  if (onlineView && (userId !== onlineView.userId ||
+      currentTabBoard(boardName, localStorage.getItem(key(boardName))) !== onlineView)) {
+    return fail('De agenda is intussen gewijzigd. Controleer de actuele versie en probeer opnieuw.')
+  }
   // Even when a guarded update correctly does nothing (e.g. a conflict),
   // the following pull must replace the optimistic local view.
   signatures.delete(JSON.stringify([userId, boardName]))
-  const baselineRaw = localStorage.getItem(pulledKey(boardName))
-  const pendingSince = Number(localStorage.getItem(dirtyKey(boardName)) ?? 0)
+  const baselineRaw = onlineView?.online ?? localStorage.getItem(pulledKey(boardName))
+  const pendingSince = onlineView ? 0 : Number(localStorage.getItem(dirtyKey(boardName)) ?? 0)
   let baseline: BoardGroup[]
   try {
     if (!baselineRaw) throw new Error()
@@ -821,6 +841,7 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
   })).filter(row => baselineGroups.get(row.id) !== JSON.stringify([row.name, row.color, row.collapsed, row.position]))
   if (groups.length > 0) {
     const parentState = await ensureBoardParentExists(boardName)
+    if (onlineView && parentState === 'retired') return fail('Deze agenda bestaat online niet meer. Er is niets opgeslagen.')
     if (parentState === 'retired') {
       discardRetiredBoardCache(boardName)
       return true
@@ -847,7 +868,10 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
         continue
       }
       const current = liveGroups.get(row.id)
-      if (!current) continue // explicit recovery only
+      if (!current) {
+        if (onlineView) return fail('De groep is online verplaatst of verwijderd. Controleer de actuele agenda.')
+        continue // explicit recovery only
+      }
       const keys = ['name', 'color', 'collapsed', 'position'] as const
       const before = JSON.parse(base) as unknown[]
       const observed = [current.raw.name, current.raw.color ?? '#9aadbd', current.raw.collapsed ?? false, current.index]
@@ -855,11 +879,17 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
       // changed, conditional on it still matching the observed baseline.
       // A stale move therefore cannot undo a rename, or recreate a group.
       for (const [index, field] of keys.entries()) {
-        if (before[index] === row[field] || before[index] !== observed[index]) continue
+        if (before[index] === row[field]) continue
+        if (before[index] !== observed[index]) {
+          if (onlineView && row[field] !== observed[index]) return fail('De groep is intussen online gewijzigd. Controleer de actuele agenda.')
+          continue
+        }
         const query = supabase.from('board_groups').update({ [field]: row[field] })
           .eq('id', row.id).eq('board_id', boardName).is('deleted_at', null)
-        const { error } = await (current.raw[field] == null ? query.is(field, null) : query.eq(field, current.raw[field]))
+        const conditional = current.raw[field] == null ? query.is(field, null) : query.eq(field, current.raw[field])
+        const { data: updated, error } = await (onlineView ? conditional.select('id') : conditional)
         if (error) return fail(`Groep opslaan mislukt: ${error.message}`)
+        if (onlineView && !updated?.length) return fail('De groepswijziging is niet bevestigd. Controleer de actuele agenda.')
       }
     }
   }
@@ -978,6 +1008,9 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
         if (!stored) return !baselineSerialized.has(id)
         return !stored.deleted_at && !movedAway.has(id) && baselineSerialized.has(id)
       })
+      if (onlineView && safeRows.length !== pendingRows.length) {
+        return fail('Een item is intussen online verplaatst of verwijderd. Controleer de actuele agenda.')
+      }
 
       // Three-way merge: een lokale wijziging aan bijvoorbeeld notities of
       // positie mag geen nieuwere remote timeline terugzetten. Vergelijk de
@@ -996,7 +1029,11 @@ async function pushBoardSnapshot(boardName: string, groups: BoardGroup[], prefer
         // status of timeline van de werk-pc terugzetten.
         const remoteWinsConflicts = preferRemoteConflicts || attempt > 0
           || (Number.isFinite(remoteUpdatedAt) && pendingSince > 0 && remoteUpdatedAt > pendingSince + serverClockOffset())
-        safeRows[index] = mergeBoardRowAgainstRemote(row, baselineRow, stored, remoteWinsConflicts)
+        const merged = mergeBoardRowAgainstRemote(row, baselineRow, stored, remoteWinsConflicts)
+        if (onlineView && !sameConfirmedValue(merged, mergeBoardRowAgainstRemote(row, baselineRow, stored, false))) {
+          return fail('Dit item is intussen op dezelfde plek bewerkt. De online versie is behouden; controleer de wijziging.')
+        }
+        safeRows[index] = merged
       }
 
       // SAFETY GUARD #2 — merge de live databasehistorie vlak vóór iedere

@@ -24,6 +24,7 @@ for (const quota of [false, true]) test('desktop saves Done; mobile Home and men
   ] }, { id: 'pnp', name: 'U Studio', columns: [], position: 1 }]
   const groups = [{ id: 'g1', board_id: 'yoko', name: 'Projecten', position: 0, collapsed: false }]
   let version = 1
+  let allowMobileWrite = false
   const row = { id: 'test-1', board_id: 'yoko', group_id: 'g1', name: 'Apparaattest', status: 'Working on...',
     start_date: iso(monday), end_date: iso(monday), owner_ids: ['menno', 'odette'], est_hours: 2, position: 0,
     subitems: [], extra: { expiryNotifiedAt: '2026-01-01' }, updated_at: '2026-01-01T10:00:00Z' }
@@ -65,7 +66,7 @@ for (const quota of [false, true]) test('desktop saves Done; mobile Home and men
       else if (table === 'board_groups') data = url.searchParams.get('board_id') === 'eq.pnp' ? [] : groups
       else if (table === 'board_items') {
         if (req.method() === 'PATCH') {
-          assert.equal(mobile, false, 'opening the phone must never write the agenda')
+          assert.ok(!mobile || allowMobileWrite, 'opening the phone must never write the agenda')
           assert.equal(url.searchParams.get('id'), 'eq.test-1')
           assert.equal(url.searchParams.get('updated_at'), 'eq.' + row.updated_at)
           Object.assign(row, req.postDataJSON(), { updated_at: new Date().toISOString() })
@@ -118,6 +119,15 @@ for (const quota of [false, true]) test('desktop saves Done; mobile Home and men
       const dates = phone.locator('[data-item-id="test-1"] [data-date-range-cell]')
       await dates.waitFor()
       assert.equal((await dates.innerText()).trim(), newTimeline)
+      allowMobileWrite = true
+      await dates.click()
+      await phone.getByRole('button', { name: 'Volgende maand', exact: true }).click()
+      await phone.waitForFunction(([selector, previous]) => {
+        const label = document.querySelector(selector)?.textContent?.trim()
+        return !!label && label !== previous
+      }, ['[data-item-id="test-1"] [data-date-range-cell]', newTimeline])
+      assert.ok(version >= 4, 'the edit was written online despite the full local store')
+      assert.equal(await phone.evaluate(() => JSON.parse(localStorage.getItem('yoko-board-yoko'))[0].items.length), 0)
     }
     assert.ok(version >= 3)
     // The phone still has the previous board and agenda list on disk.

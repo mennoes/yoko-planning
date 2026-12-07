@@ -21,12 +21,14 @@ function runtime(initial) {
     key: b => b, dirtyKey: b => b + '-dirty', pulledKey: b => b + '-pulled', dirtySessionKey: b => b + '-session',
     window: { dispatchEvent: e => events.push(e.type) }, CustomEvent: class { constructor(type) { this.type = type } },
     lastLocalWriteAt: {}, pushBoardToRemote: async (...args) => { writes.push(args); return true },
+    pushBoardSnapshot: async (...args) => { writes.push(args); return true },
     writeLastSync() {}, readBoardItems: async () => [], isEmptyNieuwItem: () => false, dedupeSubitems: s => s,
     supabase: { rpc: async () => ({ data: 'stable-version' }), from: () => ({ select() { return this }, eq() { return this }, is() { return this }, order() { return { data: [] } } }) } }
   const load = (start, end) => runInNewContext(ts.transpileModule(source.slice(source.indexOf(start), source.indexOf(end)), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, ctx)
   load('const boardReads =', 'const STANDARD_FIELDS')
+  ctx.pullBoardFromRemote = exports.pullBoardFromRemote
   load('export function loadGroups', '// Only edits')
   load('const localUserEdits', '// ─── Remote sync')
   return { entries, events, writes, messages, block: k => { blocked = k }, switchUser: id => { user = id }, api: exports }
@@ -47,7 +49,7 @@ for (const failingKey of ['test', 'test-dirty']) {
 }
 
 for (const failingKey of ['test', 'test-pulled']) {
-  test('full storage displays the verified online result without blessing the stale disk or overwriting it: '+failingKey, async () => {
+  test('full storage saves a manual edit against the verified online baseline, never the stale disk: '+failingKey, async () => {
     const initial = { test: '[{"id":"old","items":[]}]', 'test-pulled': '[{"id":"old","items":[]}]' }
     const t = runtime(initial)
     t.block(failingKey)
@@ -56,9 +58,16 @@ for (const failingKey of ['test', 'test-pulled']) {
     assert.deepEqual(t.events, ['yoko-board-update'])
     assert.deepEqual(t.messages, [])
     t.api.saveGroups('test', [{id: 'background'}], { background: true })
-    t.api.saveGroups('test', [{id: 'manual'}])
-    assert.equal(t.messages.at(-1).state, 'error')
     assert.deepEqual(t.writes, [])
+    t.api.saveGroups('test', [{id: 'manual', items: []}])
+    assert.equal(t.api.hasPendingUserBoardEdits(), true)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(t.writes.length, 1)
+    assert.equal(t.writes[0][2], true)
+    assert.equal(t.writes[0][3].online, '[]')
+    assert.equal(t.writes[0][3].disk, initial.test)
+    assert.equal(t.messages.at(-1).state, 'saved')
+    assert.equal(t.api.hasPendingUserBoardEdits(), false)
     assert.deepEqual(Object.fromEntries(t.entries), initial)
     t.block(undefined)
     assert.equal(await t.api.pullBoardFromRemote('test'), true)
@@ -72,8 +81,11 @@ test('a legacy pending draft that cannot be backed up remains intact and is neve
   t.block('test-unverified-123')
   assert.equal(await t.api.pullBoardFromRemote('test'), true)
   assert.equal(JSON.stringify(t.api.loadGroups('test', [])), '[]')
-  t.api.saveGroups('test', [{ id: 'local-draft' }])
-  assert.deepEqual(t.writes, [])
+  t.api.saveGroups('test', [{ id: 'new-online-edit', items: [] }])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(t.writes.length, 1)
+  assert.equal(t.writes[0][1][0].id, 'new-online-edit')
+  assert.equal(t.writes[0][3].online, '[]')
   assert.deepEqual(Object.fromEntries(t.entries), initial)
 })
 
