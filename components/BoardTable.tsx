@@ -1,4 +1,5 @@
 'use client'
+import detail from './ItemDetail.module.css'
 import { useState, useEffect, useRef, useMemo, useId, createContext, useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 // Note: bewust GEEN useSearchParams uit next/navigation — die zet de hele
@@ -2679,26 +2680,26 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
   }
 
   return (
-    <div data-testid="compact-owner-distribution" style={{ marginTop: isMobile ? 6 : 8, paddingTop: isMobile ? 6 : 8, borderTop: '1px solid var(--border-light)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 10 }}>
+    <div data-testid="compact-owner-distribution" className={detail.distribution}>
         <DistributionPie
           segments={segments}
           total={total}
-          size={isMobile ? 60 : 68}
+          size={isMobile ? 116 : 156}
+          className={detail.pie}
           interactive={!uitSubitems}
           showAvatars
           innerLabel={`${round1(total)}u`}
           onChange={next => { setLive(next); setHourDrafts(ownerHoursDrafts(owners, next)) }}
           onCommit={commitOwnerHours}
         />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 0 }}>
+        <div className={detail.legend}>
           {owners.map(oid => {
             const m = liveTeam.find(x => x.id === oid) ?? teamData.members.find(x => x.id === oid)
             if (!m) return null
             const val = live[oid] ?? 0
             const pct = total > 0 ? Math.round((val / total) * 100) : 0
             return (
-              <div key={oid} style={{ display: 'flex', alignItems: 'center', gap: 7, minHeight: isMobile ? 23 : 26, fontSize: isMobile ? 12 : 12.5 }}>
+              <div key={oid} style={{ display: 'flex', alignItems: 'center', gap: 7, minHeight: 32, fontSize: isMobile ? 12.5 : 14 }}>
                 <span style={{ width: 8, height: 8, borderRadius: 2, background: m.color ?? '#9aa3ad', flexShrink: 0 }} />
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)' }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
@@ -2728,10 +2729,10 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
                         event.currentTarget.blur()
                       }
                     }}
-                    style={{ width: 48, height: 26, boxSizing: 'border-box', padding: '2px 5px', borderRadius: 6,
+                    style={{ width: 54, height: 32, boxSizing: 'border-box', padding: '2px 5px', borderRadius: 6,
                       border: '1px solid var(--border)', background: 'var(--bg-base)', color: 'var(--text-primary)',
                       font: 'inherit', fontVariantNumeric: 'tabular-nums', textAlign: 'right', outline: 'none' }} />
-                  <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>u · {pct}%</span>
+                  <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums', minWidth: '7ch', textAlign: 'right' }}>u · {pct}%</span>
                 </label>
                 )}
               </div>
@@ -2747,9 +2748,8 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
             </div>
           )}
         </div>
-      </div>
-      <div style={{ marginTop: isMobile ? 4 : 7, fontSize: 10.5, color: 'var(--text-muted)' }}>
-        {uitSubitems ? 'Verdeling opgeteld uit de subitems' : 'Sleep de taart of vul uren per owner in'}
+      <div className={detail.hint}>
+        {uitSubitems ? 'Verdeling opgeteld uit de subitems' : 'Sleep het witte punt of vul de uren per persoon in.'}
       </div>
     </div>
   )
@@ -2995,15 +2995,6 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
       <div style={{ minHeight: isMobile ? 27 : 30, display: 'flex', alignItems: 'center', fontSize: isMobile ? 13.5 : 14.5 }}>
         <Cell item={vensterItem} col={col} onUpdate={onUpdate} avatarSize={32} />
       </div>
-      {col.key === 'status' && <PersonalCompletionSection
-        key={item.id}
-        target={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
-        ownerIds={item.ownerIds} status={parentStatus === 'Done' ? 'Done' : item.status}
-        onAllDone={() => {
-          onUpdate({ status: 'Done' })
-          notifyOwnersOfStatusChange(item, item.status, 'Done')
-        }}
-        renderStatus={(value, onChange, disabled) => <StatusCell value={value} onChange={onChange} disabled={disabled} ariaLabel="Jouw status" />} />}
     </div>
   )
 
@@ -3097,20 +3088,22 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
 
         {/* Body: properties + comments */}
         <div style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '9px 10px 14px' : '14px 18px 18px' }}>
-          {/* Eén compacte samenvatting. Links staat wanneer/waar de klus
-              zit; rechts staan owners, totaaluren en hun verdeling bij
-              elkaar. Op een smaller venster vallen de blokken vanzelf
-              onder elkaar. */}
-          <div data-testid="item-detail-summary" style={{
-            display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 330px), 1fr))',
-            gap: isMobile ? 6 : 8, alignItems: 'start', marginBottom: isMobile ? 9 : 12,
-          }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: isMobile ? 5 : 7, alignItems: 'start' }}>
+          <div data-testid="item-detail-summary" className={detail.summary}>
+            <div className={detail.properties}>
               {planningPropertyCols.map(propertyCard)}
             </div>
+            {planningPropertyCols.some(col => col.key === 'status') && <PersonalCompletionSection
+              key={item.id}
+              target={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
+              ownerIds={item.ownerIds} status={parentStatus === 'Done' ? 'Done' : item.status}
+              onAllDone={() => {
+                onUpdate({ status: 'Done' })
+                notifyOwnersOfStatusChange(item, item.status, 'Done')
+              }}
+              renderStatus={(value, onChange, disabled) => <StatusCell value={value} onChange={onChange} disabled={disabled} ariaLabel="Jouw status" />} />}
 
             {(ownerColumn || estHoursColumn) && (
-              <section data-testid="item-team-hours" style={{
+              <section data-testid="item-team-hours" className={showDistribution ? detail.team : undefined} style={{
                 minWidth: 0, padding: isMobile ? '7px 8px' : '9px 11px', borderRadius: 9,
                 background: 'var(--bg-card)', border: '1px solid var(--border-light)',
               }}>
@@ -3118,14 +3111,14 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
                   <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                     Team &amp; uren
                   </span>
-                  <strong style={{ color: 'var(--text-primary)', fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>
+                  {!showDistribution && <strong style={{ color: 'var(--text-primary)', fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>
                     {Math.round(volledig.totaal * 10) / 10}u
-                  </strong>
+                  </strong>}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 1fr) minmax(72px, auto)', gap: isMobile ? 6 : 9, alignItems: 'start' }}>
+                <div className={detail.fields}>
                   {ownerColumn && (
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Owners</div>
+                      <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Teamleden</div>
                       <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center' }}>
                         <Cell item={vensterItem} col={ownerColumn} onUpdate={onUpdate} avatarSize={isMobile ? 27 : 30} />
                       </div>
@@ -3133,7 +3126,7 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
                   )}
                   {estHoursColumn && (
                     <div style={{ minWidth: 88 }}>
-                      <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Est time</div>
+                      <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Totaaluren</div>
                       <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center', fontSize: isMobile ? 13 : 14 }}>
                         <Cell item={vensterItem} col={estHoursColumn} onUpdate={onUpdate} />
                       </div>

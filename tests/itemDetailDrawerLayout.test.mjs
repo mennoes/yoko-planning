@@ -23,7 +23,7 @@ test('the item popup groups planning separately from team and hours', () => {
 
 test('the item popup uses a compact owner distribution and description', () => {
   assert.match(board, /data-testid="compact-owner-distribution"/)
-  assert.match(board, /size=\{isMobile \? 60 : 68\}/)
+  assert.match(board, /size=\{isMobile \? 116 : 156\}/)
   assert.match(board, /Verdeling opgeteld uit de subitems/)
   assert.match(board, /rows=\{3\}/)
   assert.match(board, /minHeight: 78/)
@@ -50,5 +50,5 @@ test('the mobile item popup keeps its first screen compact', () => {
   assert.match(board, /<CelSchaalCtx\.Provider value=\{isMobile \? 0\.9 : 1\}>/)
   assert.match(board, /width: isMobile \? '100vw'/)
   assert.match(board, /padding: isMobile \? '9px 10px 14px'/)
-  assert.match(board, /alignItems: 'start'/)
+  assert.match(board, /className=\{detail\.properties\}/)
 })
