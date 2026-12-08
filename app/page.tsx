@@ -36,7 +36,7 @@ import {
 import { mergeMemberTodoItems } from '@/lib/todoProjectSeed'
 import teamData  from '@/data/team.json'
 import { loadGroups, saveGroups, pushBoardToRemote } from '@/lib/boardStore'
-import { getWeekStart, memberContributions, BOARD_COLORS, groupsToProjects, type Project } from '@/lib/workload'
+import { getWeekStart, memberContributions, BOARD_COLORS, groupsToProjects, ownerBlock, type Project } from '@/lib/workload'
 import { homeWeekTone } from '@/lib/homeWeekTone'
 import { isWorkWeekFinished } from '@/lib/homeWorkWeek'
 import { setVrijDaysFromProjects } from '@/lib/vrijDays'
@@ -1393,7 +1393,8 @@ export default function HomePage() {
       const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
       const hasWorkToday = (memberId: string) => allProjects.some(p => {
         if (!p.ownerIds.includes(memberId)) return false
-        const s = p.startDate; const e = p.endDate ?? s
+        const block = ownerBlock(p, memberId, undefined, categoryOverrides[p.id])
+        const s = block?.startDate ?? p.startDate; const e = block?.endDate ?? p.endDate ?? s
         if (!s) return false
         return todayIso >= s && todayIso <= (e ?? s)
       })

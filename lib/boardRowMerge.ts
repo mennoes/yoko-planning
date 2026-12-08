@@ -48,6 +48,11 @@ function mergeObject(local: Row, baseline: Row, remote: Row, remoteWinsConflicts
   for (const key of keys) {
     const localChanged = !same(local[key], baseline[key])
     const remoteChanged = !same(remote[key], baseline[key])
+    // Twee mensen kunnen tegelijk hun eigen blok op hetzelfde (sub)item plaatsen.
+    if (key === 'ownerDayOffsets' && localChanged && remoteChanged) {
+      merged[key] = mergeObject((local[key] ?? {}) as Row, (baseline[key] ?? {}) as Row, (remote[key] ?? {}) as Row, remoteWinsConflicts)
+      continue
+    }
     if (localChanged && !(remoteWinsConflicts && remoteChanged)) continue
     if (key in remote) merged[key] = remote[key]
     else delete merged[key]

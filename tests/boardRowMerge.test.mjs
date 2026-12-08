@@ -11,6 +11,14 @@ const code = ts.transpileModule(readFileSync(new URL('../lib/boardRowMerge.ts', 
 runInNewContext(code, { exports })
 const { mergeBoardRowAgainstRemote } = exports
 
+test('gelijktijdige persoonlijke blokken blijven op hoofd- en subitem allebei staan', () => {
+  const row = ownerDayOffsets => ({ extra: { ownerDayOffsets }, subitems: [{ id: 's', ownerDayOffsets }] })
+  const merged = mergeBoardRowAgainstRemote(row({ menno: 0 }), row(undefined), row({ odette: 5 }), true)
+  for (const target of [merged.extra, merged.subitems[0]]) {
+    assert.deepEqual({ ...target.ownerDayOffsets }, { menno: 0, odette: 5 })
+  }
+})
+
 test('een oude statusbewerking brengt een online verwijderd subitem niet terug', () => {
   const entry = { id: 'a', status: '', startDate: '2026-12-01' }
   const baseline = { subitems: [entry] }

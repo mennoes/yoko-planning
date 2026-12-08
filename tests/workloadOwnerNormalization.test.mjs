@@ -17,7 +17,7 @@ runInNewContext(itemHoursJs, { exports: itemHours })
 const exports = {}
 runInNewContext(js, { exports, URL, require(id) {
   if (id === './boardsRegistry') return { getBoardColor: () => '#000' }
-  if (id === './workloadCategory') return { isVrijItem: () => false, loadCategoryOverrides: () => ({}) }
+  if (id === './workloadCategory') return { isVrijItem: () => false, effectiveCategory: () => 'maken', loadCategoryOverrides: () => ({}) }
   if (id === './freeCapacity') return { blockedHoursForWorkdays: days => days * 8 }
   if (id === './recurringMeetingWindow') return { visibleRecurringSubitems: (_source, rows) => rows }
   if (id === './itemHours') return itemHours
@@ -164,4 +164,51 @@ test('planning carries separate child and parent deadlines without changing effo
  assert.equal(projects[0].parentDeadline,'2026-11-30')
  assert.equal(projects[0].parentProjectId,'yoko__p')
  assert.equal(projects[0].estHours,8)
+})
+
+const shared = { id: 'p', name: 'UvNL S05 E13', ownerIds: ['menno', 'odette'], status: 'Working on...',
+  startDate: '2026-12-07', endDate: '2026-12-18', estHours: 40, ownerDayOffsets: { menno: 5 } }
+
+test('persoonlijk blok verplaatst uren in Home, de KPI en de dag- en weekbollen, niet bij de collega', () => {
+  const planning = readFileSync(new URL('../app/planning/page.tsx', import.meta.url), 'utf8')
+  const calc = planning.slice(planning.indexOf('function countWorkdaysMs('), planning.indexOf('// groupsToProjects is gedeeld'))
+  const api = runInNewContext(ts.transpileModule(calc, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText +
+    '\n;({ hoursInRange, contributionsPerCell })', { ...exports })
+  const team = shared.ownerIds.map(id => ({ id }))
+  const columns = (count, step) => Array.from({ length: count }, (_, n) => ({
+    key: String(n), rangeStart: new Date(2026, 11, 7 + n * step),
+    rangeEnd: new Date(2026, 11, 7 + (n + 1) * step - 1, 23, 59, 59, 999),
+  }))
+  for (const row of [shared, { ...shared, id: 'parent', ownerDayOffsets: undefined, subitems: [shared] }]) {
+    const projects = exports.groupsToProjects('nederland', [{ name: 'Producties', items: [row] }])
+    assert.equal(projects.length, 1)
+    const [p] = projects
+    const weeks = columns(2, 7)
+    const hours = (cols, member) => {
+      const cells = api.contributionsPerCell(team, cols, projects, {})
+      return cols.map(col => cells.get(member + '\u0000' + col.key)?.[0].hours ?? 0)
+    }
+    for (const [member, expected] of [['menno', [0, 20]], ['odette', [10, 10]]]) {
+      assert.deepEqual(hours(weeks, member), expected)
+      assert.deepEqual(weeks.map(w => api.hoursInRange(p, member, w.rangeStart, w.rangeEnd)), expected)
+      assert.deepEqual(weeks.map(w => exports.memberTotalHours(projects, member, w.rangeStart)), expected)
+    }
+    assert.deepEqual(hours(columns(14, 1), 'menno'), [0,0,0,0,0,0,0,4,4,4,4,4,0,0])
+    assert.equal(exports.memberContributions(projects, 'menno', weeks[1].rangeStart)[0].project.startDate, '2026-12-14')
+    assert.equal(p.startDate, '2026-12-07')
+  }
+})
+
+test('een ongelijk aandeel blijft binnen de werkweek en houdt alle tienden van uren', () => {
+  const p = { ...shared, estHours: 30, ownerHours: { menno: 10, odette: 20 } }
+  const block = exports.ownerBlock(p, 'menno', 100)
+  assert.equal(block.endDate, '2026-12-18')
+  assert.equal(exports.snapOwnerOffset(100, block.max), block.max)
+  assert.equal(exports.ownerBlock(p, 'menno', -1).startDate, '2026-12-07')
+  const days = Array.from({ length: 14 }, (_, n) => new Date(2026, 11, 7 + n))
+  assert.equal(days.reduce((sum, d) => sum + Math.round(10 * exports.blockHours(block, d, d)), 0), 100)
+  assert.equal(exports.ownerBlock(p, 'odette'), null)
+  assert.equal(exports.ownerBlock({ ...p, source: 'google' }, 'menno'), null)
+  assert.equal(exports.ownerBlock(p, 'menno', 0, 'vrij'), null)
+  assert.equal(exports.ownerBlock(p, 'menno', 0, 'meeting'), null)
 })

@@ -26,6 +26,7 @@ export type Project = {
   endTime?:   string | null
   estHours: number
   ownerHours?: Record<string, number>   // optional per-owner hours override
+  ownerDayOffsets?: Record<string, number> // werkdagen vanaf de projectstart; ontbreekt = gelijkmatig
   googleParticipantIds?: string[]       // accepted Google attendees; used by personal calendar views
   googleCalendarMemberIds?: string[]    // whose own connected calendars contain the event
   status: 'active' | 'done'
@@ -157,6 +158,7 @@ export function groupsToProjects(boardName: string, groups: BoardGroup[]): Proje
               // later is aangepast. Planning mag nooit meer uren tonen dan
               // het subitem zelf bevat.
               ownerHours: normalizeProjectOwnerHours(owners, Number(si.estHours) || 0, si.ownerHours),
+              ownerDayOffsets: (si as Pick<Project, 'ownerDayOffsets'>).ownerDayOffsets,
               googleParticipantIds: si.googleParticipantIds ?? (i.googleParticipantIds as string[] | undefined),
               googleCalendarMemberIds: si.googleCalendarMemberIds ?? (i.googleCalendarMemberIds as string[] | undefined),
               startDate: si.startDate ?? null,
@@ -243,6 +245,7 @@ export function groupsToProjects(boardName: string, groups: BoardGroup[]): Proje
             endTime: (i.endTime as string | null | undefined) ?? null,
             estHours: parentHours,
             ownerHours,
+            ownerDayOffsets: i.ownerDayOffsets as Project['ownerDayOffsets'],
             googleParticipantIds: i.googleParticipantIds as string[] | undefined,
             googleCalendarMemberIds: i.googleCalendarMemberIds as string[] | undefined,
             status: (i.status as string) === 'Done' ? 'done' : 'active',
@@ -276,6 +279,7 @@ export function groupsToProjects(boardName: string, groups: BoardGroup[]): Proje
           startTime: (i.startTime as string | null | undefined) ?? null,
           endTime:   (i.endTime   as string | null | undefined) ?? null,
           estHours:  hours,
+          ownerDayOffsets: i.ownerDayOffsets as Project['ownerDayOffsets'],
           // De owner-verdeling is afgeleid van het actuele totaal. Oude
           // verdelingen (bijv. 88u nadat het item naar 56u is verlaagd)
           // mogen de workload niet opnieuw ophogen.
@@ -461,6 +465,51 @@ export function vrijOwnHours(
  * Hours are distributed evenly across WORKING DAYS (Mon-Fri) of the project timeline,
  * then the overlap with the given week is taken, split equally among owners.
  */
+// Het gekleurde deel heeft dezelfde verhouding als het urenaandeel.
+// Alleen een expliciete plaatsing concentreert de uren op die werkdagen.
+export function ownerBlock(p: Project, member: string, offset = p.ownerDayOffsets?.[member], category?: string | null) {
+  if (!Number.isFinite(offset) || !p.startDate || !p.endDate || p.startTime ||
+      p.source === 'google' || !p.ownerIds.includes(member) || p.ownerIds.length < 2 ||
+      p.estHours <= 0 || isBirthdayReminder(p.name) || blocksWorkCapacity(p, category) ||
+      (category ?? effectiveCategory({ name: p.name, hours: p.estHours, source: p.source })) === 'meeting') return null
+  const hours = p.ownerHours?.[member] ?? p.estHours / p.ownerIds.length
+  if (!(hours > 0 && hours < p.estHours)) return null
+  const days: string[] = []
+  const end = new Date(p.endDate + 'T12:00:00Z')
+  for (const d = new Date(p.startDate + 'T12:00:00Z'); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
+    if (d.getUTCDay() % 6 !== 0) days.push(d.toISOString().slice(0, 10))
+  }
+  if (days.length < 2) return null
+  const span = days.length * hours / p.estHours
+  const max = days.length - span
+  const start = Math.max(0, Math.min(max, offset!))
+  const stop = start + span
+  return {
+    days, hours, start, span, max,
+    startDate: days[Math.floor(start + 1e-8)],
+    endDate: days[Math.ceil(stop - 1e-8) - 1],
+  }
+}
+
+export type OwnerBlock = NonNullable<ReturnType<typeof ownerBlock>>
+
+export function snapOwnerOffset(raw: number, max: number) {
+  // Ook een fractie van de laatste dag kan tegen de rechterrand liggen.
+  return raw >= (Math.ceil(max) - 1 + max) / 2 ? max : Math.max(0, Math.round(raw))
+}
+
+export function blockHours(block: OwnerBlock, from: Date, until: Date) {
+  const iso = (d: Date) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+  const first = iso(from), last = iso(until)
+  // Rond cumulatief af: ook bij een halve werkdag of 3 weken telt
+  // de som van de losse cellen precies op tot het eigen urenaandeel.
+  const cumulative = (n: number) => Math.round(10 * block.hours * Math.min(1, Math.max(0, (n - block.start) / block.span)))
+  const before = block.days.findIndex(day => day >= first)
+  if (before < 0 || block.days[before] > last) return 0
+  const after = block.days.findIndex(day => day > last)
+  return (cumulative(after < 0 ? block.days.length : after) - cumulative(before)) / 10
+}
+
 export function projectHoursInWeek(
   project: Project,
   memberId: string,
@@ -485,6 +534,8 @@ export function projectHoursInWeek(
   const wEnd   = new Date(weekStart)
   wEnd.setDate(wEnd.getDate() + 6)
   wEnd.setHours(23, 59, 59, 999)
+  const block = ownerBlock(project, memberId, undefined, categoryOverride)
+  if (block) return blockHours(block, wStart, wEnd)
 
   // No overlap
   if (wEnd < pStart || wStart > pEnd) return 0
@@ -559,7 +610,11 @@ export function memberContributions(
   const overrides = loadCategoryOverrides()
   return projects
     .filter(project => countsAsAcceptedWork(project, memberId, options?.acceptedGoogleOnly))
-    .map(p => ({ project: p, hours: projectHoursInWeek(p, memberId, weekStart, overrides[p.id]) }))
+    .map(p => {
+      const hours = projectHoursInWeek(p, memberId, weekStart, overrides[p.id])
+      const block = hours > 0 && ownerBlock(p, memberId, undefined, overrides[p.id])
+      return { project: block ? { ...p, startDate: block.startDate, endDate: block.endDate } : p, hours }
+    })
     .filter(c => c.hours > 0)
 }
 
