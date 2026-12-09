@@ -27,6 +27,7 @@ export type Project = {
   estHours: number
   ownerHours?: Record<string, number>   // optional per-owner hours override
   ownerDayOffsets?: Record<string, number> // werkdagen vanaf de projectstart; ontbreekt = gelijkmatig
+  ownerWorkPeriods?: Record<string, { start: number; span: number }>
   googleParticipantIds?: string[]       // accepted Google attendees; used by personal calendar views
   googleCalendarMemberIds?: string[]    // whose own connected calendars contain the event
   status: 'active' | 'done'
@@ -159,6 +160,7 @@ export function groupsToProjects(boardName: string, groups: BoardGroup[]): Proje
               // het subitem zelf bevat.
               ownerHours: normalizeProjectOwnerHours(owners, Number(si.estHours) || 0, si.ownerHours),
               ownerDayOffsets: (si as Pick<Project, 'ownerDayOffsets'>).ownerDayOffsets,
+              ownerWorkPeriods: (si as Pick<Project, 'ownerWorkPeriods'>).ownerWorkPeriods,
               googleParticipantIds: si.googleParticipantIds ?? (i.googleParticipantIds as string[] | undefined),
               googleCalendarMemberIds: si.googleCalendarMemberIds ?? (i.googleCalendarMemberIds as string[] | undefined),
               startDate: si.startDate ?? null,
@@ -246,6 +248,7 @@ export function groupsToProjects(boardName: string, groups: BoardGroup[]): Proje
             estHours: parentHours,
             ownerHours,
             ownerDayOffsets: i.ownerDayOffsets as Project['ownerDayOffsets'],
+            ownerWorkPeriods: i.ownerWorkPeriods as Project['ownerWorkPeriods'],
             googleParticipantIds: i.googleParticipantIds as string[] | undefined,
             googleCalendarMemberIds: i.googleCalendarMemberIds as string[] | undefined,
             status: (i.status as string) === 'Done' ? 'done' : 'active',
@@ -280,6 +283,7 @@ export function groupsToProjects(boardName: string, groups: BoardGroup[]): Proje
           endTime:   (i.endTime   as string | null | undefined) ?? null,
           estHours:  hours,
           ownerDayOffsets: i.ownerDayOffsets as Project['ownerDayOffsets'],
+          ownerWorkPeriods: i.ownerWorkPeriods as Project['ownerWorkPeriods'],
           // De owner-verdeling is afgeleid van het actuele totaal. Oude
           // verdelingen (bijv. 88u nadat het item naar 56u is verlaagd)
           // mogen de workload niet opnieuw ophogen.
@@ -465,22 +469,24 @@ export function vrijOwnHours(
  * Hours are distributed evenly across WORKING DAYS (Mon-Fri) of the project timeline,
  * then the overlap with the given week is taken, split equally among owners.
  */
-// Het gekleurde deel heeft dezelfde verhouding als het urenaandeel.
-// Alleen een expliciete plaatsing concentreert de uren op die werkdagen.
-export function ownerBlock(p: Project, member: string, offset = p.ownerDayOffsets?.[member], category?: string | null) {
+// Zonder keuze lopen de uren over de hele tijdlijn. Bestaande, expliciet
+// verschoven blokken behouden hun oude periode tot iemand deze aanpast.
+export function ownerBlock(p: Project, member: string, offset = p.ownerWorkPeriods?.[member]?.start ?? p.ownerDayOffsets?.[member], category?: string | null, duration = p.ownerWorkPeriods?.[member]?.span) {
   if (!Number.isFinite(offset) || !p.startDate || !p.endDate || p.startTime ||
       p.source === 'google' || !p.ownerIds.includes(member) || p.ownerIds.length < 2 ||
       p.estHours <= 0 || isBirthdayReminder(p.name) || blocksWorkCapacity(p, category) ||
       (category ?? effectiveCategory({ name: p.name, hours: p.estHours, source: p.source })) === 'meeting') return null
   const hours = p.ownerHours?.[member] ?? p.estHours / p.ownerIds.length
-  if (!(hours > 0 && hours < p.estHours)) return null
+  if (!(hours > 0)) return null
   const days: string[] = []
   const end = new Date(p.endDate + 'T12:00:00Z')
   for (const d = new Date(p.startDate + 'T12:00:00Z'); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
     if (d.getUTCDay() % 6 !== 0) days.push(d.toISOString().slice(0, 10))
   }
   if (days.length < 2) return null
-  const span = days.length * hours / p.estHours
+  const legacy = p.ownerDayOffsets?.[member] != null && !p.ownerWorkPeriods?.[member]
+  const span = Number.isFinite(duration) && duration! > 0 ? Math.min(days.length, duration!)
+    : legacy ? Math.min(days.length, days.length * hours / p.estHours) : days.length
   const max = days.length - span
   const start = Math.max(0, Math.min(max, offset!))
   const stop = start + span
@@ -492,6 +498,16 @@ export function ownerBlock(p: Project, member: string, offset = p.ownerDayOffset
 }
 
 export type OwnerBlock = NonNullable<ReturnType<typeof ownerBlock>>
+
+export function adjustOwnerBlock(block: OwnerBlock, mode: 'move' | 'resize-start' | 'resize-end', delta: number) {
+  if (mode === 'move') return { start: snapOwnerOffset(block.start + delta, block.max), span: block.span }
+  const days = block.days.length
+  const start = Math.min(days - 1, Math.round(block.start))
+  const end = Math.max(start + 1, Math.min(days, Math.round(block.start + block.span)))
+  const from = mode === 'resize-start' ? Math.max(0, Math.min(end - 1, start + Math.round(delta))) : start
+  const to = mode === 'resize-end' ? Math.max(from + 1, Math.min(days, end + Math.round(delta))) : end
+  return { start: from, span: to - from }
+}
 
 export function snapOwnerOffset(raw: number, max: number) {
   // Ook een fractie van de laatste dag kan tegen de rechterrand liggen.

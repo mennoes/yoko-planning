@@ -42,6 +42,7 @@ export type SubItem = {
   echtGewerkt?: number
   ownerHours?: Record<string, number>
   ownerDayOffsets?: Record<string, number>
+  ownerWorkPeriods?: Record<string, { start: number; span: number }>
   // Als een hoofditem zelf al subs had, bewaren we die reversibel. De zichtbare
   // sub toont het totaal; bij unnest worden de oorspronkelijke subs hersteld.
   nestedSource?: { estHours: number; subitems: SubItem[] }
@@ -97,6 +98,7 @@ export type BoardItem = {
   createdAt?:     string
   ownerHours?:    Record<string, number>  // per-owner hour overrides for shared items
   ownerDayOffsets?: Record<string, number>
+  ownerWorkPeriods?: Record<string, { start: number; span: number }>
   googleParticipantIds?: string[]          // actuele accepted deelnemers uit Google; los van handmatige owners
   googleCalendarMemberIds?: string[]        // teamleden wier eigen gekoppelde agenda deze afspraak bevat
   googlePlacementLocked?: boolean           // user heeft agenda/groep/parent bewust gekozen

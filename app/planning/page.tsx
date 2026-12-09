@@ -1,7 +1,7 @@
 'use client'
 
 import { changeDeadline } from '@/lib/changeDeadline'
-import { ownerBlock, blockHours, snapOwnerOffset, type OwnerBlock } from '@/lib/workload'
+import { ownerBlock, blockHours, adjustOwnerBlock, type OwnerBlock } from '@/lib/workload'
 import PlanningDeadlines from '@/components/PlanningDeadlines'
 import { Fragment, memo, useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
@@ -109,7 +109,7 @@ const ITEM_COLOR_PALETTE = [
 // Lineaire schaal maakt verschillen nadrukkelijker dan de oude sqrt:
 // 2u/dag=29%, 4u=53%, 6u=76%, 8u=100%. De renderers houden een
 // minimale klikbare hoogte aan; skyline-packing volgt de echte hoogte.
-function hoursScaleRatio(project: Pick<Project, 'name' | 'group' | 'startDate' | 'endDate' | 'ownerIds' | 'estHours' | 'ownerHours'>, memberId?: string): number {
+function hoursScaleRatio(project: Project, memberId?: string): number {
   // Vrij (vakantie, hemelvaart, …) is altijd 'de hele dag vrij' (8u),
   // ongeacht wat estHours toevallig zegt (soms 0 in de data) — dus 100%,
   // exact zoals een echte 8u/dag-werkdag.
@@ -118,10 +118,12 @@ function hoursScaleRatio(project: Pick<Project, 'name' | 'group' | 'startDate' |
   const memberHours = memberId && project.ownerHours && memberId in project.ownerHours
     ? Number(project.ownerHours[memberId]) || 0
     : (project.estHours || 0) / owners
+  const personal = memberId && (project.ownerWorkPeriods?.[memberId] || project.ownerDayOffsets?.[memberId] != null)
+    ? ownerBlock(project, memberId, undefined, loadCategoryOverrides()[project.id]) : null
   return planningBarHeightRatio({
     hours: memberHours,
-    startDate: project.startDate,
-    endDate: project.endDate,
+    startDate: personal?.startDate ?? project.startDate,
+    endDate: personal?.endDate ?? project.endDate,
   })
 }
 
@@ -678,7 +680,7 @@ function TodayMarker({ gridRef, nowOffset, nameW, namePad, zoom, cols, goToday }
 }
 
 function DraggableBar({ onPlace, project, memberId, team, left, width, colW, small, laneH, stackH, laneIdx, scaleByHours, barHeightOverride, topOverride, hideStartHandle, hideEndHandle, onDragEnd, onClick, onReassign }: {
-  onPlace?: (project: Project, offset: number | undefined) => void
+  onPlace?: (project: Project, offset: number | undefined, span?: number) => void
   project: Project; memberId: string
   team?: TeamMember[]
   left: number; width: number; colW: number
@@ -782,8 +784,9 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
     return list.map(x => ({ id: x.id, isMe: x.isMe, pct: (x.hours / sum) * 100 }))
   })()
   const [previewOffset, setPreviewOffset] = useState<number | null>(null)
-  const storedOffset = project.ownerDayOffsets?.[memberId]
-  const block = isMultiOwner ? ownerBlock(project, memberId, previewOffset ?? storedOffset ?? 0, category) : null
+  const [previewSpan, setPreviewSpan] = useState<number>()
+  const storedOffset = project.ownerWorkPeriods?.[memberId]?.start ?? project.ownerDayOffsets?.[memberId]
+  const block = isMultiOwner ? ownerBlock(project, memberId, previewOffset ?? storedOffset ?? 0, category, previewSpan) : null
   const canPlace = block && onPlace && project.status === 'active'
   const blockLeft = block ? 100 * block.start / block.days.length : 0
   const blockWidth = block ? 100 * block.span / block.days.length : 0
@@ -848,13 +851,14 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
   const reassignRef = useRef<string | null>(null)
   const highlightedMemberRef = useRef<string | null>(null)
   const didDrag = useRef(false)
-  const personalDrag = useRef<{ pointer: number; x: number; width: number; initial: OwnerBlock; offset: number } | null>(null)
+  const personalDrag = useRef<{ pointer: number; x: number; width: number; initial: OwnerBlock; offset: number; span: number; mode: 'move' | 'resize-start' | 'resize-end' } | null>(null)
   function finishPersonalDrag(commit: boolean) {
     const drag = personalDrag.current
     if (!drag) return
     personalDrag.current = null
     setPreviewOffset(null)
-    if (commit && didDrag.current && drag.offset !== storedOffset) onPlace?.(project, drag.offset)
+    setPreviewSpan(undefined)
+    if (commit && didDrag.current && (drag.offset !== drag.initial.start || drag.span !== drag.initial.span)) onPlace?.(project, drag.offset, drag.span)
   }
   const dpx = 7 / colW
 
@@ -1146,9 +1150,9 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
           <span role="slider" tabIndex={0} aria-label={`Mijn deel van ${project.name}`}
             aria-valuemin={0} aria-valuemax={block.max} aria-valuenow={block.start}
             aria-valuetext={`${block.hours} uur · ${block.startDate} – ${block.endDate}`}
-            title="Sleep je eigen deel · pijltjes om te verschuiven · Delete voor gelijkmatig verdelen"
+            title="Sleep het midden om te verplaatsen of een rand om de periode te wijzigen. Met Shift + pijltjes wijzig je het einde; met Alt + pijltjes het begin."
             style={{ position: 'absolute', top: 0, bottom: 0, left: blockLeft + '%', width: blockWidth + '%',
-              zIndex: 2, cursor: 'ew-resize', touchAction: 'pan-y', borderRadius: 3,
+              zIndex: 2, cursor: 'grab', touchAction: 'pan-y', borderRadius: 3,
               boxShadow: hoverBar || previewOffset !== null ? 'inset 0 0 0 1px rgba(255,255,255,.82)' : undefined }}
             onMouseDown={e => e.stopPropagation()}
             onPointerDown={e => {
@@ -1156,7 +1160,9 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
               e.stopPropagation()
               didDrag.current = false
               e.currentTarget.setPointerCapture(e.pointerId)
-              personalDrag.current = { pointer: e.pointerId, x: e.clientX, width: e.currentTarget.parentElement.clientWidth, initial: block, offset: block.start }
+              const edge = (e.target as Element).closest('[data-owner-edge]')?.getAttribute('data-owner-edge')
+              personalDrag.current = { pointer: e.pointerId, x: e.clientX, width: e.currentTarget.parentElement.clientWidth, initial: block, offset: block.start, span: block.span,
+                mode: edge === 'start' ? 'resize-start' : edge === 'end' ? 'resize-end' : 'move' }
             }}
             onPointerMove={e => {
               const drag = personalDrag.current
@@ -1164,8 +1170,10 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
               const dx = e.clientX - drag.x
               if (!didDrag.current && Math.abs(dx) < 4) return
               didDrag.current = true
-              const raw = drag.initial.start + dx * drag.initial.days.length / Math.max(1, drag.width)
-              drag.offset = snapOwnerOffset(raw, drag.initial.max)
+              const next = adjustOwnerBlock(drag.initial, drag.mode, dx * drag.initial.days.length / Math.max(1, drag.width))
+              drag.offset = next.start
+              drag.span = next.span
+              setPreviewSpan(drag.span)
               setPreviewOffset(drag.offset)
             }}
             onPointerUp={() => finishPersonalDrag(true)}
@@ -1176,22 +1184,23 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
               if (key === 'Escape') { finishPersonalDrag(false); return }
               if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Delete', 'Backspace'].includes(key)) return
               e.preventDefault(); e.stopPropagation()
-              const next = key === 'Home' ? 0 : key === 'End' ? block.max
-                : key === 'ArrowLeft' ? Math.max(0, Math.ceil(block.start) - 1)
-                : key === 'ArrowRight' ? Math.min(block.max, Math.floor(block.start) + 1) : undefined
-              if (next !== storedOffset) onPlace(project, next)
+              if (key === 'Delete' || key === 'Backspace') {
+                if (storedOffset !== undefined) onPlace(project, undefined)
+                return
+              }
+              const next = adjustOwnerBlock(block, e.shiftKey ? 'resize-end' : e.altKey ? 'resize-start' : 'move',
+                key === 'Home' ? -block.days.length : key === 'End' ? block.days.length : key === 'ArrowLeft' ? -1 : 1)
+              if (next.start !== block.start || next.span !== block.span) onPlace(project, next.start, next.span)
             }}
           >
-            {/* De scheidslijn zelf hoort ook bij de persoonlijke sleepzone. */}
-            <span aria-hidden data-owner-grip style={{
-              position: 'absolute', top: '50%', transform: 'translate(-50%, -50%)',
-              left: (storedOffset ?? 0) > block.max / 2 ? '0%' : '100%',
-              width: 24, height: '100%', display: 'grid', placeItems: 'center',
-            }}>
-              <span style={{ display: 'grid', placeItems: 'center', width: 20, height: 16,
-                borderRadius: 6, background: '#252334', color: '#fff',
-                boxShadow: '0 0 0 1px #ffffffbb', fontSize: 14, lineHeight: 1 }}>↔</span>
-            </span>
+            {(['start', 'end'] as const).map(edge => (
+              <span key={edge} aria-hidden data-owner-edge={edge}
+                title={edge === 'start' ? 'Sleep het begin van jouw werkperiode' : 'Sleep het einde van jouw werkperiode'}
+                style={{ position: 'absolute', [edge === 'start' ? 'left' : 'right']: 0, top: 0, bottom: 0,
+                  width: 'min(16px, 30%)', display: 'grid', placeItems: 'center', cursor: 'ew-resize' }}>
+                <span style={{ width: 4, height: '65%', maxHeight: 20, borderRadius: 4, background: '#fff', boxShadow: '0 0 0 1px #24243499' }} />
+              </span>
+            ))}
           </span>
         )}
         {/* Wie welk stuk doet. Onderlangs, zodat de titel erboven heel
@@ -1324,7 +1333,7 @@ function localIso(d: Date): string {
 }
 
 function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisible, memberId, team, nameW, stickyBg, leftHeader, expanded, rowScale, onSelect, onTimedDrag, onDateDragEnd, onReassign, onCreateAt }: {
-  onPlace?: (project: Project, offset: number | undefined) => void
+  onPlace?: (project: Project, offset: number | undefined, span?: number) => void
   onDeadlineChange: (p:Project,date:string)=>void
   cols: Col[]
   projects: Project[]
@@ -1371,7 +1380,7 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
   // All-day drag: verschuift de datum (en duur blijft). Pure x-as.
   const [dayDrag, setDayDrag] = useState<null | {
     p: Project; mouseX0: number; deltaDays: number;
-    personal?: OwnerBlock | null
+    personal?: OwnerBlock | null; grabGridX?: number
     startIso: string; endIso: string | null;
     // mode bepaalt welke kant verschuift bij mouse-move:
     //   move          → start + end schuiven samen (verplaatsen)
@@ -1488,11 +1497,32 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
   const msPerPx     = Math.max(1, gridEndMs - gridStartMs) / Math.max(1, totalWidth)
 
   // All-day lane-pack
-  type AllDayBar = { p: Project; left: number; width: number; lane: number }
-  const rawAllDay: { p: Project; left: number; width: number }[] = []
+  type AllDayBar = { p: Project; left: number; width: number; lane: number; first?: boolean; last?: boolean }
+  const rawAllDay: Omit<AllDayBar, 'lane'>[] = []
   const overrides = loadCategoryOverrides()
   for (const p of allDay) {
-    const block = memberId ? ownerBlock(p, memberId, undefined, overrides[p.id]) : null
+    const block = memberId ? ownerBlock(p, memberId, p.ownerWorkPeriods?.[memberId]?.start ?? p.ownerDayOffsets?.[memberId] ?? 0, overrides[p.id]) : null
+    if (block && memberId) {
+      // Gebruik de echte dagkolommen, ook bij het smalle weekendstrookje.
+      // Alleen de buitenste randen van de periode mogen de datums wijzigen.
+      const next = dayDrag?.personal && dayDrag.p.id === p.id
+        ? adjustOwnerBlock(dayDrag.personal, dayDrag.mode, dayDrag.deltaDays) : null
+      const shown = next ? ownerBlock(p, memberId, next.start, overrides[p.id], next.span) ?? block : block
+      let x = 0, segment: Omit<AllDayBar, 'lane'> | undefined
+      for (const col of cols) {
+        const iso = localIso(col.rangeStart)
+        if (col.rangeStart.getDay() % 6 !== 0 && iso >= shown.startDate && iso <= shown.endDate) {
+          if (!segment) {
+            segment = { p, left: x, width: -4, first: iso === shown.startDate }
+            rawAllDay.push(segment)
+          }
+          segment.width += col.widthPx
+          segment.last = iso === shown.endDate
+        } else segment = undefined
+        x += col.widthPx
+      }
+      continue
+    }
     const sFull = new Date(block?.startDate ?? p.startDate ?? p.endDate!); sFull.setHours(0,0,0,0)
     const eFull = p.endDate ? new Date(block?.endDate ?? p.endDate) : new Date(sFull); eFull.setHours(0,0,0,0)
     const fullEndMs = eFull.getTime() + 86400000
@@ -1696,7 +1726,18 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
     function onMove(ev: MouseEvent) {
       if (!dayDrag) return
       const delta = ev.clientX - dayDrag.mouseX0
-      const newDays = Math.round(delta / colW)
+      const workdayAt = (x: number) => {
+        let left = 0, index = 0
+        for (const col of cols) {
+          if (x < left + col.widthPx) return index
+          left += col.widthPx
+          if (col.rangeStart.getDay() % 6 !== 0) index++
+        }
+        return index
+      }
+      const newDays = dayDrag.grabGridX !== undefined
+        ? workdayAt(dayDrag.grabGridX + delta) - workdayAt(dayDrag.grabGridX)
+        : Math.round(delta / colW)
       if (newDays !== dayDrag.deltaDays) {
         setDayDrag(d => d ? { ...d, deltaDays: newDays } : d)
       }
@@ -1705,9 +1746,8 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
       if (!dayDrag) return
       const days = dayDrag.deltaDays
       if (dayDrag.personal && days !== 0) {
-        const { start, max } = dayDrag.personal
-        const next = snapOwnerOffset(start + days, max)
-        if (next !== start) onPlace?.(dayDrag.p, next)
+        const next = adjustOwnerBlock(dayDrag.personal, dayDrag.mode, days)
+        if (next.start !== dayDrag.personal.start || next.span !== dayDrag.personal.span) onPlace?.(dayDrag.p, next.start, next.span)
       } else if (days !== 0 && onDateDragEnd) {
         const shift = (iso: string | null) => {
           if (!iso) return iso
@@ -1831,13 +1871,13 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
             const titleShift = titleOffsetFor(b.left + 2, b.width, 9)
             const isGoogle = b.p.source === 'google'
             const isDraggingMe = dayDrag?.p.id === b.p.id
-            const personal = memberId ? ownerBlock(b.p, memberId, undefined, overrides[b.p.id]) : null
+            const personal = memberId ? ownerBlock(b.p, memberId, b.p.ownerWorkPeriods?.[memberId]?.start ?? b.p.ownerDayOffsets?.[memberId] ?? 0, overrides[b.p.id]) : null
             const locked = isGoogle || !onDateDragEnd || (personal && (!onPlace || b.p.status === 'done'))
             const colW = cols[0]?.widthPx ?? 200
             // Visuele preview tijdens drag: hangt af van mode.
             let shiftLeft = 0
             let shiftWidth = 0
-            if (isDraggingMe && dayDrag) {
+            if (isDraggingMe && dayDrag && !personal) {
               if (dayDrag.mode === 'move') {
                 shiftLeft = dayDrag.deltaDays * colW
               } else if (dayDrag.mode === 'resize-start') {
@@ -1858,12 +1898,12 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
                   const x    = e.clientX - rect.left
                   const w    = rect.width
                   const mode: 'move' | 'resize-start' | 'resize-end' =
-                    x < HANDLE_W ? 'resize-start'
-                    : x > w - HANDLE_W ? 'resize-end'
+                    x < HANDLE_W && (!personal || b.first) ? 'resize-start'
+                    : x > w - HANDLE_W && (!personal || b.last) ? 'resize-end'
                     : 'move'
                   setDayDrag({ p: b.p, mouseX0: e.clientX, deltaDays: 0,
                     startIso: b.p.startDate ?? '', endIso: b.p.endDate ?? null,
-                    personal, mode: personal ? 'move' : mode })
+                    personal, mode, grabGridX: personal ? b.left + 2 + x : undefined })
                 }}
                 onClick={e => { if (!isDraggingMe) { e.stopPropagation(); onSelect(b.p) } }}
                 title={b.p.name + (personal ? (locked ? ' · Persoonlijk deel' : ' · Sleep alleen je eigen uren') : isGoogle ? ' (Google, niet versleepbaar)' : ' (sleep om te verplaatsen, randen om te trimmen)')}
@@ -1891,10 +1931,10 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
                 {/* Trim-handles links/rechts — onzichtbaar maar geven een
                     col-resize cursor en vangen de mousedown af zonder dat de
                     pill-positie eerst hoeft te bewegen. */}
-                {!locked && !personal && (
+                {!locked && (
                   <>
-                    <div aria-hidden style={{ position: 'absolute', left: 0, top: 0, width: HANDLE_W, height: '100%', cursor: 'col-resize', zIndex: 2 }} />
-                    <div aria-hidden style={{ position: 'absolute', right: 0, top: 0, width: HANDLE_W, height: '100%', cursor: 'col-resize', zIndex: 2 }} />
+                    {(!personal || b.first) && <div aria-hidden style={{ position: 'absolute', left: 0, top: 0, width: HANDLE_W, height: '100%', cursor: 'col-resize', zIndex: 2, borderLeft: personal ? '3px solid #fff' : undefined }} />}
+                    {(!personal || b.last) && <div aria-hidden style={{ position: 'absolute', right: 0, top: 0, width: HANDLE_W, height: '100%', cursor: 'col-resize', zIndex: 2, borderRight: personal ? '3px solid #fff' : undefined }} />}
                   </>
                 )}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
@@ -2345,7 +2385,7 @@ function SmoothCollapse({ open, children }: { open: boolean; children: React.Rea
 }
 
 function TimelineBars({ onPlace, onDeadlineChange, memberId, projects, team, cols, colW, zoom, hideMeetings, rowScale, visibleStartPx, visibleEndPx, onDragMove, onDragEnd, onBarClick, onMarkDone, onReassign }: {
-  onPlace?: (project: Project, offset: number | undefined) => void
+  onPlace?: (project: Project, offset: number | undefined, span?: number) => void
   onDeadlineChange: (p:Project,date:string)=>void
   memberId: string; projects: Project[]; cols: Col[]; colW: number
   team?: TeamMember[]
@@ -2919,7 +2959,7 @@ const MEETING_BAR_H = 18
 // gewoon sleep-/klikbaar blijft, maar bij hover een mini-kaartje toont
 // met naam, tijd, uren en link naar Google Calendar.
 function MeetingHoverBar({ onPlace, project, memberId, team, left, width, colW, laneH, stackH, laneIdx, scaleByHours, barHeightOverride, topOverride, hideStartHandle, hideEndHandle, onDragEnd, onClick, onReassign }: {
-  onPlace?: (project: Project, offset: number | undefined) => void
+  onPlace?: (project: Project, offset: number | undefined, span?: number) => void
   project: Project
   memberId: string
   team?: TeamMember[]
@@ -3036,7 +3076,7 @@ function MeetingHoverBar({ onPlace, project, memberId, team, left, width, colW, 
 
   const hours = project.estHours || 0
   const personal = hovered && onPlace && project.status === 'active'
-    ? ownerBlock(project, memberId, project.ownerDayOffsets?.[memberId] ?? 0, loadCategoryOverrides()[project.id]) : null
+    ? ownerBlock(project, memberId, project.ownerWorkPeriods?.[memberId]?.start ?? project.ownerDayOffsets?.[memberId] ?? 0, loadCategoryOverrides()[project.id]) : null
   const startTime = project.startTime
   const endTime   = project.endTime
   const timeStr = startTime
@@ -3086,8 +3126,8 @@ function MeetingHoverBar({ onPlace, project, memberId, team, left, width, colW, 
           {personal && (
             <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: 6, color: 'var(--text-secondary)' }}>
               <strong>Jouw deel · {personal.hours.toLocaleString('nl-NL')} u</strong>
-              {project.ownerDayOffsets?.[memberId] == null
-                ? ' · Nog gelijkmatig verdeeld. Sleep het lichte deel om je werkdagen te kiezen.'
+              {project.ownerDayOffsets?.[memberId] == null && !project.ownerWorkPeriods?.[memberId]
+                ? ' · Verdeeld over het hele item. Sleep een witte rand om jouw werkperiode te kiezen.'
                 : ` · ${formatDragDate(personal.startDate)} – ${formatDragDate(personal.endDate)}. Delete verdeelt je uren weer gelijkmatig.`}
             </div>
           )}
@@ -5911,14 +5951,17 @@ export default function PlanningPage() {
     return workdays * 8
   }
 
-  function placeOwnBlock(project: Project, offset: number | undefined) {
+  function placeOwnBlock(project: Project, offset: number | undefined, span?: number) {
     const member = profile?.memberId
     const board = project.board
     const parentId = project.completionParentItemId
     const subId = project.completionSubitemId
     if (!member || !parentId || (project.parentProjectId && !subId)) return
-    const previous = project.ownerDayOffsets?.[member]
-    function apply(value: number | undefined, expected: number | undefined) {
+    const previous = project.ownerWorkPeriods?.[member]
+    const previousLegacy = project.ownerDayOffsets?.[member]
+    const nextPeriod = offset !== undefined && span !== undefined ? { start: offset, span } : undefined
+    type Period = typeof nextPeriod
+    function apply(value: Period, legacy: number | undefined, expected: Period, expectedLegacy: number | undefined) {
       if (!member) return false
       const groups = latestGroups(board, allGroups)
       const group = groups.find(g => g.items.some(i => i.id === parentId))
@@ -5926,28 +5969,33 @@ export default function PlanningPage() {
       if (!group || !item) return false
       const live = groupsToProjects(board, [{ ...group, items: [item] }])
         .find(p => p.completionSubitemId === subId && p.completionParentItemId === parentId)
-      if (!live || live.status !== 'active' || live.ownerDayOffsets?.[member] !== expected ||
+      const current = live?.ownerWorkPeriods?.[member]
+      if (!live || live.status !== 'active' || current?.start !== expected?.start || current?.span !== expected?.span ||
+          live.ownerDayOffsets?.[member] !== expectedLegacy ||
           live.startDate !== project.startDate || live.endDate !== project.endDate ||
-          !ownerBlock(live, member, value ?? 0, loadCategoryOverrides()[live.id])) {
+          !ownerBlock(live, member, value?.start ?? legacy ?? 0, loadCategoryOverrides()[live.id], value?.span)) {
         showToast('Dit item is intussen gewijzigd. Controleer je planning en probeer opnieuw.')
         return false
       }
       const offsets = { ...live.ownerDayOffsets }
-      if (value === undefined) delete offsets[member]
-      else offsets[member] = value
-      const patch = { ownerDayOffsets: offsets }
+      if (legacy === undefined) delete offsets[member]
+      else offsets[member] = legacy
+      const periods = { ...live.ownerWorkPeriods }
+      if (value) periods[member] = value
+      else delete periods[member]
+      const patch = { ownerWorkPeriods: periods, ...(live.ownerDayOffsets || legacy !== undefined ? { ownerDayOffsets: offsets } : {}) }
       const updated = subId
         ? { ...item, subitems: item.subitems?.map(s => s.id === subId ? { ...s, ...patch } : s) }
         : { ...item, ...patch }
       const next = groups.map(g => g !== group ? g : { ...g, items: g.items.map(i => i === item ? updated : i) })
       saveGroups(board, next)
       setAllGroups(prev => ({ ...prev, [board]: next }))
-      const placed = value === undefined ? null : ownerBlock(live, member, value)
+      const placed = ownerBlock({ ...live, ...patch }, member)
       const detail = placed ? `${placed.hours} u · ${placed.startDate} – ${placed.endDate}` : 'Gelijkmatig verdeeld'
       void logItemActivity(parentId!, 'verschoof eigen uren', detail, { boardId: board, itemName: live.name })
       return true
     }
-    if (apply(offset, previous)) pushUndo(() => { apply(previous, offset) }, `Eigen uren bijgewerkt · ${project.name}`)
+    if (apply(nextPeriod, undefined, previous, previousLegacy)) pushUndo(() => { apply(previous, previousLegacy, nextPeriod, undefined) }, `Eigen uren bijgewerkt · ${project.name}`)
   }
 
   async function handleDragEnd(project: Project, newStart: string | null, newEnd: string | null) {

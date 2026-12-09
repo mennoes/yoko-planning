@@ -169,6 +169,24 @@ test('planning carries separate child and parent deadlines without changing effo
 const shared = { id: 'p', name: 'UvNL S05 E13', ownerIds: ['menno', 'odette'], status: 'Working on...',
   startDate: '2026-12-07', endDate: '2026-12-18', estHours: 40, ownerDayOffsets: { menno: 5 } }
 
+test('werkperiode volgt werkdagen, niet het urenpercentage', () => {
+  const p = { ...shared, ownerDayOffsets: undefined, ownerHours: { menno: 12, odette: 28 } }
+  const full = exports.ownerBlock(p, 'menno', 0)
+  assert.equal(full.span, 10)
+  assert.equal(exports.ownerBlock(shared, 'menno').span, 5) // oude expliciete plaatsing
+  const period = exports.adjustOwnerBlock(full, 'resize-start', 7)
+  assert.deepEqual({ ...period }, { start: 7, span: 3 })
+  const placed = { ...p, ownerWorkPeriods: { menno: period } }
+  const block = exports.ownerBlock(placed, 'menno')
+  assert.equal(block.startDate, '2026-12-16')
+  for (const [member, expected] of [['menno', [0,12]], ['odette', [14,14]]]) {
+    assert.deepEqual([7,14].map(day => exports.projectHoursInWeek(placed, member, new Date(2026, 11, day))), expected)
+  }
+  assert.deepEqual({ ...exports.adjustOwnerBlock(block, 'resize-end', -100) }, { start: 7, span: 1 })
+  assert.equal(exports.blockHours(block, new Date(2026, 11, 12), new Date(2026, 11, 13)), 0)
+  assert.equal(exports.ownerBlock({ ...placed, ownerHours: {menno: 3, odette: 37} }, 'menno').span, 3)
+})
+
 test('persoonlijk blok verplaatst uren in Home, de KPI en de dag- en weekbollen, niet bij de collega', () => {
   const planning = readFileSync(new URL('../app/planning/page.tsx', import.meta.url), 'utf8')
   const calc = planning.slice(planning.indexOf('function countWorkdaysMs('), planning.indexOf('// groupsToProjects is gedeeld'))

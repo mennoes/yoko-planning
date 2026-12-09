@@ -11,6 +11,13 @@ const code = ts.transpileModule(readFileSync(new URL('../lib/boardRowMerge.ts', 
 runInNewContext(code, { exports })
 const { mergeBoardRowAgainstRemote } = exports
 
+test('gelijktijdige wijzigingen bewaren de werkperiode per eigenaar op item en subitem', () => {
+  const row = ownerWorkPeriods => ({ extra: { ownerWorkPeriods }, subitems: [{ id: 's', ownerWorkPeriods }] })
+  const menno = { start: 2, span: 4 }, odette = { start: 0, span: 8 }
+  const merged = mergeBoardRowAgainstRemote(row({ menno }), row(undefined), row({ odette }), true)
+  for (const target of [merged.extra, merged.subitems[0]]) assert.deepEqual({ ...target.ownerWorkPeriods }, { menno, odette })
+})
+
 test('gelijktijdige persoonlijke blokken blijven op hoofd- en subitem allebei staan', () => {
   const row = ownerDayOffsets => ({ extra: { ownerDayOffsets }, subitems: [{ id: 's', ownerDayOffsets }] })
   const merged = mergeBoardRowAgainstRemote(row({ menno: 0 }), row(undefined), row({ odette: 5 }), true)
