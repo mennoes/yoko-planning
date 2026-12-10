@@ -117,22 +117,18 @@ export function getMonthGroupsFromCols(cols: Col[]): { label: string; count: num
   return groups
 }
 
-/** In het weekoverzicht heeft alleen ma–vr breedte. Splits dus ook een
- * weekkolom als de maand bijvoorbeeld op donderdag begint. */
+/** In het weekoverzicht hoort de hele kolom bij de maand van de maandag. */
 export function weekMonthBands(cols: Col[]) {
   const bands: { key: string; label: string; start: number; end: number }[] = []
   const format = new Intl.DateTimeFormat('nl-NL', { month: 'long', year: 'numeric' })
   let left = 0
   for (const col of cols) {
-    const day = new Date(col.rangeStart)
-    for (let i = 0; i < 5; i++, day.setDate(day.getDate() + 1)) {
-      const key = lokaleIso(day).slice(0, 7)
-      const end = left + (i + 1) * col.widthPx / 5
-      const last = bands[bands.length - 1]
-      if (last?.key === key) last.end = end
-      else bands.push({ key, label: format.format(day), start: left + i * col.widthPx / 5, end })
-    }
-    left += col.widthPx
+    const key = lokaleIso(col.rangeStart).slice(0, 7)
+    const end = left + col.widthPx
+    const last = bands[bands.length - 1]
+    if (last?.key === key) last.end = end
+    else bands.push({ key, label: format.format(col.rangeStart), start: left, end })
+    left = end
   }
   return bands
 }

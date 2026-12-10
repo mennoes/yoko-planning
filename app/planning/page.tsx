@@ -89,6 +89,7 @@ type ViewSize  = 'compact' | 'large'
 // ─── Static layout constants ──────────────────────────────────────────────────
 const NAME_W   = 196
 const MONTH_RULER_H = 22
+const MONTH_LINE = 'color-mix(in srgb, var(--text-secondary) 55%, transparent)'
 const NAME_PAD = 28
 // Bar-hoogte (in px) standaard. Schaalbaar via rowZoomPct in PlanningPage —
 // die scale wordt als prop doorgegeven aan TimelineBars / WeekTimeGrid /
@@ -7185,7 +7186,7 @@ export default function PlanningPage() {
               zIndex: 19, clipPath: 'inset(0 0 0 var(--planner-scroll-left, 0px))' }}>
               {weekMonths.slice(1).map(month => <span key={month.key} data-month-boundary={month.key}
                 style={{ position: 'absolute', top: 0, bottom: 0, left: month.start, width: 2,
-                  background: 'color-mix(in srgb, var(--text-secondary) 55%, transparent)' }} />)}
+                  background: MONTH_LINE }} />)}
             </div>
             <div aria-label="Maanden" data-testid="planning-month-ruler" style={{ position: 'sticky', top: 0, height: MONTH_RULER_H,
               zIndex: 25, background: stickyBg, overflow: 'clip', pointerEvents: 'none', borderBottom: '1px solid var(--border-light)' }}>
@@ -7199,7 +7200,7 @@ export default function PlanningPage() {
               })}
               {weekMonths.slice(1).filter(month => month.start >= visibleGridRange.start && month.start < visibleGridRange.end - nameW - namePad).map(month =>
                 <span key={month.key} aria-hidden style={{ position: 'absolute', left: nameW + namePad + month.start, bottom: 0,
-                  width: 2, height: 8, background: 'var(--border-strong)' }} />)}
+                  width: 2, height: 8, background: MONTH_LINE }} />)}
             </div>
           </>}
           {/* Column header row */}
@@ -7214,14 +7215,15 @@ export default function PlanningPage() {
               )}
               {!isMobile && !monthGroups && scaleToolbar}
             </div>
-            {cols.map(col => {
+            {cols.map((col, index) => {
+              const startsMonth = zoom === 'week' && index > 0 && col.rangeStart.getMonth() !== cols[index - 1].rangeStart.getMonth()
               const dow = zoom === 'dag' ? col.rangeStart.getDay() : -1
               const weekend = dow === 0 || dow === 6
               const headerBg = col.isCurrent ? 'var(--accent-light)' : weekend ? 'var(--weekend-bg)' : stickyBg
               const isWeekStart = zoom === 'dag' && dow === 1
               return (
-              <div key={col.key} style={{ width: col.widthPx, flexShrink: 0, padding: zoom === 'week' ? '6px 2px' : '8px 2px', textAlign: 'center',
-                borderLeft: isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
+              <div key={col.key} data-month-week-start={startsMonth ? localIso(col.rangeStart) : undefined} style={{ width: col.widthPx, flexShrink: 0, padding: zoom === 'week' ? '6px 2px' : '8px 2px', textAlign: 'center',
+                borderLeft: startsMonth ? `2px solid ${MONTH_LINE}` : isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
                 background: headerBg, opacity: col.isPast ? 0.75 : 1 }}>
                 {zoom === 'week' ? (
                   <>

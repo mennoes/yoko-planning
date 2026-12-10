@@ -41,12 +41,12 @@ test('het begin van het raster is 0 pixels', () => {
   assert.equal(Math.round(cols.dateToPx(weekRaster(), new Date('2026-10-05T00:00:00'))), 0)
 })
 
-test('maandstroken volgen werkdagen binnen weken, ook bij jaarwisseling en weekend', () => {
+test('maandstroken volgen hele weekkolommen, ook bij jaarwisseling en weekend', () => {
   const week = (date, widthPx) => ({ rangeStart: new Date(date + 'T00:00:00'), widthPx })
   const result = cols.weekMonthBands([week('2026-12-28', 100), week('2027-01-04', 125)])
   assert.deepEqual(JSON.parse(JSON.stringify(result)), [
-    { key: '2026-12', label: 'december 2026', start: 0, end: 80 },
-    { key: '2027-01', label: 'januari 2027', start: 80, end: 225 },
+    { key: '2026-12', label: 'december 2026', start: 0, end: 100 },
+    { key: '2027-01', label: 'januari 2027', start: 100, end: 225 },
   ])
   const weekend = cols.weekMonthBands([week('2026-10-26', 100), week('2026-11-02', 100)])
   assert.equal(weekend[1].start, 100)

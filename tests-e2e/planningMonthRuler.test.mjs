@@ -26,6 +26,8 @@ test('maandnaam centreert op het zichtbare deel na horizontaal scrollen', { skip
       assert.equal(await label.count(), 1)
       const box = await label.boundingBox()
       assert.ok(Math.abs(box.x + box.width - (await jan.boundingBox()).x) <= 2)
+      const janHeader = await page.locator('[data-month-week-start="2027-01-04"]').boundingBox()
+      assert.ok(Math.abs(janHeader.x - (await jan.boundingBox()).x) < 1, 'maandlijn valt op de linker weekrand van 4 januari')
       assert.equal(await jan.evaluate(el => getComputedStyle(el).pointerEvents), 'none')
     }
   } finally { await browser.close() }
