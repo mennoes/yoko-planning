@@ -27,6 +27,18 @@ test('technical start-date records can never become planning members', () => {
   assert.equal(isTeamMetadataId('loeta'), false)
 })
 
+test('volledig verlof vereist dekking op alle vijf afzonderlijke werkdagen', () => {
+  const { isFullLeaveWeek } = load('../lib/freeCapacity.ts')
+  const mon = new Date('2026-12-07T12:00:00')
+  const leave = (startDate, endDate, hours) => ({ isVrij: true, hours, project: { startDate, endDate } })
+  const two = leave('2026-12-07', '2026-12-08', 16)
+  const three = leave('2026-12-09', '2026-12-11', 24)
+  assert.equal(isFullLeaveWeek(mon, 40, [two, three]), true)
+  assert.equal(isFullLeaveWeek(mon, 32, [two, two, two]), false)
+  assert.equal(isFullLeaveWeek(mon, 40, [leave('2026-12-07', '2026-12-11', 5)]), false)
+  assert.equal(isFullLeaveWeek(mon, 32, [leave('2026-12-07', '2026-12-11', 32)]), true)
+})
+
 test('desktop sidebar has a persistent compact mode and keeps primary navigation accessible', () => {
   const source = readFileSync(new URL('../components/Sidebar.tsx', import.meta.url), 'utf8')
   assert.match(source, /COLLAPSED_SIDEBAR_W = 68/)

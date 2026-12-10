@@ -17,7 +17,7 @@ import { positionHoursPopover } from '@/lib/planningHoursPopover'
 import { groupPlanningHours, nestPlanningHours } from '@/lib/planningHoursBreakdown'
 import { planningBarInk } from '@/lib/planningBarContrast'
 import { setVrijDaysFromProjects, isVrijDayForMember } from '@/lib/vrijDays'
-import { vrijHoursForOverlap } from '@/lib/freeCapacity'
+import { isFullLeaveWeek, vrijHoursForOverlap } from '@/lib/freeCapacity'
 import { planningBarHeightRatio, planningBarPixelHeight } from '@/lib/planningBarHeight'
 import { loadOwnerExcludes, excludeOwner, onOwnerExcludesChange } from '@/lib/ownerOverrides'
 
@@ -367,9 +367,10 @@ function MemberAvatar({ member, size }: { member: TeamMember; size: number }) {
 }
 
 // ─── Workload circle ──────────────────────────────────────────────────────────
+const FULL_LEAVE_COLOR = '#32a578'
 function WorkloadCircleSvg({ pct, cs, or: outerR, hasLeave = false }: { pct: number; cs: number; or: number; hasLeave?: boolean }) {
   const cx    = cs / 2, cy = cs / 2
-  const color = hasLeave ? CAT_COLOR.vrij : pct > 1 ? '#e2445c' : '#579bfc'
+  const color = hasLeave ? FULL_LEAVE_COLOR : pct > 1 ? '#e2445c' : '#579bfc'
   // Vergroot het visuele verschil tussen rustig en druk. Een lineaire
   // oppervlaktecurve (sqrt op de straal) maakte 25%, 50% en 75% te veel
   // hetzelfde. Met deze nadrukkelijkere straalcurve blijven rustige weken
@@ -516,7 +517,7 @@ const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outer
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 1, position: 'relative' }}>
       <button
         onClick={event => { event.stopPropagation(); onToggle?.() }}
-        title={`${hasLeave ? 'Vrij ingepland · ' : ''}${expanded ? 'Inklappen' : 'Uitklappen'}`}
+        title={`${hasLeave ? 'Hele werkweek vrij · ' : ''}${expanded ? 'Inklappen' : 'Uitklappen'}`}
         style={{
           background: 'none', border: 'none', cursor: onToggle ? 'pointer' : 'default',
           padding: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
@@ -526,7 +527,7 @@ const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outer
       {total > 0 && <button type="button" aria-haspopup="dialog" aria-label={`${total}u · toon uren per item`} title="Toon uren per item"
         onClick={event => { event.stopPropagation(); onBreakdown?.(event.currentTarget) }}
         style={{ padding: '1px 3px', border: 0, background: 'transparent', cursor: 'pointer', textDecoration: 'underline',
-          textUnderlineOffset: 2, fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: hasLeave ? CAT_COLOR.vrij : pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
+          textUnderlineOffset: 2, textDecorationThickness: '1px', fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: hasLeave ? FULL_LEAVE_COLOR : pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
         {total}u
       </button>}
     </div>
@@ -4928,7 +4929,6 @@ export default function PlanningPage() {
     try { localStorage.setItem('planning-hidden-agendas', JSON.stringify(next)) } catch { /* Storage may be unavailable. */ }
   }
   const [peopleOpen,   setPeopleOpen]   = useState(false)
-  const [capacityEditor, setCapacityEditor] = useState<{ memberId: string; value: string } | null>(null)
   const [newTeamGroupName, setNewTeamGroupName] = useState('')
   const [shiftOpen,    setShiftOpen]    = useState(false)
   const [shiftPicked,  setShiftPicked]  = useState<Set<string>>(new Set())
@@ -5906,6 +5906,27 @@ export default function PlanningPage() {
   const contributionsFor = (memberId: string, col: Col) =>
     contributionsByCell.get(`${memberId}\u0000${col.key}`) ?? []
 
+  const freeWeeks = useMemo(() => {
+    const result = new Set<string>()
+    if (zoom === 'maand' || !cols.length) return result
+    // In dagzoom kan het zichtbare raster halverwege een week beginnen.
+    // Gebruik volledige weken uit dezelfde projecten, nooit een deels zichtbare week.
+    const weeks = zoom === 'week' ? cols : Array.from(new Map(cols.map(c => {
+      const rangeStart = getWeekStart(c.rangeStart)
+      const rangeEnd = new Date(rangeStart); rangeEnd.setDate(rangeStart.getDate() + 6); rangeEnd.setHours(23, 59, 59, 999)
+      const key = localIso(rangeStart)
+      return [key, { ...c, key, rangeStart, rangeEnd }]
+    })).values())
+    const overrides = loadCategoryOverrides()
+    const byWeek = zoom === 'week' ? contributionsByCell : contributionsPerCell(team, weeks,
+      effectiveProjects.filter(p => blocksWorkCapacity(p, overrides[p.id])), overrides)
+    for (const week of weeks) for (const m of team) {
+      const rows = byWeek.get(`${m.id}\u0000${week.key}`)
+      if (rows && isFullLeaveWeek(week.rangeStart, m.weeklyCapacity, rows)) result.add(`${m.id}:${localIso(week.rangeStart)}`)
+    }
+    return result
+  }, [zoom, cols, contributionsByCell, team, effectiveProjects])
+
   // Capacity in the right unit per zoom
   function colCapacity(weeklyCapacity: number, memberId?: string): number {
     if (zoom === 'dag') {
@@ -5932,47 +5953,6 @@ export default function PlanningPage() {
     setTeam(prev => prev.map(m => m.id === memberId ? { ...m, weeklyCapacity: capacity } : m))
     // Cache lokaal én pushen naar Supabase zodat andere devices het oppikken.
     setCapacity(memberId, capacity)
-  }
-  function commitCapacityEdit(memberId: string, rawValue: string) {
-    const parsed = Number(rawValue.replace(',', '.'))
-    if (Number.isFinite(parsed)) updateCapacity(memberId, Math.max(0, Math.round(parsed * 10) / 10))
-    setCapacityEditor(null)
-  }
-  function capacityControl(member: TeamMember) {
-    if (member.id === 'unassigned') return null
-    const editing = capacityEditor?.memberId === member.id
-    if (editing) {
-      return (
-        <span onClick={e => e.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-          <input autoFocus type="number" min={0} step={0.5}
-            aria-label={`Weekcapaciteit van ${member.name}`}
-            value={capacityEditor.value}
-            onChange={e => setCapacityEditor({ memberId: member.id, value: e.target.value })}
-            onBlur={() => commitCapacityEdit(member.id, capacityEditor.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') e.currentTarget.blur()
-              if (e.key === 'Escape') setCapacityEditor(null)
-            }}
-            style={{ width: 48, height: 25, boxSizing: 'border-box', padding: '2px 4px', borderRadius: 5,
-              border: '1px solid var(--accent)', background: 'var(--bg-card)', color: 'var(--text-primary)',
-              font: 'inherit', fontSize: 11, fontWeight: 700, textAlign: 'right', outline: 'none' }} />
-          <span style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>u/w</span>
-        </span>
-      )
-    }
-    return (
-      <button type="button"
-        onClick={e => {
-          e.stopPropagation()
-          setCapacityEditor({ memberId: member.id, value: String(member.weeklyCapacity) })
-        }}
-        title={`Weekcapaciteit aanpassen (${member.weeklyCapacity} uur)`}
-        style={{ flexShrink: 0, border: 0, background: 'transparent', padding: '3px 4px', borderRadius: 5,
-          fontSize: 9.5, fontWeight: 650, color: 'var(--text-muted)', whiteSpace: 'nowrap', opacity: 0.82,
-          cursor: 'text', fontFamily: 'inherit' }}>
-        {member.weeklyCapacity}u/w
-      </button>
-    )
   }
   // De balk rendert tijdens slepen zijn eigen lokale ghost. Bewust géén
   // globale state-update hier: die zou alle personen, workloadcirkels en
@@ -7342,7 +7322,6 @@ export default function PlanningPage() {
                       {isMobile ? m.name.split(' ')[0] : m.name}
                     </span>
                   </button>
-                  {!isMobile && capacityControl(m)}
                   {editOrder && (
                     <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
                       <button onClick={() => moveTeamMemberWithin(m.id, -1, section)} disabled={isFirst} title="Omhoog"
@@ -7398,7 +7377,7 @@ export default function PlanningPage() {
                             padding: 2,
                             background: col.isCurrent ? 'var(--accent-light)' : 'transparent', position: 'relative',
                             cursor: 'cell' }}>
-                          <WorkloadCell total={total} hasLeave={contribs.some(c => c.isVrij)} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={() => toggleExpand(m.id)} expanded={isExp}
+                          <WorkloadCell total={total} hasLeave={total > 0 && freeWeeks.has(`${m.id}:${localIso(getWeekStart(col.rangeStart))}`)} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={() => toggleExpand(m.id)} expanded={isExp}
                             onBreakdown={anchor => setHoursSelection({ member: m, col, anchor })} />
                         </div>
                       )
@@ -7663,7 +7642,6 @@ export default function PlanningPage() {
                           })()}
                         </div>
                       </button>
-                      {capacityControl(member)}
                       {editOrder && (() => {
                         const here     = section.findIndex(t => t.id === member.id)
                         const isFirst  = here <= 0
@@ -7706,7 +7684,7 @@ export default function PlanningPage() {
                         borderLeft: isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
                         padding: 2,
                         background: col.isCurrent ? 'var(--accent-light)' : weekend ? 'var(--weekend-bg)' : 'transparent', position: 'relative' }}>
-                        <WorkloadCell total={total} hasLeave={zoom === 'week' && contribs.some(c => c.isVrij)} capacity={cap} cs={cs} or={or} onToggle={() => toggleExpand(member.id)} expanded={isExp}
+                        <WorkloadCell total={total} hasLeave={freeWeeks.has(`${member.id}:${localIso(col.rangeStart)}`)} capacity={cap} cs={cs} or={or} onToggle={() => toggleExpand(member.id)} expanded={isExp}
                           onBreakdown={anchor => setHoursSelection({ member, col, anchor })} />
                       </div>
                     )
