@@ -3,7 +3,7 @@
 import { changeDeadline } from '@/lib/changeDeadline'
 import { ownerBlock, blockHours, adjustOwnerBlock, type OwnerBlock } from '@/lib/workload'
 import PlanningDeadlines from '@/components/PlanningDeadlines'
-import { Fragment, memo, useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { Fragment, memo, useCallback, useState, useMemo, useEffect, useId, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useMemberPopup } from '@/components/MemberPopup'
@@ -1054,7 +1054,10 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
   const maxShift   = Math.max(0, g.width - 90)
   // Pas hier bekend: de balk kan tijdens het slepen breder of smaller
   // zijn dan de oorspronkelijke geometrie.
-  const gezichten = gezichtjesVoor(g.width)
+  const ownTrack = !!canPlace
+  const gezichten = ownTrack ? [] : gezichtjesVoor(g.width)
+  const stripHeight = Math.max(12, Math.min(24, barH - 32))
+  const titleInk = ownTrack ? 'var(--text-primary)' : ink
   // De grid houdt --planner-scroll-left rechtstreeks op het scrollende
   // DOM-element bij. CSS positioneert de titel daardoor zonder dat iedere
   // balk een eigen listener en React-render nodig heeft.
@@ -1128,7 +1131,7 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
         onMouseEnter={() => setHoverBar(true)}
         onMouseLeave={() => setHoverBar(false)}
         style={{ position: 'absolute', top: barTop, left: g.left + 2, width: g.width, height: barH,
-          background: multiOwnerGradient ?? color, borderRadius: 4, display: 'flex', alignItems: 'center',
+          background: ownTrack ? `color-mix(in srgb, ${color} 16%, var(--bg-card))` : multiOwnerGradient ?? color, borderRadius: 4, display: 'flex', alignItems: 'center',
           overflow: 'hidden', fontSize: small ? 9.5 : 10.5, fontWeight: 650, color: ink,
           cursor: ghost ? 'grabbing' : 'grab', userSelect: 'none',
           pointerEvents: 'auto',
@@ -1145,13 +1148,14 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
           // verdwijnen (en de resize-handles bereikbaar blijven).
           // VANDAAG-lijn (z=3) wint ook nog.
           zIndex: ghost ? 2 : (hoverBar ? 2 : (projectDays <= 1 ? 1 : 'auto')) }}
-        title={isReadOnly ? 'Bewerk in Google Calendar' : canPlace ? 'Sleep het gedimde deel om het hele project te verplaatsen' : undefined}>
+        title={isReadOnly ? 'Bewerk in Google Calendar' : canPlace ? 'Hele item · sleep de gekleurde strook om alleen jouw deel te plannen' : undefined}>
         {canPlace && block && (
           <span role="slider" tabIndex={0} aria-label={`Mijn deel van ${project.name}`}
             aria-valuemin={0} aria-valuemax={block.max} aria-valuenow={block.start}
             aria-valuetext={`${block.hours} uur · ${block.startDate} – ${block.endDate}`}
             title="Sleep het midden om te verplaatsen of een rand om de periode te wijzigen. Met Shift + pijltjes wijzig je het einde; met Alt + pijltjes het begin."
-            style={{ position: 'absolute', top: 0, bottom: 0, left: blockLeft + '%', width: blockWidth + '%',
+            style={{ position: 'absolute', bottom: 0, height: stripHeight, left: blockLeft + '%', width: blockWidth + '%',
+              background: color, color: ink, textAlign: 'center', fontSize: 10, lineHeight: `${stripHeight}px`, overflow: 'hidden', whiteSpace: 'nowrap',
               zIndex: 2, cursor: 'grab', touchAction: 'pan-y', borderRadius: 3,
               boxShadow: hoverBar || previewOffset !== null ? 'inset 0 0 0 1px rgba(255,255,255,.82)' : undefined }}
             onMouseDown={e => e.stopPropagation()}
@@ -1193,6 +1197,7 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
               if (next.start !== block.start || next.span !== block.span) onPlace(project, next.start, next.span)
             }}
           >
+            {g.width * blockWidth / 100 >= 94 && <span aria-hidden style={{ pointerEvents: 'none' }}>Mijn deel · {block.hours.toLocaleString('nl-NL', { maximumFractionDigits: 1 })} u</span>}
             {(['start', 'end'] as const).map(edge => (
               <span key={edge} aria-hidden data-owner-edge={edge}
                 title={edge === 'start' ? 'Sleep het begin van jouw werkperiode' : 'Sleep het einde van jouw werkperiode'}
@@ -1217,19 +1222,19 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
         ))}
         <span style={{ flex: 1, overflow: 'hidden', paddingLeft: 6, paddingRight: 4, display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', paddingTop: scaleByHours ? 2 : 0,
           // Ruimte vrijhouden voor de strook met gezichten eronder.
-          paddingBottom: gezichten.length > 0 ? GEZICHT + 3 : 0,
-          color: ink,
+          paddingBottom: ownTrack ? stripHeight + 1 : gezichten.length > 0 ? GEZICHT + 3 : 0,
+          color: titleInk,
           textShadow: barTextShadow,
           minWidth: 0, marginLeft: titleShift }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
             {isVrij && <span style={{ flexShrink: 0, fontSize: small ? 12 : 14, lineHeight: 1 }} aria-label="Vrij">🌴</span>}
-            <span style={{ color: ink, textShadow: barTextShadow, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.15 }}>
+            <span style={{ color: titleInk, textShadow: ownTrack ? 'none' : barTextShadow, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.15 }}>
               {project.name}
             </span>
             {showInlineContext && (
               <span title={contextLabel} style={{
                 flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
-                color: ink, textShadow: barTextShadow,
+                color: titleInk, textShadow: ownTrack ? 'none' : barTextShadow,
                 whiteSpace: 'nowrap', opacity: ink === '#000' ? 1 : 0.9, fontSize: 9.5, lineHeight: 1.15,
               }}>↳ {contextLabel}</span>
             )}
@@ -1259,14 +1264,14 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
             project.parentName && project.parentName !== project.name ? (
               <span style={{
                 fontSize: 9.5, fontWeight: 500,
-                color: ink, textShadow: barTextShadow,
+                color: titleInk, textShadow: ownTrack ? 'none' : barTextShadow,
                 opacity: ink === '#000' ? 1 : 0.9, lineHeight: 1.1, marginTop: 1,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>↳ {project.parentName}</span>
             ) : project.board && (
               <span style={{
                 fontSize: 9.5, fontWeight: 500,
-                color: ink, textShadow: barTextShadow,
+                color: titleInk, textShadow: ownTrack ? 'none' : barTextShadow,
                 opacity: ink === '#000' ? 1 : 0.9, lineHeight: 1.1, marginTop: 1,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>{getBoardConfig(project.board)?.name ?? project.board}</span>
@@ -2724,7 +2729,11 @@ function TimelineBars({ onPlace, onDeadlineChange, memberId, projects, team, col
   // Every visible bar needs a position, including finished work left of
   // today. Excluding it here put each historical bar at the same fallback Y.
   const naturalHeights = new Map<string, number>(
-    visibleBars.map(b => [b.p.id, planningBarPixelHeight(BASELINE_AVAIL_H, hoursScaleRatio(b.p, memberId))]),
+    visibleBars.map(b => {
+      const personal = onPlace && b.p.status === 'active' && ownerBlock(b.p, memberId, 0, overrides[b.p.id])
+      // Reserve title space in the packing calculation too: grips never cover the title or the next item.
+      return [b.p.id, planningBarPixelHeight(BASELINE_AVAIL_H, hoursScaleRatio(b.p, memberId)) + (personal ? 32 : 0)]
+    }),
   )
   const placementBars = [...visibleBars].sort((a, b) => {
     if (a.isMeeting !== b.isMeeting) return a.isMeeting ? -1 : 1
@@ -4695,6 +4704,35 @@ function Popup({ title, onClose, children, width = 360 }: {
 // Eigen popover ipv native <select> omdat de native dropdown niet
 // betrouwbaar opent in alle browsers binnen sticky-cells. Knop opent
 // een portal-menu rechts/onder de knop.
+function ScalePicker({ label, symbol, value, display, min, max, onChange }: {
+  label: string; symbol: string; value: number; display: number; min: number; max: number; onChange: (value: number) => void
+}) {
+  const id = useId()
+  const panel = useRef<HTMLDivElement>(null)
+  const buttonStyle: CSSProperties = { background: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border-strong)', borderRadius: 7, cursor: 'pointer', fontWeight: 700 }
+  return <>
+    <button type="button" aria-label={label + ' aanpassen'} title={label + ' aanpassen'} popoverTarget={id}
+      style={{ ...buttonStyle, flex: 1, minWidth: 0, height: 34, padding: '0 4px', fontSize: 12, whiteSpace: 'nowrap' }}
+      onClick={e => {
+        const r = e.currentTarget.getBoundingClientRect()
+        if (panel.current) {
+          panel.current.style.left = Math.max(6, Math.min(r.left, window.innerWidth - 250)) + 'px'
+          panel.current.style.top = (r.bottom + 5) + 'px'
+        }
+      }}><span aria-hidden>{symbol}</span> {display}%</button>
+    <div id={id} ref={panel} popover="auto" aria-label={label}
+      style={{ position: 'fixed', inset: 'auto', margin: 0, padding: 12, width: 240, maxWidth: 'calc(100vw - 12px)', borderRadius: 10, border: '1px solid var(--border-strong)', background: 'var(--bg-card)', color: 'var(--text-primary)', boxShadow: '0 6px 20px #0003' }}>
+      <strong style={{ display: 'block', fontSize: 13, marginBottom: 8 }}>{label} · {display}%</strong>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <button type="button" aria-label={label + ' verlagen'} disabled={value <= min} onClick={() => onChange(Math.max(min, value - 10))} style={{ ...buttonStyle, width: 36, height: 36 }}>−</button>
+        <input type="range" aria-label={label} min={min} max={max} step={5} value={value}
+          onChange={e => onChange(Number(e.target.value))} style={{ minWidth: 0, flex: 1, height: 32, accentColor: 'var(--accent)' }} />
+        <button type="button" aria-label={label + ' verhogen'} disabled={value >= max} onClick={() => onChange(Math.min(max, value + 10))} style={{ ...buttonStyle, width: 36, height: 36 }}>+</button>
+      </div>
+    </div>
+  </>
+}
+
 function ZoomDropdown({ zoom, colWZoom, setZoomLevel }: {
   zoom: ZoomLevel
   colWZoom: number
@@ -6499,6 +6537,14 @@ export default function PlanningPage() {
   // Formatted current date for header subtitle
   const today = new Date()
   const todayLabel = today.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })
+  const scaleToolbar = (
+    <div role="group" aria-label="Schaal van de planning" style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}>
+      <ScalePicker label="Balkhoogte" symbol="↕" value={rowZoomPct} display={rowZoomPct} min={70} max={180} onChange={setRowZoomPct} />
+      {zoom !== 'maand' && <ScalePicker label="Kolombreedte" symbol="↔" value={virtualZoom} display={colWZoom}
+        min={zoom === 'week' ? VIRTUAL_MIN : VIRTUAL_CROSS} max={zoom === 'week' ? WEEK_ZOOM_MAX : VIRTUAL_MAX}
+        onChange={v => anchoredColWZoom(() => v)} />}
+    </div>
+  )
 
   return (
     <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
@@ -7140,38 +7186,7 @@ export default function PlanningPage() {
           {monthGroups && (
             <div style={{ display: 'flex', position: 'sticky', top: 0, zIndex: 25, background: stickyBg, alignItems: 'stretch' }}>
               <div style={{ width: nameW + namePad, flexShrink: 0, position: 'sticky', left: 0, zIndex: 22, background: stickyBg, display: 'flex', alignItems: 'stretch', padding: '2px 6px 0 4px', gap: 4 }}>
-                {!isMobile && (
-                  <div style={{ display: 'flex', alignItems: 'center', width: '100%', height: 28,
-                    borderRadius: 8, overflow: 'hidden', background: 'var(--bg-card)',
-                    border: '1px solid var(--border-light)' }}>
-                    {/* Verticale balkhoogte. */}
-                    <div title={`Balkhoogte ${rowZoomPct}% — Cmd/Ctrl + scroll`}
-                      style={{ height: '100%', display: 'flex', alignItems: 'center', gap: 2, padding: '0 4px', flexShrink: 0 }}>
-                      <span aria-hidden style={{ fontSize: 11, color: 'var(--text-muted)', marginRight: 1 }}>↕</span>
-                      <button onClick={() => setRowZoomPct(p => Math.max(70, p - 10))} title="Lagere balken"
-                        style={{ width: 15, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, padding: 0 }}>−</button>
-                      <span style={{ minWidth: 17, textAlign: 'center', fontSize: 9, fontWeight: 700, color: 'var(--text-muted)' }}>{rowZoomPct}</span>
-                      <button onClick={() => setRowZoomPct(p => Math.min(180, p + 10))} title="Hogere balken"
-                        style={{ width: 15, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, padding: 0 }}>+</button>
-                    </div>
-                    <span aria-hidden style={{ width: 1, height: 20, background: 'var(--border-light)', flexShrink: 0 }} />
-                    {/* Horizontale tijdlijnzoom. */}
-                    <div style={{ minWidth: 0, flex: 1, height: '100%', display: 'flex', alignItems: 'center', gap: 2, padding: '0 4px' }}>
-                      <span aria-hidden style={{ fontSize: 11, color: 'var(--text-muted)' }}>↔</span>
-                      <button onClick={() => anchoredColWZoom(z => z - 10)} title="Smaller (sneltoets: −)"
-                        style={{ width: 15, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, padding: 0 }}>−</button>
-                      <input type="range"
-                        min={zoom === 'week' ? VIRTUAL_MIN : VIRTUAL_CROSS}
-                        max={zoom === 'week' ? WEEK_ZOOM_MAX : VIRTUAL_MAX}
-                        step={5}
-                        value={virtualZoom} onChange={e => anchoredColWZoom(() => parseInt(e.target.value))}
-                        title={`Zoom ${zoom === 'week' ? 'Overzicht' : 'Week-view'} · kolom ${colWZoom}%`}
-                        style={{ flex: 1, minWidth: 24, accentColor: 'var(--accent)' }} />
-                      <button onClick={() => anchoredColWZoom(z => z + 10)} title="Breder (sneltoets: +)"
-                        style={{ width: 15, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, padding: 0 }}>+</button>
-                    </div>
-                  </div>
-                )}
+                {!isMobile && scaleToolbar}
               </div>
               {monthGroups.map(({ label, widthPx }) => (
                 <div key={label} style={{ width: widthPx, flexShrink: 0, padding: '5px 12px', fontSize: 10.5, fontWeight: 600,
@@ -7185,7 +7200,7 @@ export default function PlanningPage() {
           )}
 
           {/* Column header row */}
-          <div style={{ display: 'flex', position: 'sticky', top: monthGroups ? 30 : 0, zIndex: 24, background: stickyBg, borderBottom: '1px solid var(--border-strong)' }}>
+          <div style={{ display: 'flex', position: 'sticky', top: monthGroups ? (isMobile ? 30 : 36) : 0, zIndex: 24, background: stickyBg, borderBottom: '1px solid var(--border-strong)' }}>
             <div style={{ width: nameW + namePad, flexShrink: 0, position: 'sticky', left: 0, zIndex: 21, background: stickyBg, borderRight: '1px solid var(--border-strong)', display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 4, paddingLeft: monthGroups && !isMobile ? 40 : 4, paddingRight: 8, paddingTop: 0, paddingBottom: 4 }}>
               {!isMobile && (
                 <div onMouseDown={startNameColResize}
@@ -7194,38 +7209,7 @@ export default function PlanningPage() {
                   style={{ position: 'absolute', top: 0, right: -3, width: 7, height: '100%',
                     cursor: 'col-resize', zIndex: 25 }} />
               )}
-              {!isMobile && !monthGroups && (
-                <div style={{ display: 'flex', alignItems: 'center', width: '100%', height: 28,
-                  borderRadius: 8, overflow: 'hidden',
-                  background: 'var(--bg-card)', border: '1px solid var(--border-light)' }}>
-                  <div title={`Balkhoogte ${rowZoomPct}% — Cmd/Ctrl + scroll`}
-                    style={{ height: '100%', display: 'flex', alignItems: 'center', gap: 2, padding: '0 4px', flexShrink: 0 }}>
-                    <span aria-hidden style={{ fontSize: 11, color: 'var(--text-muted)' }}>↕</span>
-                    <button onClick={() => setRowZoomPct(p => Math.max(70, p - 10))} title="Lagere balken"
-                      style={{ width: 15, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, padding: 0 }}>−</button>
-                    <span style={{ minWidth: 17, textAlign: 'center', fontSize: 9, fontWeight: 700, color: 'var(--text-muted)' }}>{rowZoomPct}</span>
-                    <button onClick={() => setRowZoomPct(p => Math.min(180, p + 10))} title="Hogere balken"
-                      style={{ width: 15, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, padding: 0 }}>+</button>
-                  </div>
-                  <span aria-hidden style={{ width: 1, height: 20, background: 'var(--border-light)', flexShrink: 0 }} />
-                  <div style={{ minWidth: 0, flex: 1, height: '100%', display: 'flex', alignItems: 'center', gap: 2, padding: '0 4px' }}>
-                  <span aria-hidden style={{ fontSize: 11, color: 'var(--text-muted)' }}>↔</span>
-                  <button onClick={() => anchoredColWZoom(z => z - 10)}
-                    title="Smaller (sneltoets: −)"
-                    style={{ width: 15, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, padding: 0 }}>−</button>
-                  <input type="range"
-                    min={zoom === 'week' ? VIRTUAL_MIN : VIRTUAL_CROSS}
-                    max={zoom === 'week' ? WEEK_ZOOM_MAX : VIRTUAL_MAX}
-                    step={5}
-                    value={virtualZoom} onChange={e => anchoredColWZoom(() => parseInt(e.target.value))}
-                    title={`Zoom ${zoom === 'week' ? 'Overzicht' : 'Week-view'} · kolom ${colWZoom}%`}
-                    style={{ flex: 1, minWidth: 24, accentColor: 'var(--accent)' }} />
-                  <button onClick={() => anchoredColWZoom(z => z + 10)}
-                    title="Breder (sneltoets: +)"
-                    style={{ width: 15, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, padding: 0 }}>+</button>
-                  </div>
-                </div>
-              )}
+              {!isMobile && !monthGroups && scaleToolbar}
             </div>
             {cols.map(col => {
               const dow = zoom === 'dag' ? col.rangeStart.getDay() : -1

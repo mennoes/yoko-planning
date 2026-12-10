@@ -19,6 +19,7 @@ test('red, purple and blue planning bars retain white labels', () => {
 
 test('planning labels apply the chosen ink and shadow to the actual text spans', () => {
   assert.match(planning, /const barTextShadow = ink === '#fff'/)
-  assert.match(planning, /<span style=\{\{ color: ink, textShadow: barTextShadow, overflow:/)
+  assert.match(planning, /const titleInk = ownTrack \? 'var\(--text-primary\)' : ink/)
+  assert.match(planning, /<span style=\{\{ color: titleInk, textShadow: ownTrack \? 'none' : barTextShadow, overflow:/)
   assert.match(planning, /fontWeight: 650, color: ink/)
 })
