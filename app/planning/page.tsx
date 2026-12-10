@@ -216,7 +216,7 @@ function hoursInRange(project: Project, memberId: string, rs: Date, re: Date, ca
   return Math.round(fraction * myShare * 10) / 10
 }
 
-type CellContribution = { project: Project; hours: number }
+type CellContribution = { project: Project; hours: number; isVrij: boolean }
 
 /**
  * Werkdruk per (lid × kolom) voor de hele tijdlijn.
@@ -335,8 +335,9 @@ function contributionsPerCell(
         if (hours <= 0) return
         const key = `${memberId}\u0000${cols[overlap.columnIndex].key}`
         const cell = result.get(key)
-        if (cell) cell.push({ project, hours })
-        else result.set(key, [{ project, hours }])
+        const contribution = { project, hours, isVrij }
+        if (cell) cell.push(contribution)
+        else result.set(key, [contribution])
       })
     }
   }
@@ -365,10 +366,9 @@ function MemberAvatar({ member, size }: { member: TeamMember; size: number }) {
 }
 
 // ─── Workload circle ──────────────────────────────────────────────────────────
-// Simpel: blauw als alles goed gaat, rood bij overload. Geen regenboog.
-function WorkloadCircleSvg({ pct, cs, or: outerR }: { pct: number; cs: number; or: number }) {
+function WorkloadCircleSvg({ pct, cs, or: outerR, hasLeave = false }: { pct: number; cs: number; or: number; hasLeave?: boolean }) {
   const cx    = cs / 2, cy = cs / 2
-  const color = pct > 1 ? '#e2445c' : '#579bfc'
+  const color = hasLeave ? CAT_COLOR.vrij : pct > 1 ? '#e2445c' : '#579bfc'
   // Vergroot het visuele verschil tussen rustig en druk. Een lineaire
   // oppervlaktecurve (sqrt op de straal) maakte 25%, 50% en 75% te veel
   // hetzelfde. Met deze nadrukkelijkere straalcurve blijven rustige weken
@@ -493,8 +493,8 @@ function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClo
   )
 }
 
-const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outerR, onToggle, expanded, onBreakdown }: {
-  total: number; capacity: number
+const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outerR, hasLeave, onToggle, expanded, onBreakdown }: {
+  total: number; capacity: number; hasLeave: boolean
   cs: number; or: number
   /** Klik op de bol klapt de persoon open of dicht. */
   onToggle?: () => void
@@ -515,17 +515,17 @@ const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outer
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 1, position: 'relative' }}>
       <button
         onClick={event => { event.stopPropagation(); onToggle?.() }}
-        title={onToggle ? (expanded ? 'Inklappen' : 'Uitklappen') : undefined}
+        title={`${hasLeave ? 'Vrij ingepland · ' : ''}${expanded ? 'Inklappen' : 'Uitklappen'}`}
         style={{
           background: 'none', border: 'none', cursor: onToggle ? 'pointer' : 'default',
           padding: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
         }}>
-        <WorkloadCircleSvg pct={pct} cs={cs} or={outerR} />
+        <WorkloadCircleSvg pct={pct} cs={cs} or={outerR} hasLeave={hasLeave} />
       </button>
       {total > 0 && <button type="button" aria-haspopup="dialog" aria-label={`${total}u · toon uren per item`} title="Toon uren per item"
         onClick={event => { event.stopPropagation(); onBreakdown?.(event.currentTarget) }}
         style={{ padding: '1px 3px', border: 0, background: 'transparent', cursor: 'pointer', textDecoration: 'underline',
-          textUnderlineOffset: 2, fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
+          textUnderlineOffset: 2, fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: hasLeave ? CAT_COLOR.vrij : pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
         {total}u
       </button>}
     </div>
@@ -7375,7 +7375,7 @@ export default function PlanningPage() {
                             padding: 2,
                             background: col.isCurrent ? 'var(--accent-light)' : 'transparent', position: 'relative',
                             cursor: 'cell' }}>
-                          <WorkloadCell total={total} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={() => toggleExpand(m.id)} expanded={isExp}
+                          <WorkloadCell total={total} hasLeave={contribs.some(c => c.isVrij)} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={() => toggleExpand(m.id)} expanded={isExp}
                             onBreakdown={anchor => setHoursSelection({ member: m, col, anchor })} />
                         </div>
                       )
@@ -7683,7 +7683,7 @@ export default function PlanningPage() {
                         borderLeft: isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
                         padding: 2,
                         background: col.isCurrent ? 'var(--accent-light)' : weekend ? 'var(--weekend-bg)' : 'transparent', position: 'relative' }}>
-                        <WorkloadCell total={total} capacity={cap} cs={cs} or={or} onToggle={() => toggleExpand(member.id)} expanded={isExp}
+                        <WorkloadCell total={total} hasLeave={zoom === 'week' && contribs.some(c => c.isVrij)} capacity={cap} cs={cs} or={or} onToggle={() => toggleExpand(member.id)} expanded={isExp}
                           onBreakdown={anchor => setHoursSelection({ member, col, anchor })} />
                       </div>
                     )
