@@ -3,6 +3,7 @@
 import { changeDeadline } from '@/lib/changeDeadline'
 import { ownerBlock, blockHours, adjustOwnerBlock, type OwnerBlock } from '@/lib/workload'
 import PlanningDeadlines from '@/components/PlanningDeadlines'
+import WeekDeadlineBadge, { type WeekDeadline } from '@/components/WeekDeadlineBadge'
 import { Fragment, memo, useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import scaleStyle from './scaleControl.module.css'
 import { createPortal } from 'react-dom'
@@ -6430,48 +6431,21 @@ export default function PlanningPage() {
     })
   }
 
-  // ─── KPIs (this week) ───────────────────────────────────────────────────────
-  const kpis = useMemo(() => {
-    const weekStart = getWeekStart(new Date())
-    const weekEnd   = new Date(weekStart); weekEnd.setDate(weekStart.getDate() + 7); weekEnd.setHours(0,0,0,0)
-    // hoursInRange gebruikt inclusieve datumgrenzen. Houd voor de KPI dus
-    // de zondag als laatste dag aan, terwijl weekEnd hieronder exclusief
-    // blijft voor deadlines.
-    const workloadWeekEnd = new Date(weekEnd.getTime() - 1)
-    let totalHours = 0, totalCap = 0, overbooked = 0, deadlinesThis = 0
-    const activeIds = new Set<string>()
-    const overrides = loadCategoryOverrides()
-    for (const m of team) {
-      if (isMemberInactive(m.id)) continue
-      const cap = m.weeklyCapacity
-      totalCap += cap
-      let memberHours = 0
-      for (const p of effectiveProjects) {
-        if (!p.ownerIds.includes(m.id)) continue
-        // Zelfde accepted-regel als de cellen hierboven en als Home.
-        if (!countsAsAcceptedWork(p, m.id, true)) continue
-        if (!p.startDate || !p.endDate) continue
-        const hours = hoursInRange(p, m.id, weekStart, workloadWeekEnd, overrides[p.id])
-        if (hours <= 0) continue
-        memberHours += hours
-        if (p.status !== 'done') activeIds.add(p.id)
-      }
-      memberHours = Math.round(memberHours * 10) / 10
-      totalHours += memberHours
-      if (memberHours > cap) overbooked += 1
-    }
-    // Deadlines this week
-    for (const groups of Object.values(allGroups)) {
-      for (const g of groups) for (const item of g.items) {
-        const dl = item.deadline as string | null
-        if (!dl) continue
-        const t = new Date(dl).getTime()
-        if (t >= weekStart.getTime() && t < weekEnd.getTime()) deadlinesThis += 1
+  const weekStartIso = localIso(getWeekStart(new Date()))
+  const weekDeadlines = useMemo(() => {
+    const end = new Date(weekStartIso + 'T00:00:00')
+    end.setDate(end.getDate() + 7)
+    const endIso = localIso(end)
+    const entries: WeekDeadline[] = []
+    for (const [board, groups] of Object.entries(allGroups)) {
+      for (const group of groups) for (const item of group.items) {
+        const date = item.deadline?.slice(0, 10)
+        if (!date || date < weekStartIso || date >= endIso || !Number.isFinite(Date.parse(date + 'T12:00:00'))) continue
+        entries.push({ key: board + ':' + item.id, name: item.name, date, board: BOARD_CONFIGS[board]?.name ?? board })
       }
     }
-    const pctUsed = totalCap > 0 ? Math.round((totalHours / totalCap) * 100) : 0
-    return { totalHours: Math.round(totalHours * 10) / 10, totalCap, pctUsed, overbooked, activeProjects: activeIds.size, deadlinesThis }
-  }, [team, effectiveProjects, allGroups, categoryRevision])
+    return entries.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, 'nl'))
+  }, [allGroups, weekStartIso])
 
   // ─── "Now" indicator position ───────────────────────────────────────────────
   const nowOffset = useMemo(() => {
@@ -6606,18 +6580,7 @@ export default function PlanningPage() {
             display: 'flex', alignItems: 'center', gap: 10, minHeight: 18, fontSize: 12.5,
             color: 'var(--text-muted)', whiteSpace: 'nowrap', zIndex: 1 }}>
             <span style={{ textTransform: 'capitalize' }}>{todayLabel}</span>
-            <span aria-hidden style={{ width: 1, height: 12, background: 'var(--border)' }} />
-            <span>
-              <strong style={{ color: kpis.pctUsed > 100 ? '#C4453A' : 'var(--text-primary)', fontSize: 13, fontWeight: 800 }}>
-                Deze week: {kpis.pctUsed}%
-              </strong>
-              <span style={{ marginLeft: 5 }}>{kpis.totalHours}/{kpis.totalCap}u</span>
-            </span>
-            <span aria-hidden style={{ width: 1, height: 12, background: 'var(--border)' }} />
-            <span>
-              <strong style={{ color: kpis.deadlinesThis > 0 ? '#a05400' : 'var(--text-primary)', fontSize: 13, fontWeight: 800 }}>{kpis.deadlinesThis}</strong>
-              <span style={{ marginLeft: 4 }}>deadline{kpis.deadlinesThis === 1 ? '' : 's'}</span>
-            </span>
+            <WeekDeadlineBadge entries={weekDeadlines} />
           </div>
 
           <div style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', position: 'relative', height: 40, zIndex: 3 }}>
@@ -7141,17 +7104,7 @@ export default function PlanningPage() {
               <h1 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', margin: 0, letterSpacing: '0.05em', lineHeight: 1, textTransform: 'uppercase' }}>
                 Planning
               </h1>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-secondary)' }}>
-                <span>
-                  <strong style={{ color: kpis.pctUsed > 100 ? '#C4453A' : 'var(--text-primary)', fontSize: 12, fontWeight: 800 }}>{kpis.pctUsed}%</strong>
-                  <span style={{ marginLeft: 4, color: 'var(--text-muted)' }}>{kpis.totalHours}/{kpis.totalCap}u</span>
-                </span>
-                <span style={{ width: 1, height: 12, background: 'var(--border)' }} />
-                <span>
-                  <strong style={{ color: kpis.deadlinesThis > 0 ? '#a05400' : 'var(--text-primary)', fontSize: 12, fontWeight: 800 }}>{kpis.deadlinesThis}</strong>
-                  <span style={{ marginLeft: 4, color: 'var(--text-muted)' }}>deadl.</span>
-                </span>
-              </div>
+              <WeekDeadlineBadge entries={weekDeadlines} />
             </div>
           )}
 

@@ -1,0 +1,13 @@
+.badge { border: 0; border-radius: 6px; padding: 5px 8px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.badge strong { color: var(--text-primary); }
+.badge:hover, .badge[aria-expanded=true] { background: var(--bg-hover); }
+.badge:focus-visible { outline: 2px solid var(--accent); }
+.card { position: fixed; z-index: 9100; width: min(320px, calc(100vw - 16px)); max-height: min(360px, 60dvh); overflow: auto; overscroll-behavior: contain; border-radius: 12px; border: 1px solid var(--border-strong); box-shadow: 0 8px 26px #0003; background: var(--bg-card); color: var(--text-primary); font-size: 13px; }
+.title { display: block; padding: 13px 15px 9px; font-size: 14px; }
+.card ul { margin: 0; padding: 0 15px 6px; list-style: none; }
+.card li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border-light); }
+.card li strong { overflow-wrap: anywhere; }
+.card small, .card p { color: var(--text-secondary); }
+.card small { display: block; margin-top: 2px; }
+.card time { flex-shrink: 0; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.card p { margin: 0; padding: 0 15px 13px; }

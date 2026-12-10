@@ -57,7 +57,6 @@ test('planning and shared workload totals both use blocked vrij hours', () => {
   assert.match(workload, /if \(isVrij\) return vrijHoursForOverlap\(\{/)
   assert.match(planning, /allowOwnHours: project\.source !== 'google'/)
   assert.match(workload, /allowOwnHours: project\.source !== 'google'/)
-  assert.match(planning, /memberHours \+= hours/)
   assert.match(planning, /const totalWork = countWorkdaysMs\(pS\.getTime\(\), pE\.getTime\(\)\)/)
   assert.match(planning, /const overlapWork = countWorkdaysMs\(oS\.getTime\(\), oE\.getTime\(\)\)/)
   assert.doesNotMatch(planning, /if \(isVrijDayForMember\(memberId, d\)\) continue/)

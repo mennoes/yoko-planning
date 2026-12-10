@@ -260,5 +260,4 @@ test('planning rekent met dezelfde accepted-regel als to do’s en home', () => 
   // staat er in de planning een ander urentotaal dan in To do's.
   assert.match(planning, /countsAsAcceptedWork/)
   assert.match(planning, /memberIds\.has\(id\) && countsAsAcceptedWork\(project, id, true\)/)
-  assert.match(planning, /if \(!countsAsAcceptedWork\(p, m\.id, true\)\) continue/)
 })
