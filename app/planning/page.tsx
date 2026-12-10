@@ -4709,7 +4709,23 @@ function ScalePicker({ label, symbol, value, min, max, onChange }: {
   label: string; symbol: string; value: number; min: number; max: number; onChange: (value: number) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const drag = useRef<{ id: number; x: number; value: number } | null>(null)
+  const drag = useRef<{ id: number; x: number; level: number } | null>(null)
+  // Preview only this small control while dragging. Applying the scale to the
+  // whole grid rebuilds the timeline and must not block successive pointer events.
+  const [preview, setPreview] = useState<number | null>(null)
+  const shown = preview ?? value
+  function dragTo(id: number, x: number) {
+    const active = drag.current
+    if (!active || active.id !== id) return null
+    active.level = Math.max(min, Math.min(max, active.level + x - active.x))
+    active.x = x
+    return Math.round(active.level)
+  }
+  function cancelDrag(id: number) {
+    if (drag.current?.id !== id) return
+    drag.current = null
+    setPreview(null)
+  }
   useEffect(() => {
     const input = inputRef.current
     if (!input) return
@@ -4728,35 +4744,36 @@ function ScalePicker({ label, symbol, value, min, max, onChange }: {
       remainder %= 32
       // Use the native range change path, including min/max and React's event handling.
       const current = Number(input.value)
-      input.stepUp(Math.max(-6, Math.min(6, steps)))
+      input.stepUp(5 * Math.max(-6, Math.min(6, steps)))
       if (current !== Number(input.value)) input.dispatchEvent(new Event('input', { bubbles: true }))
     }
     input.addEventListener('wheel', wheel, { passive: false })
     return () => input.removeEventListener('wheel', wheel)
   }, [])
   return <div className={scaleStyle.control} title={label + ': sleep naar links of rechts, of scroll'}>
-    <span aria-hidden>{symbol} {value}%</span>
-    <span aria-hidden className={scaleStyle.track}><i style={{ width: ((value - min) * 100 / (max - min)) + '%' }} /></span>
-    <input ref={inputRef} type="range" aria-label={label} aria-valuetext={value + '%'} min={min} max={max} step={5}
-      value={value} onChange={e => onChange(Number(e.currentTarget.value))}
+    <span aria-hidden>{symbol} {shown}%</span>
+    <span aria-hidden className={scaleStyle.track}><i style={{ width: ((shown - min) * 100 / (max - min)) + '%' }} /></span>
+    <input ref={inputRef} type="range" aria-label={label} aria-valuetext={shown + '%'} min={min} max={max} step={1}
+      value={shown} onChange={e => { if (!drag.current) onChange(Number(e.currentTarget.value)) }}
       onPointerDown={e => {
         if (!e.isPrimary || e.button !== 0) return
         // Suppress native track seeking: the press is only the drag origin.
         e.preventDefault()
         e.currentTarget.focus({ preventScroll: true })
         e.currentTarget.setPointerCapture(e.pointerId)
-        drag.current = { id: e.pointerId, x: e.clientX, value }
+        drag.current = { id: e.pointerId, x: e.clientX, level: value }
       }}
       onPointerMove={e => {
-        const start = drag.current
-        if (!start || start.id !== e.pointerId) return
-        const dx = e.clientX - start.x
-        const delta = Math.sign(dx) * Math.floor(Math.abs(dx) / 4) * 5
-        const next = Math.min(max, Math.max(min, start.value + delta))
-        if (next !== value) onChange(next)
+        const next = dragTo(e.pointerId, e.clientX)
+        if (next !== null) setPreview(next)
       }}
-      onLostPointerCapture={e => { if (drag.current?.id === e.pointerId) drag.current = null }}
-      onPointerCancel={e => { if (drag.current?.id === e.pointerId) drag.current = null }} />
+      onPointerUp={e => {
+        const final = dragTo(e.pointerId, e.clientX)
+        cancelDrag(e.pointerId)
+        if (final !== null && final !== value) onChange(final)
+      }}
+      onLostPointerCapture={e => cancelDrag(e.pointerId)}
+      onPointerCancel={e => cancelDrag(e.pointerId)} />
   </div>
 }
 
@@ -5295,14 +5312,15 @@ export default function PlanningPage() {
       // 't ook werkt na zoom-level switch waar colW én aantal cols
       // wijzigen — de useEffect hieronder zet die index terug op de
       // juiste scroll-positie.
-      const anchorBaseColW = zoom === 'dag'
-        ? ZOOM_COL_W.dag
-        : zoom === 'maand'
-          ? ZOOM_COL_W.maand
-          : (viewSize === 'large' ? 130 : 104)
-      const anchorColW = Math.round(anchorBaseColW * (colWZoom / 100))
-      const idx = anchorColW > 0 ? Math.round(el.scrollLeft / anchorColW) : 0
-      pendingAnchorRef.current = { colIdx: idx }
+      let left = el.scrollLeft
+      for (let i = 0; i < cols.length; i++) {
+        const width = cols[i].widthPx
+        if (left < width) {
+          pendingAnchorRef.current = { colIdx: i + left / width }
+          break
+        }
+        left -= width
+      }
     }
     if (zoom === 'maand') {
       // In maand-zoom werkt de slider niet — gebruik de dropdown om
@@ -5837,35 +5855,6 @@ export default function PlanningPage() {
     }
   }, [])
 
-  // Pending anker toepassen: na een zoom-wissel komt nowOffset opnieuw uit
-  // de re-render. Plaats de today-line op exact dezelfde screenX als waar
-  // 'ie vóór de zoom-wissel stond, zodat er niet onverwacht naar links
-  // gesprongen wordt.
-  useEffect(() => {
-    const pending = pendingAnchorRef.current
-    if (!pending) return
-    const el = gridRef.current
-    if (!el) return
-    // Wacht 1 frame zodat de nieuwe layout (cols / colW) is doorgemeten.
-    requestAnimationFrame(() => {
-      pendingAnchorRef.current = null
-      const el2 = gridRef.current
-      if (!el2) return
-      const maxScroll = Math.max(0, el2.scrollWidth - el2.clientWidth)
-      let target = 0
-      if ('todayScreenX' in pending) {
-        // Niveau-switch: zorg dat de vandaag-marker op dezelfde
-        // schermpositie blijft (offsetLeft - scrollLeft == todayScreenX).
-        const todayEl = el2.querySelector<HTMLElement>('[data-today-marker]')
-        if (todayEl) target = todayEl.offsetLeft - pending.todayScreenX
-      } else {
-        // Slider-zoom binnen één niveau: bewaar de eerste zichtbare
-        // kolom op dezelfde positie.
-        target = pending.colIdx * colW
-      }
-      el2.scrollLeft = Math.max(0, Math.min(maxScroll, target))
-    })
-  }, [zoom, colW, colOffset])
 
   // Compute from-date based on zoom and offset.
   // Default: render some history before today so the user can scroll left
@@ -5886,6 +5875,22 @@ export default function PlanningPage() {
   }, [zoom, colOffset])
 
   const cols = useMemo(() => buildCols(zoom, baseFrom, colW), [zoom, baseFrom, colW])
+  // Restore before paint, retaining even a partial column. Day view has
+  // narrow weekends, so index × weekday width would shift the visible date.
+  useLayoutEffect(() => {
+    const anchor = pendingAnchorRef.current
+    const el = gridRef.current
+    if (!anchor || !el) return
+    pendingAnchorRef.current = null
+    if ('todayScreenX' in anchor) {
+      const marker = el.querySelector<HTMLElement>('[data-today-marker]')
+      if (marker) el.scrollLeft = marker.offsetLeft - anchor.todayScreenX
+    } else {
+      const index = Math.floor(anchor.colIdx)
+      const start = cols.slice(0, index).reduce((sum, c) => sum + c.widthPx, 0)
+      el.scrollLeft = start + (anchor.colIdx - index) * (cols[index]?.widthPx ?? 0)
+    }
+  }, [cols])
   const weekMonths = useMemo(() => zoom === 'week' ? weekMonthBands(cols) : [], [cols, zoom])
 
   // Indexeer één keer op eigenaar. Een persoon uitklappen filterde voorheen
