@@ -5304,63 +5304,6 @@ export default function PlanningPage() {
       ? 100  // slider doet niets bij maand-zoom; dropdown stuurt 't
       : VIRTUAL_CROSS + (colWZoom - 50)
 
-  function anchoredColWZoom(updater: (z: number) => number) {
-    const el = gridRef.current
-    if (el && typeof window !== 'undefined') {
-      // Anker op de eerste zichtbare kolom (= de week-kolom direct
-      // naast de naam van de gebruiker). Bewaren als COLUMN-INDEX zodat
-      // 't ook werkt na zoom-level switch waar colW én aantal cols
-      // wijzigen — de useEffect hieronder zet die index terug op de
-      // juiste scroll-positie.
-      let left = el.scrollLeft
-      for (let i = 0; i < cols.length; i++) {
-        const width = cols[i].widthPx
-        if (left < width) {
-          pendingAnchorRef.current = { colIdx: i + left / width }
-          break
-        }
-        left -= width
-      }
-    }
-    if (zoom === 'maand') {
-      // In maand-zoom werkt de slider niet — gebruik de dropdown om
-      // terug te schakelen naar week of dag.
-      return
-    }
-    // GEEN auto-switch tussen zoom-niveaus meer. De slider clampt binnen
-    // het huidige niveau — voor niveau-switch gebruikt de user het
-    // dropdown-menu. Voorheen kroop de zoom stiekem van Overzicht naar
-    // Week-view (of andersom) via de slider, wat onvoorspelbaar voelde.
-    const raw = updater(virtualZoom)
-    if (zoom === 'week') {
-      // Slider-range in week-zoom: [VIRTUAL_MIN, WEEK_ZOOM_MAX] — ruimer
-      // dan vroeger zodat een week-kolom flink groot kan worden getoond.
-      const clamped = Math.max(VIRTUAL_MIN, Math.min(WEEK_ZOOM_MAX, raw))
-      setColWZoom(Math.max(50, Math.min(WEEK_ZOOM_MAX, clamped)))
-    } else {
-      // Slider-range in dag-zoom: [VIRTUAL_CROSS, VIRTUAL_MAX].
-      const clamped = Math.max(VIRTUAL_CROSS, Math.min(VIRTUAL_MAX, raw))
-      setColWZoom(Math.max(50, Math.min(300, clamped - 250)))
-    }
-  }
-
-  // Keyboard shortcuts: +/= zooms in, - zooms out, N opent nieuw-item-popup.
-  // Deze effect staat ná de state en zoom-helper zodat React nooit een
-  // verouderde of nog niet geïnitialiseerde closure registreert.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const t = e.target as HTMLElement | null
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === '+' || e.key === '=') { e.preventDefault(); anchoredColWZoom(z => z + 10) }
-      else if (e.key === '-' || e.key === '_') { e.preventDefault(); anchoredColWZoom(z => z - 10) }
-      else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); setNewItemOpen(true) }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  // anchoredColWZoom intentionally reads the current zoom/grid values.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [zoom, colWZoom])
 
   function setZoomLevel(level: ZoomLevel, colW = 100) {
     const daysPerCol = { dag: 1, week: 7, maand: 30 } as const
@@ -5875,6 +5818,64 @@ export default function PlanningPage() {
   }, [zoom, colOffset])
 
   const cols = useMemo(() => buildCols(zoom, baseFrom, colW), [zoom, baseFrom, colW])
+
+  function anchoredColWZoom(updater: (z: number) => number) {
+    const el = gridRef.current
+    if (el && typeof window !== 'undefined') {
+      // Anker op de eerste zichtbare kolom (= de week-kolom direct
+      // naast de naam van de gebruiker). Bewaren als COLUMN-INDEX zodat
+      // 't ook werkt na zoom-level switch waar colW én aantal cols
+      // wijzigen — de useEffect hieronder zet die index terug op de
+      // juiste scroll-positie.
+      let left = el.scrollLeft
+      for (let i = 0; i < cols.length; i++) {
+        const width = cols[i].widthPx
+        if (left < width) {
+          pendingAnchorRef.current = { colIdx: i + left / width }
+          break
+        }
+        left -= width
+      }
+    }
+    if (zoom === 'maand') {
+      // In maand-zoom werkt de slider niet — gebruik de dropdown om
+      // terug te schakelen naar week of dag.
+      return
+    }
+    // GEEN auto-switch tussen zoom-niveaus meer. De slider clampt binnen
+    // het huidige niveau — voor niveau-switch gebruikt de user het
+    // dropdown-menu. Voorheen kroop de zoom stiekem van Overzicht naar
+    // Week-view (of andersom) via de slider, wat onvoorspelbaar voelde.
+    const raw = updater(virtualZoom)
+    if (zoom === 'week') {
+      // Slider-range in week-zoom: [VIRTUAL_MIN, WEEK_ZOOM_MAX] — ruimer
+      // dan vroeger zodat een week-kolom flink groot kan worden getoond.
+      const clamped = Math.max(VIRTUAL_MIN, Math.min(WEEK_ZOOM_MAX, raw))
+      setColWZoom(Math.max(50, Math.min(WEEK_ZOOM_MAX, clamped)))
+    } else {
+      // Slider-range in dag-zoom: [VIRTUAL_CROSS, VIRTUAL_MAX].
+      const clamped = Math.max(VIRTUAL_CROSS, Math.min(VIRTUAL_MAX, raw))
+      setColWZoom(Math.max(50, Math.min(300, clamped - 250)))
+    }
+  }
+
+  // Keyboard shortcuts: +/= zooms in, - zooms out, N opent nieuw-item-popup.
+  // Deze effect staat ná de state en zoom-helper zodat React nooit een
+  // verouderde of nog niet geïnitialiseerde closure registreert.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); anchoredColWZoom(z => z + 10) }
+      else if (e.key === '-' || e.key === '_') { e.preventDefault(); anchoredColWZoom(z => z - 10) }
+      else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); setNewItemOpen(true) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  // anchoredColWZoom intentionally reads the current zoom/grid values.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoom, colWZoom, cols])
   // Restore before paint, retaining even a partial column. Day view has
   // narrow weekends, so index × weekday width would shift the visible date.
   useLayoutEffect(() => {
