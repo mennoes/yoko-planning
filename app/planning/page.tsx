@@ -79,7 +79,7 @@ import { membersWithWorkInWindow, FREELANCER_ACTIVE_DAYS } from '@/lib/freelance
 // Tijdlijn-weergave van één agenda dezelfde rekenkunde gebruikt.
 import {
   NL_MON, NL_DAY, ZOOM_COL_W, ZOOM_COUNT, HISTORY_BACK,
-  buildCols, getMonthGroupsFromCols, dateToWeekPx,
+  buildCols, getMonthGroupsFromCols, weekMonthBands, dateToWeekPx,
   type Col, type ZoomLevel,
 } from '@/lib/timelineCols'
 
@@ -88,6 +88,7 @@ type ViewSize  = 'compact' | 'large'
 
 // ─── Static layout constants ──────────────────────────────────────────────────
 const NAME_W   = 196
+const MONTH_RULER_H = 22
 const NAME_PAD = 28
 // Bar-hoogte (in px) standaard. Schaalbaar via rowZoomPct in PlanningPage —
 // die scale wordt als prop doorgegeven aan TimelineBars / WeekTimeGrid /
@@ -665,7 +666,7 @@ function TodayMarker({ gridRef, nowOffset, nameW, namePad, zoom, cols, goToday }
         // (bv. 'aug. 24 - 30'). Dagweergave heeft daarnaast nog een
         // maandgroeprij erboven, dus krijgt een grotere offset. Beide
         // edge-varianten gebruiken exact dezelfde top en verspringen niet.
-        position: 'absolute', top: zoom === 'dag' ? 82 : 4,
+        position: 'absolute', top: zoom === 'dag' ? 82 : zoom === 'week' ? MONTH_RULER_H + 4 : 4,
         left: (nowOffset ?? 0) - 32, width: 64,
         zIndex: 80, padding: '2px 0', borderRadius: 999, border: 'none',
         background: 'var(--yellow)', color: '#1a1a1a',
@@ -5798,9 +5799,12 @@ export default function PlanningPage() {
     }
     updateVisibleRange()
     el.addEventListener('scroll', updateVisibleRange, { passive: true })
+    const observer = new ResizeObserver(updateVisibleRange)
+    observer.observe(el)
     window.addEventListener('resize', updateVisibleRange)
     return () => {
       el.removeEventListener('scroll', updateVisibleRange)
+      observer.disconnect()
       window.removeEventListener('resize', updateVisibleRange)
       if (saveTimer != null) window.clearTimeout(saveTimer)
       if (settleTimer != null) window.clearTimeout(settleTimer)
@@ -5856,6 +5860,7 @@ export default function PlanningPage() {
   }, [zoom, colOffset])
 
   const cols = useMemo(() => buildCols(zoom, baseFrom, colW), [zoom, baseFrom, colW])
+  const weekMonths = useMemo(() => zoom === 'week' ? weekMonthBands(cols) : [], [cols, zoom])
 
   // Indexeer één keer op eigenaar. Een persoon uitklappen filterde voorheen
   // in iedere rij opnieuw de volledige projectlijst (op productie ~1.750
@@ -6415,10 +6420,6 @@ export default function PlanningPage() {
   const nameW       = isMobile ? 104 : nameColW
   const namePad     = isMobile ? 6   : NAME_PAD
   const totalWidth  = nameW + namePad + cols.reduce((s, c) => s + c.widthPx, 0)
-  // In het weekoverzicht is de maandregel dubbelop: iedere kolom toont de
-  // volledige datumband al. Alleen de dagweergave houdt maandgroepen nodig.
-  // Daardoor verhuist de compacte zoom-/uitklapbalk in weekmodus naar de
-  // anders lege linker weekheader en winnen we een volledige headerregel.
   const monthGroups = zoom === 'dag' ? getMonthGroupsFromCols(cols) : null
   const stickyBg    = 'var(--bg-base)'
 
@@ -7199,8 +7200,30 @@ export default function PlanningPage() {
             </div>
           )}
 
+          {zoom === 'week' && <>
+            <div aria-hidden style={{ position: 'absolute', inset: `0 0 0 ${nameW + namePad}px`, pointerEvents: 'none',
+              zIndex: 19, clipPath: 'inset(0 0 0 var(--planner-scroll-left, 0px))' }}>
+              {weekMonths.slice(1).map(month => <span key={month.key} data-month-boundary={month.key}
+                style={{ position: 'absolute', top: 0, bottom: 0, left: month.start, width: 2,
+                  background: 'color-mix(in srgb, var(--text-secondary) 55%, transparent)' }} />)}
+            </div>
+            <div aria-label="Maanden" data-testid="planning-month-ruler" style={{ position: 'sticky', top: 0, height: MONTH_RULER_H,
+              zIndex: 25, background: stickyBg, overflow: 'clip', pointerEvents: 'none', borderBottom: '1px solid var(--border-light)' }}>
+              {weekMonths.map(month => {
+                const start = Math.max(month.start, visibleGridRange.start)
+                const end = Math.min(month.end, visibleGridRange.end - nameW - namePad)
+                if (end - start < 90) return null
+                return <span key={month.key} data-month-label={month.key} style={{ position: 'absolute', left: nameW + namePad + start, width: end - start,
+                  textAlign: 'center', lineHeight: `${MONTH_RULER_H}px`, fontSize: 10.5, fontWeight: 600, color: 'var(--text-secondary)',
+                  whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{month.label}</span>
+              })}
+              {weekMonths.slice(1).filter(month => month.start >= visibleGridRange.start && month.start < visibleGridRange.end - nameW - namePad).map(month =>
+                <span key={month.key} aria-hidden style={{ position: 'absolute', left: nameW + namePad + month.start, bottom: 0,
+                  width: 2, height: 8, background: 'var(--border-strong)' }} />)}
+            </div>
+          </>}
           {/* Column header row */}
-          <div style={{ display: 'flex', position: 'sticky', top: monthGroups ? (isMobile ? 30 : 36) : 0, zIndex: 24, background: stickyBg, borderBottom: '1px solid var(--border-strong)' }}>
+          <div style={{ display: 'flex', position: 'sticky', top: monthGroups ? (isMobile ? 30 : 36) : zoom === 'week' ? MONTH_RULER_H : 0, zIndex: 24, background: stickyBg, borderBottom: '1px solid var(--border-strong)' }}>
             <div style={{ width: nameW + namePad, flexShrink: 0, position: 'sticky', left: 0, zIndex: 21, background: stickyBg, borderRight: '1px solid var(--border-strong)', display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 4, paddingLeft: monthGroups && !isMobile ? 40 : 4, paddingRight: 8, paddingTop: 0, paddingBottom: 4 }}>
               {!isMobile && (
                 <div onMouseDown={startNameColResize}
