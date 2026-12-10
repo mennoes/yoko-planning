@@ -1,0 +1,32 @@
+.control {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding-bottom: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.control:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.control input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+.track { position: absolute; left: 8px; right: 8px; bottom: 4px; height: 2px; border-radius: 2px; background: var(--border-strong); }
+.track i { display: block; position: relative; height: 100%; background: var(--text-muted); }
+.track i::after { content: ''; position: absolute; right: -2px; top: -1px; width: 4px; height: 4px; border-radius: 50%; background: var(--text-secondary); }
+.control:is(:hover, :focus-within) .track i, .control:is(:hover, :focus-within) .track i::after { background: var(--accent); }

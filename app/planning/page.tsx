@@ -3,7 +3,8 @@
 import { changeDeadline } from '@/lib/changeDeadline'
 import { ownerBlock, blockHours, adjustOwnerBlock, type OwnerBlock } from '@/lib/workload'
 import PlanningDeadlines from '@/components/PlanningDeadlines'
-import { Fragment, memo, useCallback, useState, useMemo, useEffect, useId, useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { Fragment, memo, useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
+import scaleStyle from './scaleControl.module.css'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useMemberPopup } from '@/components/MemberPopup'
@@ -4703,37 +4704,40 @@ function Popup({ title, onClose, children, width = 360 }: {
   )
 }
 
-// ─── Zoom-level dropdown ──────────────────────────────────────────────────────
-// Eigen popover ipv native <select> omdat de native dropdown niet
-// betrouwbaar opent in alle browsers binnen sticky-cells. Knop opent
-// een portal-menu rechts/onder de knop.
-function ScalePicker({ label, symbol, value, display, min, max, onChange }: {
-  label: string; symbol: string; value: number; display: number; min: number; max: number; onChange: (value: number) => void
+function ScalePicker({ label, symbol, value, min, max, onChange }: {
+  label: string; symbol: string; value: number; min: number; max: number; onChange: (value: number) => void
 }) {
-  const id = useId()
-  const panel = useRef<HTMLDivElement>(null)
-  const buttonStyle: CSSProperties = { background: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border-strong)', borderRadius: 7, cursor: 'pointer', fontWeight: 700 }
-  return <>
-    <button type="button" aria-label={label + ' aanpassen'} title={label + ' aanpassen'} popoverTarget={id}
-      style={{ ...buttonStyle, flex: 1, minWidth: 0, height: 34, padding: '0 4px', fontSize: 12, whiteSpace: 'nowrap' }}
-      onClick={e => {
-        const r = e.currentTarget.getBoundingClientRect()
-        if (panel.current) {
-          panel.current.style.left = Math.max(6, Math.min(r.left, window.innerWidth - 250)) + 'px'
-          panel.current.style.top = (r.bottom + 5) + 'px'
-        }
-      }}><span aria-hidden>{symbol}</span> {display}%</button>
-    <div id={id} ref={panel} popover="auto" aria-label={label}
-      style={{ position: 'fixed', inset: 'auto', margin: 0, padding: 12, width: 240, maxWidth: 'calc(100vw - 12px)', borderRadius: 10, border: '1px solid var(--border-strong)', background: 'var(--bg-card)', color: 'var(--text-primary)', boxShadow: '0 6px 20px #0003' }}>
-      <strong style={{ display: 'block', fontSize: 13, marginBottom: 8 }}>{label} · {display}%</strong>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <button type="button" aria-label={label + ' verlagen'} disabled={value <= min} onClick={() => onChange(Math.max(min, value - 10))} style={{ ...buttonStyle, width: 36, height: 36 }}>−</button>
-        <input type="range" aria-label={label} min={min} max={max} step={5} value={value}
-          onChange={e => onChange(Number(e.target.value))} style={{ minWidth: 0, flex: 1, height: 32, accentColor: 'var(--accent)' }} />
-        <button type="button" aria-label={label + ' verhogen'} disabled={value >= max} onClick={() => onChange(Math.min(max, value + 10))} style={{ ...buttonStyle, width: 36, height: 36 }}>+</button>
-      </div>
-    </div>
-  </>
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    let remainder = 0
+    let last = 0
+    function wheel(event: WheelEvent) {
+      if (!input || event.ctrlKey || event.metaKey || event.altKey || !event.cancelable) return
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : -event.deltaY
+      if (!delta) return
+      event.preventDefault()
+      if (event.timeStamp - last > 200 || remainder * delta < 0) remainder = 0
+      last = event.timeStamp
+      remainder += delta * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 120 : 1)
+      const steps = Math.trunc(remainder / 32)
+      if (!steps) return
+      remainder %= 32
+      // Use the native range change path, including min/max and React's event handling.
+      const current = Number(input.value)
+      input.stepUp(Math.max(-6, Math.min(6, steps)))
+      if (current !== Number(input.value)) input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    input.addEventListener('wheel', wheel, { passive: false })
+    return () => input.removeEventListener('wheel', wheel)
+  }, [])
+  return <label className={scaleStyle.control} title={label + ': scroll of sleep om aan te passen'}>
+    <span aria-hidden>{symbol} {value}%</span>
+    <span aria-hidden className={scaleStyle.track}><i style={{ width: ((value - min) * 100 / (max - min)) + '%' }} /></span>
+    <input ref={inputRef} type="range" aria-label={label} aria-valuetext={value + '%'} min={min} max={max} step={5}
+      value={value} onChange={e => onChange(Number(e.currentTarget.value))} />
+  </label>
 }
 
 function ZoomDropdown({ zoom, colWZoom, setZoomLevel }: {
@@ -5161,7 +5165,8 @@ export default function PlanningPage() {
   const [colWZoom, setColWZoom] = useState<number>(() => {
     if (typeof window === 'undefined') return 100
     const v = parseFloat(localStorage.getItem('planning-colW-zoom') ?? '100')
-    return Number.isFinite(v) ? Math.max(50, Math.min(300, v)) : 100
+    const max = localStorage.getItem('planning-zoom') === 'dag' ? 300 : 550
+    return Number.isFinite(v) ? Math.max(50, Math.min(max, v)) : 100
   })
   useEffect(() => { localStorage.setItem('planning-colW-zoom', String(colWZoom)) }, [colWZoom])
   // Verticale zoom: schaalt bar-hoogte (BAR_H), bar-gap en HOUR_H zodat de
@@ -6521,10 +6526,10 @@ export default function PlanningPage() {
   const todayLabel = today.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })
   const scaleToolbar = (
     <div role="group" aria-label="Schaal van de planning" style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}>
-      <ScalePicker label="Balkhoogte" symbol="↕" value={rowZoomPct} display={rowZoomPct} min={70} max={180} onChange={setRowZoomPct} />
-      {zoom !== 'maand' && <ScalePicker label="Kolombreedte" symbol="↔" value={virtualZoom} display={colWZoom}
-        min={zoom === 'week' ? VIRTUAL_MIN : VIRTUAL_CROSS} max={zoom === 'week' ? WEEK_ZOOM_MAX : VIRTUAL_MAX}
-        onChange={v => anchoredColWZoom(() => v)} />}
+      <ScalePicker label="Balkhoogte" symbol="↕" value={rowZoomPct} min={70} max={180} onChange={setRowZoomPct} />
+      {zoom !== 'maand' && <ScalePicker label="Kolombreedte" symbol="↔" value={colWZoom}
+        min={50} max={zoom === 'week' ? WEEK_ZOOM_MAX : 300}
+        onChange={v => anchoredColWZoom(() => zoom === 'week' ? v : v + VIRTUAL_CROSS - 50)} />}
     </div>
   )
 
