@@ -17,11 +17,27 @@ test('schaal direct scrollen, slepen en na herladen behouden', { skip: await rea
     assert.equal(await width.inputValue(), widthBefore)
     await height.press('ArrowLeft')
     assert.equal(await height.inputValue(), '80')
-    const box = await width.boundingBox()
-    await page.mouse.move(box.x + 7, box.y + box.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 6 })
-    await page.mouse.up()
+    // Grabbing at the far right must not seek to maximum; identical travel
+    // changes the value equally from either edge, even outside the control.
+    for (const control of [height, width]) {
+      const before = Number(await control.inputValue())
+      const box = await control.boundingBox()
+      for (const offset of [2, box.width - 2]) {
+        const x = box.x + offset, y = box.y + box.height / 2
+        await page.mouse.click(x, y)
+        assert.equal(Number(await control.inputValue()), before)
+        await page.mouse.down()
+        assert.equal(Number(await control.inputValue()), before)
+        await page.mouse.move(x + 24, y, { steps: 4 })
+        assert.equal(Number(await control.inputValue()), before + 30)
+        await page.mouse.move(x, y)
+        assert.equal(Number(await control.inputValue()), before)
+        await page.mouse.up()
+        await page.mouse.move(x + 24, y)
+        assert.equal(Number(await control.inputValue()), before)
+      }
+    }
+    await width.press('End')
     assert.equal(await width.inputValue(), '550')
     await page.reload({ waitUntil: 'networkidle' })
     assert.equal(await width.inputValue(), '550')

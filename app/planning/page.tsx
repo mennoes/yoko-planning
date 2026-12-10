@@ -4709,13 +4709,14 @@ function ScalePicker({ label, symbol, value, min, max, onChange }: {
   label: string; symbol: string; value: number; min: number; max: number; onChange: (value: number) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const drag = useRef<{ id: number; x: number; value: number } | null>(null)
   useEffect(() => {
     const input = inputRef.current
     if (!input) return
     let remainder = 0
     let last = 0
     function wheel(event: WheelEvent) {
-      if (!input || event.ctrlKey || event.metaKey || event.altKey || !event.cancelable) return
+      if (!input || drag.current || event.ctrlKey || event.metaKey || event.altKey || !event.cancelable) return
       const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : -event.deltaY
       if (!delta) return
       event.preventDefault()
@@ -4733,12 +4734,30 @@ function ScalePicker({ label, symbol, value, min, max, onChange }: {
     input.addEventListener('wheel', wheel, { passive: false })
     return () => input.removeEventListener('wheel', wheel)
   }, [])
-  return <label className={scaleStyle.control} title={label + ': scroll of sleep om aan te passen'}>
+  return <div className={scaleStyle.control} title={label + ': sleep naar links of rechts, of scroll'}>
     <span aria-hidden>{symbol} {value}%</span>
     <span aria-hidden className={scaleStyle.track}><i style={{ width: ((value - min) * 100 / (max - min)) + '%' }} /></span>
     <input ref={inputRef} type="range" aria-label={label} aria-valuetext={value + '%'} min={min} max={max} step={5}
-      value={value} onChange={e => onChange(Number(e.currentTarget.value))} />
-  </label>
+      value={value} onChange={e => onChange(Number(e.currentTarget.value))}
+      onPointerDown={e => {
+        if (!e.isPrimary || e.button !== 0) return
+        // Suppress native track seeking: the press is only the drag origin.
+        e.preventDefault()
+        e.currentTarget.focus({ preventScroll: true })
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { id: e.pointerId, x: e.clientX, value }
+      }}
+      onPointerMove={e => {
+        const start = drag.current
+        if (!start || start.id !== e.pointerId) return
+        const dx = e.clientX - start.x
+        const delta = Math.sign(dx) * Math.floor(Math.abs(dx) / 4) * 5
+        const next = Math.min(max, Math.max(min, start.value + delta))
+        if (next !== value) onChange(next)
+      }}
+      onLostPointerCapture={e => { if (drag.current?.id === e.pointerId) drag.current = null }}
+      onPointerCancel={e => { if (drag.current?.id === e.pointerId) drag.current = null }} />
+  </div>
 }
 
 function ZoomDropdown({ zoom, colWZoom, setZoomLevel }: {
