@@ -23,7 +23,7 @@ function laad(opslag = {}) {
   }
   runInNewContext(js, {
     exports, localStorage, JSON, Date, Object, Array, String, Number, Boolean, Set, Map,
-    window: { localStorage, dispatchEvent() {} },
+    window: { localStorage, location: { pathname: '/' }, dispatchEvent() {} },
     CustomEvent: class {},
     require(id) {
       if (id === './demoRoute' || id === './demoFixtures') return { isOnDemoRoute: () => false, isDemoPath: () => false }
