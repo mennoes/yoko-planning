@@ -41,6 +41,19 @@ const menuMet = labels => ([{
 
 const borden = namen => namen.map(([id, name]) => ({ id, name, color: '#579bfc' }))
 
+test('Documenten verdwijnt uit nieuwe en bewaarde menu’s; eigen mappen en Pagina’s blijven', () => {
+  const fresh = laad().loadSections()
+  assert.ok(fresh.some(s => s.id === 'pagina'))
+  assert.ok(!fresh.some(s => s.id === 'docs2'))
+  const stored = [
+    { id: 'mijn-map', type: 'folder', name: 'Mijn map', items: [] },
+    { id: 'docs2', type: 'pages', name: 'Hernoemd', items: [] },
+    ...fresh,
+  ]
+  const restored = laad({ 'yoko-sidebar-sections-v3': JSON.stringify(stored) }).loadSections()
+  assert.deepEqual(Array.from(restored, s => s.id), ['mijn-map', ...Array.from(fresh, s => s.id)])
+})
+
 test('een elders hernoemde agenda krijgt die naam ook in dit menu', () => {
   const nav = laad()
   const uit = nav.reconcileAgendaSections(

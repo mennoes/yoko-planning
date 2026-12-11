@@ -7,22 +7,19 @@ import { useState, useEffect } from 'react'
 import dynamic from 'next/dynamic'
 const LinkedItemDetailDrawer = dynamic(() => import('@/components/BoardTable').then(module => module.LinkedItemDetailDrawer), { ssr: false })
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { useProfile } from '@/components/ProfileContext'
 import { useTeam } from '@/components/TeamContext'
 import { useTeamGroups } from '@/components/useTeamGroups'
 import { TeamTodayCard } from '@/components/TeamTodayCard'
 import { useMemberPopup } from '@/components/MemberPopup'
 import { useIsMobile } from '@/lib/useIsMobile'
-import { IconCheckList, IconHourglass, IconDocument, IconUsers, IconClock, IconAlert, IconRefresh } from '@/components/Icon'
+import { IconCheckList, IconHourglass, IconUsers, IconClock, IconAlert, IconRefresh } from '@/components/Icon'
 import { UserAvatar } from '@/components/UserAvatar'
 import { VacationButton } from '@/components/VacationButton'
-import { loadRecentPages, type PageDoc } from '@/lib/pagesStore'
 import {
   loadIdeas, onIdeasChange, pullIdeas, subscribeRemoteIdeas,
   type IdeaItem,
 } from '@/lib/ideasStore'
-import { saveDocs, loadDocs } from '@/lib/navStore'
 import todosData from '@/data/todos.json'
 import {
   loadSections as loadTodoSectionsStore,
@@ -65,8 +62,8 @@ function projectDoneFor(project: Project, memberId: string, legacy?: ReadonlySet
   return target ? (loadPersonalCompletion(target, memberId)?.done ?? false) : !!legacy?.has(`${project.board}:${rawId}`)
 }
 
-type SectionId = 'taken' | 'werkdruk' | 'team' | 'deadlines' | 'overload' | 'documenten' | 'paginas'
-const DEFAULT_SECTION_ORDER: SectionId[] = ['werkdruk', 'team', 'deadlines', 'overload', 'paginas', 'documenten']
+type SectionId = 'taken' | 'werkdruk' | 'team' | 'deadlines' | 'overload' | 'paginas'
+const DEFAULT_SECTION_ORDER: SectionId[] = ['werkdruk', 'team', 'deadlines', 'overload', 'paginas']
 
 type RemoteProfile = {
   member_id:       string | null
@@ -261,7 +258,6 @@ export default function HomePage() {
   const { members: liveTeam } = useTeam()
   const { sections: teamSections } = useTeamGroups()
   const { showMember } = useMemberPopup()
-  const router         = useRouter()
   const isMobile       = useIsMobile()
   const [homeDetail, setHomeDetail] = useState<{
     boardId: string
@@ -286,7 +282,6 @@ export default function HomePage() {
     return HARDCODED_YOKO.has(id)
   }
 
-  const [recentPages,  setRecentPages]  = useState<PageDoc[]>([])
   const [myTodos,      setMyTodos]      = useState<TodoStoreItem[]>([])
   const [todoSections, setTodoSections] = useState<TodoSection[]>([])
   const [ideas,        setIdeas]        = useState<IdeaItem[]>([])
@@ -371,7 +366,6 @@ export default function HomePage() {
 
   useEffect(() => {
     setCategoryOverrides(loadCategoryOverrides())
-    setRecentPages(loadRecentPages().slice(0, 9))
 
     // My todos: lees uit de live todosStore (zelfde bron als /todos pagina)
     // i.p.v. de statische initial-data JSON. Subscribe op updates zodat
@@ -470,7 +464,7 @@ export default function HomePage() {
       if (saved) {
         const parsed = JSON.parse(saved) as SectionId[]
         if (Array.isArray(parsed) && DEFAULT_SECTION_ORDER.every(id => parsed.includes(id))) {
-          setSectionOrder(parsed.filter(id => id !== 'taken'))
+          setSectionOrder(parsed.filter(id => DEFAULT_SECTION_ORDER.includes(id)))
         }
       }
     } catch {}
@@ -667,13 +661,6 @@ export default function HomePage() {
     })
   }
 
-  function createNewPage() {
-    const id   = Date.now().toString()
-    const href = `/pages/${id}`
-    const docs = loadDocs()
-    saveDocs([...docs, { id, label: 'Naamloos document', href, icon: '📄' }])
-    router.push(href)
-  }
 
   const hour      = new Date().getHours()
   const greeting  = hour < 12 ? 'Goedemorgen' : hour < 18 ? 'Goedemiddag' : 'Goedenavond'
@@ -1517,42 +1504,6 @@ export default function HomePage() {
         </div>
       </div>
     ),
-    documenten: (
-      <div style={card}>
-        <div style={cardHeader}>
-          <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}><IconDocument size={isMobile ? 17 : 15} />Meest recente documenten</h2>
-          <button onClick={createNewPage} style={{ padding: '5px 12px', borderRadius: 6, border: 'none', background: 'var(--accent)', color: '#000', cursor: 'pointer', fontSize: 12, fontWeight: 800 }}>+ Nieuw</button>
-        </div>
-        {recentPages.length === 0 ? (
-          <div style={{ padding: '28px 20px', textAlign: 'center' }}>
-            <p style={{ fontSize: 14, color: 'var(--text-muted)', margin: '0 0 14px' }}>Nog geen documenten.</p>
-            <button onClick={createNewPage} style={{ padding: '8px 18px', borderRadius: 8, border: 'none', background: 'var(--accent)', color: '#000', cursor: 'pointer', fontSize: 13, fontWeight: 800 }}>+ Nieuw document</button>
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 0 }}>
-            {recentPages.map(page => (
-              <Link key={page.id} href={`/pages/${page.id}`}
-                style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 12px', textDecoration: 'none', borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}
-                onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-              >
-                <span style={{ fontSize: 22 }}>{page.emoji}</span>
-                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{page.title || 'Naamloos'}</span>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{fmtRelative(page.updatedAt)}</span>
-              </Link>
-            ))}
-            <button onClick={createNewPage}
-              style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '10px 12px', background: 'none', border: 'none', borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)', cursor: 'pointer', color: 'var(--text-muted)', minHeight: 90 }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-              onMouseLeave={e => { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = 'var(--text-muted)' }}
-            >
-              <span style={{ fontSize: 22 }}>+</span>
-              <span style={{ fontSize: 12 }}>Nieuw document</span>
-            </button>
-          </div>
-        )}
-      </div>
-    ),
   }
 
   return (
@@ -1735,7 +1686,7 @@ export default function HomePage() {
           columnCount: isMobile ? 1 : 2,
           columnGap: 18,
         }}>
-          {(['werkdruk','team','deadlines','overload','documenten','paginas'] as SectionId[])
+          {(['werkdruk','team','deadlines','overload','paginas'] as SectionId[])
             .filter(id => sectionOrder.includes(id))
             .map(id => (
               <div key={id} style={{ breakInside: 'avoid', marginBottom: 18 }}>

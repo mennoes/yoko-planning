@@ -128,7 +128,6 @@ function defaultSections(): SidebarSection[] {
   return [
     { id: 'agendas', name: "Agenda's",   type: 'projects', items: loadProjects() },
     { id: 'pagina',  name: "Pagina's",   type: 'docs',     items: loadDocs()     },
-    { id: 'docs2',   name: 'Documenten', type: 'pages',    items: [] },
   ]
 }
 
@@ -157,7 +156,10 @@ export function loadSections(): SidebarSection[] {
   if (typeof window === 'undefined') return defaultSections()
   try {
     const raw = localStorage.getItem(SECTIONS_KEY)
-    if (raw) return reconcileDocsItems(JSON.parse(raw) as SidebarSection[])
+    if (raw) {
+      const sections = JSON.parse(raw) as SidebarSection[]
+      return reconcileDocsItems(sections.filter(section => section.id !== 'docs2'))
+    }
   } catch {}
   return defaultSections()
 }

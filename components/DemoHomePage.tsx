@@ -5,19 +5,16 @@ import { useState, useEffect } from 'react'
 import dynamic from 'next/dynamic'
 const LinkedItemDetailDrawer = dynamic(() => import('@/components/BoardTable').then(module => module.LinkedItemDetailDrawer), { ssr: false })
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { useProfile } from '@/components/ProfileContext'
 import { useTeam } from '@/components/TeamContext'
 import { useMemberPopup } from '@/components/MemberPopup'
 import { useIsMobile } from '@/lib/useIsMobile'
-import { IconCheckList, IconHourglass, IconDocument, IconUsers, IconClock, IconAlert } from '@/components/Icon'
+import { IconCheckList, IconHourglass, IconUsers, IconClock, IconAlert } from '@/components/Icon'
 import { UserAvatar } from '@/components/UserAvatar'
 import { VacationButton } from '@/components/VacationButton'
 // DEMO-VARIANT van app/page.tsx (Home) — zelfde component, databron
 // vervangen door verzonnen fixtures i.p.v. de echte borden/team/todos.
 // Geen Supabase-sync. Zie app/demo/planning/page.tsx voor hetzelfde patroon.
-import { loadRecentPages, type PageDoc } from '@/lib/pagesStore'
-import { saveDocs, loadDocs } from '@/lib/navStore'
 import todosData from '@/data/demoTodos.json'
 import {
   loadSections as loadTodoSectionsStore,
@@ -49,13 +46,8 @@ const RAW: Record<string, { groups: unknown[] }> = buildDemoBoards()
 
 type TodoItem = { id: string; text: string; done: boolean }
 
-type SectionId = 'taken' | 'werkdruk' | 'team' | 'deadlines' | 'overload' | 'documenten' | 'paginas'
-// 'paginas' (Kantoor/Team/Accounts/Documenten-links) en 'documenten'
-// (+Nieuw document → /pages/[id]) stonden hier eerder uit omdat die naar
-// echte, auth-gated routes buiten /demo wezen. Kantoor/Team/Accounts/
-// Documenten hebben inmiddels allemaal een werkende /demo-variant, dus
-// beide secties horen er weer bij.
-const DEFAULT_SECTION_ORDER: SectionId[] = ['taken', 'werkdruk', 'team', 'deadlines', 'overload', 'paginas', 'documenten']
+type SectionId = 'taken' | 'werkdruk' | 'team' | 'deadlines' | 'overload' | 'paginas'
+const DEFAULT_SECTION_ORDER: SectionId[] = ['taken', 'werkdruk', 'team', 'deadlines', 'overload', 'paginas']
 
 type RemoteProfile = {
   member_id:       string | null
@@ -251,7 +243,6 @@ export default function DemoHomePage() {
   const { profile }    = useProfile()
   const { members: liveTeam } = useTeam()
   const { showMember } = useMemberPopup()
-  const router         = useRouter()
   const isMobile       = useIsMobile()
   // Helper: classificeer als yoko-crew op basis van team_members.kind,
   // fallback hardcoded set. Wordt gebruikt voor 'Team vandaag'.
@@ -262,7 +253,6 @@ export default function DemoHomePage() {
     return HARDCODED_YOKO.has(id)
   }
 
-  const [recentPages,  setRecentPages]  = useState<PageDoc[]>([])
   const [myTodos,      setMyTodos]      = useState<TodoStoreItem[]>([])
   const [newTodoText,  setNewTodoText]  = useState('')
   // Per-bucket-iso user-override voor de week-collapse op de home-widget.
@@ -316,7 +306,6 @@ export default function DemoHomePage() {
     try {
       ensureCurrentDemoBoardSeed()
       setCategoryOverrides(loadCategoryOverrides())
-      setRecentPages(loadRecentPages().slice(0, 9))
 
     // My todos: lees uit de live todosStore (zelfde bron als /todos pagina)
     // i.p.v. de statische initial-data JSON. Subscribe op updates zodat
@@ -397,7 +386,7 @@ export default function DemoHomePage() {
       if (saved) {
         const parsed = JSON.parse(saved) as SectionId[]
         if (Array.isArray(parsed) && DEFAULT_SECTION_ORDER.every(id => parsed.includes(id))) {
-          setSectionOrder(parsed)
+          setSectionOrder(parsed.filter(id => DEFAULT_SECTION_ORDER.includes(id)))
         }
       }
     } catch {}
@@ -569,13 +558,6 @@ export default function DemoHomePage() {
     })
   }
 
-  function createNewPage() {
-    const id   = Date.now().toString()
-    const href = `/pages/${id}`
-    const docs = loadDocs()
-    saveDocs([...docs, { id, label: 'Naamloos document', href, icon: '📄' }])
-    router.push(href)
-  }
 
   const hour      = new Date().getHours()
   const greeting  = hour < 12 ? 'Goedemorgen' : hour < 18 ? 'Goedemiddag' : 'Goedenavond'
@@ -1249,42 +1231,6 @@ export default function DemoHomePage() {
         </div>
       </div>
     ),
-    documenten: (
-      <div style={card}>
-        <div style={cardHeader}>
-          <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}><IconDocument size={isMobile ? 17 : 15} />Meest recente documenten</h2>
-          <button onClick={createNewPage} style={{ padding: '5px 12px', borderRadius: 6, border: 'none', background: 'var(--accent)', color: '#000', cursor: 'pointer', fontSize: 12, fontWeight: 800 }}>+ Nieuw</button>
-        </div>
-        {recentPages.length === 0 ? (
-          <div style={{ padding: '28px 20px', textAlign: 'center' }}>
-            <p style={{ fontSize: 14, color: 'var(--text-muted)', margin: '0 0 14px' }}>Nog geen documenten.</p>
-            <button onClick={createNewPage} style={{ padding: '8px 18px', borderRadius: 8, border: 'none', background: 'var(--accent)', color: '#000', cursor: 'pointer', fontSize: 13, fontWeight: 800 }}>+ Nieuw document</button>
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 0 }}>
-            {recentPages.map(page => (
-              <Link key={page.id} href={`/pages/${page.id}`}
-                style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 12px', textDecoration: 'none', borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}
-                onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-              >
-                <span style={{ fontSize: 22 }}>{page.emoji}</span>
-                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{page.title || 'Naamloos'}</span>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{fmtRelative(page.updatedAt)}</span>
-              </Link>
-            ))}
-            <button onClick={createNewPage}
-              style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '10px 12px', background: 'none', border: 'none', borderRight: '1px solid var(--border)', borderBottom: '1px solid var(--border)', cursor: 'pointer', color: 'var(--text-muted)', minHeight: 90 }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-              onMouseLeave={e => { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = 'var(--text-muted)' }}
-            >
-              <span style={{ fontSize: 22 }}>+</span>
-              <span style={{ fontSize: 12 }}>Nieuw document</span>
-            </button>
-          </div>
-        )}
-      </div>
-    ),
   }
 
   return (
@@ -1429,7 +1375,7 @@ export default function DemoHomePage() {
           columnCount: isMobile ? 1 : 2,
           columnGap: 18,
         }}>
-          {(['taken','werkdruk','team','deadlines','overload','documenten','paginas'] as SectionId[])
+          {(['taken','werkdruk','team','deadlines','overload','paginas'] as SectionId[])
             .filter(id => sectionOrder.includes(id))
             .map(id => (
               <div key={id} style={{ breakInside: 'avoid', marginBottom: 18 }}>
