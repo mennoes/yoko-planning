@@ -1,0 +1,69 @@
+import type { BoardGroup } from './boards'
+
+export type RenderStory = {
+  key: string; board: string; itemId: string; subId?: string; project: string; title: string
+  owners: string[]; done: boolean; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string
+}
+
+export type ExportFile = { id: string; name: string; path_display: string; server_modified: string }
+export type StudioProject = { board: string; itemId: string; project: string; owners: string[]; done: boolean; start?: string | null; end?: string | null }
+const words = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
+const generic = new Set('animatie animaties animation graphics ontwerp productie project projecten video videos casevideos edit versie final output export exports render renders voor van met een het the and studio'.split(' '))
+
+export function exportStories(files: ExportFile[], projects: StudioProject[]): RenderStory[] {
+  const index = projects.map(p => ({ p, keys: [...new Set(words(p.project).filter(w => w.length >= 3 && !generic.has(w)))] }))
+  const result: RenderStory[] = []
+  for (const file of files) {
+    const parts = file.path_display.split('/').filter(Boolean)
+    if (!parts.slice(0, -1).some(s => /^(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)$/i.test(s)) ||
+        parts.some(s => /^(?:old|oud|archive|archief|cache|autosave|proxies)$/i.test(s))) continue
+    const kind = /\.(mp4|mov|webm|m4v)$/i.test(file.name) ? 'video' : /\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ? 'image' : null
+    if (!kind || !Number.isFinite(Date.parse(file.server_modified))) continue
+    const tokens = new Set(words(parts.join(' ')))
+    const matches = index.map(({p, keys}) => ({ p, keys, hits: keys.filter(k => tokens.has(k)).length }))
+      .filter(({keys, hits}) => (hits >= 2 && hits / keys.length >= 2 / 3) ||
+        (keys.length === 1 && hits === 1 && keys[0].length >= 5))
+      .sort((a,b) => b.hits - a.hits)
+    if (!matches.length || matches[0].hits === matches[1]?.hits) continue
+    result.push({ ...matches[0].p, key: file.id, fileId: file.id, title: file.name, kind, preview: '',
+      attached: Date.parse(file.server_modified), link: 'https://www.dropbox.com/home' + parts.map(s => '/' + encodeURIComponent(s)).join('') })
+  }
+  return result
+}
+
+// Only file links already attached to this planning item, never a personal
+// Dropbox directory or an arbitrary URL that happens to end in ".mp4".
+export function dropboxRender(raw: string) {
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'https:' || !['dropbox.com', 'www.dropbox.com'].includes(url.host) || url.username || url.password) return null
+    const match = url.pathname.match(/^\/(?:s|scl\/fi)\/[^/]+\/([^/]+)$/)
+    if (!match) return null
+    const filename = decodeURIComponent(match[1])
+    const kind = /\.(mp4|mov|webm|m4v)$/i.test(filename) ? 'video' as const
+      : /\.(png|jpe?g|gif|webp|avif)$/i.test(filename) ? 'image' as const : null
+    if (!kind) return null
+    url.searchParams.delete('dl')
+    url.searchParams.set('raw', '1')
+    return { kind, filename, preview: url.href }
+  } catch { return null }
+}
+
+export function collectRenderStories(board: string, groups: BoardGroup[]): RenderStory[] {
+  const result: RenderStory[] = []
+  for (const group of groups) for (const item of group.items) {
+    for (const row of [item, ...(item.subitems ?? [])]) {
+      for (const link of row.links ?? []) {
+        const media = dropboxRender(link.url)
+        if (!media) continue
+        const stamp = /^l-([a-z0-9]+)-/i.exec(link.id)?.[1]
+        result.push({ key: JSON.stringify([board, item.id, row.id, link.id]), board, itemId: item.id,
+          subId: row === item ? undefined : row.id, project: item.name, title: link.label?.trim() || media.filename,
+          owners: (row.ownerIds?.length ? row.ownerIds : item.ownerIds).filter(id => id && id !== 'unassigned'),
+          done: row.status === 'Done', attached: stamp ? parseInt(stamp, 36) : 0,
+          kind: media.kind, link: link.url, preview: media.preview })
+      }
+    }
+  }
+  return result
+}

@@ -4,6 +4,9 @@ import { completeLinkedTask, completionTargetForProject, loadPersonalCompletion 
 import { onCommentsUpdate } from '@/lib/commentsStore'
 
 import { useState, useEffect } from 'react'
+import { RenderStories } from '@/components/RenderStories'
+import storyCss from '@/components/renderStories.module.css'
+import { collectRenderStories, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import dynamic from 'next/dynamic'
 const LinkedItemDetailDrawer = dynamic(() => import('@/components/BoardTable').then(module => module.LinkedItemDetailDrawer), { ssr: false })
 import Link from 'next/link'
@@ -350,6 +353,7 @@ export default function HomePage() {
   }, [])
   const [profilesById, setProfilesById] = useState<Record<string, RemoteProfile>>({})
   const [allProjects,  setAllProjects]  = useState<Project[]>([])
+  const [studioFeed, setStudioFeed] = useState<{ linked: RenderStory[]; projects: StudioProject[] }>({ linked: [], projects: [] })
   const [deadlineItems, setDeadlineItems] = useState<{ board: string; item: BoardItem }[]>([])
   const [categoryOverrides, setCategoryOverrides] = useState<Record<string, Category>>({})
 
@@ -405,12 +409,16 @@ export default function HomePage() {
     // its local cache. Update every derived widget together on confirmation.
     function refreshBoardWidgets() {
       const projectList: Project[] = []
+      const linked: RenderStory[] = [], projects: StudioProject[] = []
       const allDeadlines: { board: string; item: BoardItem }[] = []
       const now = Date.now(); const weekAhead = now + 7 * 86400000
       for (const name of getBoardIds()) {
         const groups = loadGroups(name, [] as BoardGroup[])
+        linked.push(...collectRenderStories(name, groups))
         projectList.push(...groupsToProjects(name, groups))
         for (const g of groups) for (const item of g.items) {
+          if (item.source !== 'google' && !item.meetLink && !isVrijTitle(item.name) && !/meeting|doorlopend/i.test(g.name)) projects.push({ board: name, itemId: item.id, project: item.name, start: item.startDate, end: item.endDate,
+            owners: [...new Set([...(item.ownerIds ?? []), ...(item.subitems ?? []).flatMap(s => s.ownerIds ?? [])])].filter(id => id && id !== 'unassigned'), done: item.status === 'Done' })
           if (!item.deadline) continue
           const dl = new Date(item.deadline as string).getTime()
           if (dl >= now - 86400000 && dl <= weekAhead) {
@@ -419,6 +427,7 @@ export default function HomePage() {
         }
       }
       setAllProjects(projectList)
+      setStudioFeed({ linked, projects })
       // Vrij-events cachen voor de countWorkdays-checks zodat memberContributions
       // ze direct kan overslaan in de werkdruk-berekening.
       setVrijDaysFromProjects(projectList)
@@ -1568,12 +1577,12 @@ export default function HomePage() {
       </div>
 
       {/* ── Yellow week summary card ── */}
+      <div className={storyCss.hero}>
       {showSummary && (
         <div style={{
           background: 'var(--yellow)',
           padding: isMobile ? '16px 18px' : '20px 26px',
           borderRadius: 16,
-          marginBottom: isMobile ? 18 : 32,
         }}>
           {/* Wat-deze-week + vandaag + rest van de week → één paragraaf.
               Daarnaast / Check even / Capaciteit-tip → elk hun eigen alinea
@@ -1661,6 +1670,9 @@ export default function HomePage() {
           </div>
         </div>
       )}
+
+      {memberId && <RenderStories key={memberId} viewer={memberId} {...studioFeed} open={s => setHomeDetail({ boardId: s.board, parentItemId: s.itemId, subitemId: s.subId })} />}
+      </div>
 
       {isMobile ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

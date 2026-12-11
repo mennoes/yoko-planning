@@ -1,0 +1,70 @@
+import type { ExportFile } from './renderStories'
+
+// Each viewer reads their own Dropbox. No shared service account or public
+// share links. The short-lived access token stays in this tab only.
+const appKey = process.env.NEXT_PUBLIC_DROPBOX_STORIES_APP_KEY
+export const dropboxConfigured = Boolean(appKey)
+const authKey = 'yoko-render-auth'
+const attemptKey = 'yoko-render-pkce'
+const destination = () => location.origin + '/dropbox/stories'
+const encode = (a: Uint8Array) => btoa(String.fromCharCode(...a)).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_')
+export function disconnectDropbox() { sessionStorage.removeItem(authKey); sessionStorage.removeItem(attemptKey) }
+export function renderToken(viewer: string): string | null {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(authKey) || 'null')
+    return s?.viewer === viewer && s.expires > Date.now() ? s.token : null
+  } catch { return null }
+}
+export async function connectDropbox(viewer: string) {
+  if (!appKey || !viewer) throw new Error('Dropbox niet ingesteld')
+  const verifier = encode(crypto.getRandomValues(new Uint8Array(48)))
+  const state = encode(crypto.getRandomValues(new Uint8Array(24)))
+  const challenge = encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
+  sessionStorage.setItem(attemptKey, JSON.stringify({ viewer, verifier, state, at: Date.now() }))
+  const params = new URLSearchParams({ client_id: appKey, response_type: 'code', state, redirect_uri: destination(),
+    code_challenge_method: 'S256', code_challenge: challenge, scope: 'files.metadata.read files.content.read', token_access_type: 'online' })
+  location.assign('https://www.dropbox.com/oauth2/authorize?' + params)
+}
+export async function finishDropbox() {
+  const params = new URLSearchParams(location.search)
+  const attempt = JSON.parse(sessionStorage.getItem(attemptKey) || 'null')
+  sessionStorage.removeItem(attemptKey)
+  if (!appKey || !attempt || attempt.state !== params.get('state') || !params.get('code') || Date.now() - attempt.at > 600000) throw new Error('Geen geldige koppeling')
+  history.replaceState(null, '', location.pathname)
+  const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', cache: 'no-store', body: new URLSearchParams({
+    client_id: appKey, code: params.get('code')!, code_verifier: attempt.verifier, grant_type: 'authorization_code', redirect_uri: destination(),
+  }) })
+  if (!r.ok) throw new Error('Koppelen mislukt')
+  const token = await r.json()
+  sessionStorage.setItem(authKey, JSON.stringify({ viewer: attempt.viewer, token: token.access_token, expires: Date.now() + token.expires_in * 1000 - 30000 }))
+}
+async function rpc(token: string, method: string, body: unknown, signal: AbortSignal) {
+  const res = await fetch('https://api.dropboxapi.com/2/files/' + method, { method: 'POST', signal, cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (!res.ok) throw new Error(res.status === 401 ? 'expired' : 'failed')
+  return res.json()
+}
+export async function recentExports(token: string, signal: AbortSignal): Promise<ExportFile[]> {
+  // Search actual files by recency, not modification dates of their parent
+  // folders (which would miss a fresh version deep in a long-running project).
+  const batches = await Promise.all(['mp4','mov','png','jpg','webm','jpeg','webp','m4v'].map(async ext => {
+    const files: ExportFile[] = []
+    let response = await rpc(token, 'search_v2', { query: ext, options: { filename_only: true, file_extensions: [ext],
+      order_by: 'last_modified_time', max_results: 100 } }, signal)
+    for (let page = 0; page < 3; page++) {
+      for (const m of response.matches || []) {
+        const f = m.metadata?.metadata
+        if (f?.['.tag'] === 'file' && f.path_display && f.server_modified) files.push({
+          id: f.id, name: f.name, path_display: f.path_display, server_modified: f.server_modified,
+        })
+      }
+      if (!response.has_more || !response.cursor || page === 2 || (files.length && Date.parse(files[files.length - 1].server_modified) < Date.now() - 30 * 86400000)) break
+      response = await rpc(token, 'search/continue_v2', { cursor: response.cursor }, signal)
+    }
+    return files.filter(f => Date.parse(f.server_modified) >= Date.now() - 30 * 86400000)
+  }))
+  return batches.flat()
+}
+export async function streamUrl(token: string, id: string, signal: AbortSignal): Promise<string> {
+  return (await rpc(token, 'get_temporary_link', { path: id }, signal)).link
+}

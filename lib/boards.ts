@@ -1,6 +1,7 @@
 export type ColumnType = 'text' | 'number' | 'date' | 'daterange' | 'owners' | 'status' | 'url' | 'currency'
 
 export type SubItem = {
+  links?:       ItemLink[]
   id:           string
   notes?:       string
   // Bij item→subitem-nesting krijgt de sub een nieuw eigen id. De bron-id

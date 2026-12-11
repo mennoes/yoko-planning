@@ -210,6 +210,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   async function signOut() {
     if (demo) return
+    try { (await import('@/lib/dropboxStoriesClient')).disconnectDropbox() } catch { /* Signing out must also work if sessionStorage is blocked. */ }
     if (hasSupabase && supabase) {
       // Log alleen deze browser uit. De standaard Supabase-scope is
       // 'global' en trekt óók sessies op andere apparaten in. Dat is vooral
