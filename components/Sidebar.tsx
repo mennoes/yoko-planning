@@ -1422,7 +1422,13 @@ export default function Sidebar({
   const [sections,    setSectionsRaw] = useState<SidebarSection[]>([])
   const [hydrated,    setHydrated]    = useState(false)
   const [width,       setWidth]       = useState(DEFAULT_SIDEBAR_W)
-  const [collapsed,   setCollapsed]   = useState(false)
+  const [preferredCollapsed, setPreferredCollapsed] = useState(false)
+  const [planningExpanded, setPlanningExpanded] = useState(false)
+  const onPlanning = !isMobile && navigationPathname === '/planning'
+  const collapsed = onPlanning ? !planningExpanded : preferredCollapsed
+  useEffect(() => {
+    if (!onPlanning) setPlanningExpanded(false)
+  }, [onPlanning])
   const [mainNav,     setMainNavRaw]  = useState<MainNavItem[]>(DEFAULT_MAIN)
   const [editingMainId, setEditingMainId] = useState<string | null>(null)
   const [addingFolder,  setAddingFolder]  = useState(false)
@@ -1462,7 +1468,7 @@ export default function Sidebar({
     setTheme(init); applyTheme(init)
     const savedW = parseInt(localStorage.getItem('sidebar-width') ?? '')
     if (!isNaN(savedW)) setWidth(Math.max(MIN_SIDEBAR_W, Math.min(MAX_SIDEBAR_W, savedW)))
-    setCollapsed(localStorage.getItem('sidebar-collapsed') === 'true')
+    setPreferredCollapsed(localStorage.getItem('sidebar-collapsed') === 'true')
     try {
       const savedMain = localStorage.getItem('sidebar-main-nav')
       if (savedMain) {
@@ -1533,11 +1539,12 @@ export default function Sidebar({
 
   function toggleCollapsed() {
     setCollapsedTip(null)
-    setCollapsed(value => {
-      const next = !value
-      localStorage.setItem('sidebar-collapsed', String(next))
-      return next
-    })
+    if (onPlanning) {
+      setPlanningExpanded(expanded => !expanded)
+      return
+    }
+    setPreferredCollapsed(!preferredCollapsed)
+    localStorage.setItem('sidebar-collapsed', String(!preferredCollapsed))
   }
 
   function showCollapsedTip(e: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>, label: string) {

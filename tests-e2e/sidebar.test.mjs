@@ -10,13 +10,34 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
-import { findChromium, reasonToSkip, BASE_URL } from './harness.mjs'
+import { findChromium, openPage, reasonToSkip, BASE_URL } from './harness.mjs'
 
 const skip = await reasonToSkip()
 let browser
 
 before(async () => { if (!skip) browser = await chromium.launch({ executablePath: findChromium() }) })
 after(async () => { await browser?.close() })
+
+test('Planning begint ingeklapt bij ieder bezoek en onthoudt de menustand elders', { skip: skip ?? false }, async () => {
+  for (const saved of ['true', 'false']) {
+    const page = await openPage(browser, { storage: { 'sidebar-collapsed': saved } })
+    try {
+      await page.goto(BASE_URL + '/planning')
+      const expand = page.getByRole('button', { name: 'Menu uitklappen' })
+      const collapse = page.getByRole('button', { name: 'Menu inklappen' })
+      await expand.click()
+      await collapse.waitFor()
+      assert.equal(await page.evaluate(() => localStorage.getItem('sidebar-collapsed')), saved)
+      const nav = page.locator('aside')
+      await nav.getByRole('link', { name: 'Home', exact: true }).click()
+      await page.waitForURL(BASE_URL + '/')
+      await (saved === 'true' ? expand : collapse).waitFor()
+      await nav.getByRole('link', { name: 'Planning', exact: true }).click()
+      await page.waitForURL(BASE_URL + '/planning')
+      await expand.waitFor()
+    } finally { await page.close() }
+  }
+})
 
 const DROP_BLAUW = /rgba?\(88,\s*150,\s*255/
 
@@ -25,6 +46,7 @@ async function menuRijen(pad) {
   await page.addInitScript(() => localStorage.setItem('yoko-profile',
     JSON.stringify({ memberId: 'menno', name: 'Menno', color: '#579bfc', photo: null })))
   await page.goto(BASE_URL + pad, { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: 'Menu uitklappen' }).click()
   await page.waitForTimeout(1500)
   // Secties openklappen. De kop is zelf een link, dus dit navigeert weg;
   // daarna gaan we terug naar de bedoelde pagina. De open/dicht-stand
@@ -34,6 +56,7 @@ async function menuRijen(pad) {
     await page.waitForTimeout(400)
   }
   await page.goto(BASE_URL + pad, { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: 'Menu uitklappen' }).click()
   await page.waitForTimeout(1200)
   await page.mouse.move(1000, 900)   // muis uit het menu, anders meet je hover
   await page.waitForTimeout(400)
