@@ -56,6 +56,18 @@ test('subitems: één regel, actief eerst, sorteren en groepen onafhankelijk ink
       }
       assert.equal(await draft.inputValue(), 'Concept')
       assert.deepEqual(await ids(), ['d', 'c', 'a', 'b'])
+      await sort.click()
+      for (const name of ['FTI visuals', 'Storyboard', 'Montage en uitgebreide feedbackronde', 'Oplevering']) {
+        await group.getByRole('button', { name, exact: true }).click()
+        await dialog.getByRole('heading', { name, exact: true }).waitFor()
+        assert.equal(await dialog.count(), 1)
+        assert.equal(await draft.inputValue(), '')
+        await dialog.getByRole('button', { name: 'Terug naar FTI', exact: true }).click()
+        await dialog.getByRole('heading', { name: 'FTI', exact: true }).waitFor()
+        assert.deepEqual(await ids(), ['c', 'd', 'a', 'b'])
+        assert.equal(await draft.inputValue(), 'Concept')
+      }
+      await group.getByRole('button', { name: 'Actief eerst' }).click()
       assert.deepEqual(await saved(), before)
       await group.getByRole('button', { name: /Tijdlijn van FTI visuals/ }).click()
       await page.getByText('Wissen', { exact: true }).last().click()
@@ -66,6 +78,46 @@ test('subitems: één regel, actief eerst, sorteren en groepen onafhankelijk ink
       await page.getByRole('button', { name: 'Done', exact: true }).last().click()
       assert.deepEqual(await ids(), ['c', 'a', 'b', 'd'])
       assert.deepEqual((await saved()).map(sub => [sub.id, sub.status]), [['a', 'Not started'], ['b', 'Done'], ['c', 'Stuck'], ['d', 'Done']])
+      await page.close()
+    }
+  } finally { await browser.close() }
+})
+
+test('niet toegewezen uren krijgen een U zonder echte teamleden of uren te wijzigen', { skip: await reasonToSkip() ?? false }, async () => {
+  const browser = await chromium.launch({ executablePath: findChromium() })
+  try {
+    const board = boardFixture()
+    const item = board[0].items[0]
+    item.name = 'FTI'
+    item.subitems = [
+      { ...item, id: 'm', name: 'Visuals', ownerIds: ['menno'], estHours: 19.9 },
+      { ...item, id: 'o', name: 'Animatie', ownerIds: ['odette'], estHours: 32.9 },
+      { ...item, id: 'v', name: 'Montage', ownerIds: ['vincent'], estHours: 35.2 },
+      { ...item, id: 'u', name: 'Correcties', ownerIds: ['unassigned'], estHours: 16 },
+    ]
+    for (const mobile of [false, true]) {
+      const page = await openPage(browser, { board, mobile, storage: { theme: 'dark', 'yoko-item-detail-breedte': '618' } })
+      page.setDefaultTimeout(6000)
+      await page.goto(BASE_URL + '/projects/yoko?drawer=i1', { waitUntil: 'networkidle' })
+      const dialog = page.getByRole('dialog', { name: 'Itemdetails' })
+      const team = dialog.getByTestId('item-team-hours')
+      const pie = team.getByTestId('compact-owner-distribution').locator('svg').first()
+      await pie.getByText('104u', { exact: true }).waitFor()
+      assert.equal(await pie.locator('path').count(), 4)
+      assert.equal(await pie.getByText('U', { exact: true }).count(), 1)
+      assert.match(await team.innerText(), /Niet toegewezen\s+16u · 15%/)
+      if (process.env.POPUP_PREVIEW) await team.screenshot({ path: process.env.POPUP_PREVIEW + (mobile ? '/pie-mobile.png' : '/pie-desktop.png') })
+      const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('yoko-board-yoko'))[0].items[0])
+      const before = await saved()
+      await dialog.getByRole('button', { name: 'Correcties', exact: true }).click()
+      await dialog.getByRole('heading', { name: 'Correcties' }).click()
+      await dialog.locator('input[value="Correcties"]').fill('Laatste correcties')
+      await page.keyboard.press('Enter')
+      await dialog.getByRole('button', { name: 'Terug naar FTI' }).click()
+      await dialog.getByRole('button', { name: 'Laatste correcties', exact: true }).waitFor()
+      const after = await saved()
+      assert.deepEqual(after.subitems, before.subitems.map(sub => sub.id === 'u' ? { ...sub, name: 'Laatste correcties' } : sub))
+      assert.deepEqual(after.ownerIds, before.ownerIds)
       await page.close()
     }
   } finally { await browser.close() }

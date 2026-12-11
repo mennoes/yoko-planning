@@ -364,6 +364,9 @@ select:focus {
   cursor: pointer;
 }
 @keyframes board-save-pulse { to { opacity: .35; transform: scale(.75); } }
+@media (min-width: 701px) {
+  body:has([data-item-drawer]) .board-save-indicator { right: auto; left: 18px; }
+}
 @media (max-width: 700px) {
   .board-save-indicator { top: auto; right: 12px; bottom: 14px; left: 12px; max-width: none; }
   body:has(.agenda-create-menu) .board-save-indicator { right: 82px; }

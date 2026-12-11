@@ -1,6 +1,6 @@
 'use client'
 import detail from './ItemDetail.module.css'
-import { useState, useEffect, useRef, useMemo, useId, createContext, useContext, type ReactNode } from 'react'
+import { Activity, useState, useEffect, useRef, useMemo, useId, createContext, useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 // Note: bewust GEEN useSearchParams uit next/navigation — die zet de hele
 // pagina in CSR-bailout en breekt `next build` voor de dynamische
@@ -887,26 +887,29 @@ function Cell({ item, col, onUpdate, statusExtra, avatarSize }: {
 
 // ─── Subitem grid template ────────────────────────────────────────────────────
 
-// Converteer een SubItem naar een BoardItem-shape zodat we ItemDetailDrawer
-// kunnen hergebruiken voor subitem-details. Velden die SubItem niet heeft
-// (deadline, dagen) blijven leeg.
+// Alleen voor weergave: vul de verplichte velden van een hoofditem aan.
 function subitemAsItem(s: SubItem): BoardItem {
   return {
-    id:           s.id,
-    name:         s.name,
-    notes:        s.notes,
+    ...s,
     ownerIds:     s.ownerIds ?? [],
     status:       s.status ?? '',
     startDate:    s.startDate ?? null,
     endDate:      s.endDate ?? null,
-    deadline:     null,
+    deadline:     s.deadline ?? null,
     estHours:     s.estHours ?? 0,
     dagen:        0,
-    source:       s.source,
-    externalLink: s.externalLink ?? null,
-    echtGewerkt:  s.echtGewerkt,
-    ownerHours:   s.ownerHours,
-  } as BoardItem
+    externalLink: s.externalLink ?? undefined,
+  }
+}
+
+function patchSubitem(sub: SubItem, patch: Partial<BoardItem>, source: BoardItem['source']): SubItem {
+  const view = subitemAsItem(sub)
+  view.source ??= source
+  if (sub.externalLink || sub.id.startsWith('si_g_')) view.source = 'google'
+  const merged = mergeDetailPatch(view, patch)
+  // Never persist drawer defaults or inferred owners on an unrelated edit.
+  const changes = Object.fromEntries(Object.entries(merged).filter(([key, value]) => value !== view[key]))
+  return { ...sub, ...changes, id: sub.id }
 }
 
 // ─── Subitem rij ──────────────────────────────────────────────────────────────
@@ -1791,11 +1794,16 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
   const { count: commentCount, preview } = useItemComments(item.id, item.notes)
   const [showDetail, setShowDetail] = useState(false)
   // Subitem-detail: zelfde drawer als parent items, maar voor één subitem.
-  const [openSub, setOpenSub] = useState<SubItem | null>(null)
+  const [openSubId, setOpenSubId] = useState<string | null>(null)
+  const openSub = openSubId ? allSubitems.find(sub => sub.id === openSubId) : undefined
   // Vanuit een subitem kun je het hoofditem bekijken zonder je plek kwijt
   // te raken. Dezelfde drawer wisselt van inhoud; terug brengt je exact bij
   // het subitem waar je vandaan kwam.
   const [showParentFromSub, setShowParentFromSub] = useState(false)
+  function updateChild(id: string, patch: Partial<BoardItem>) {
+    // Include recurring instances outside the visible window.
+    onUpdate({ subitems: allSubitems.map(sub => sub.id === id ? patchSubitem(sub, patch, item.source) : sub) })
+  }
 
   // ?drawer=<itemId> in de URL = deeplink vanuit een andere view (bv. de
   // werkdruk-widget op de homepage) die direct het detail wil openen
@@ -1804,12 +1812,12 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
   useEffect(() => {
     if (typeof window === 'undefined') return
     if (!openRequest) return
-    if (openRequest.id !== item.id) { setShowDetail(false); setOpenSub(null); return }
+    if (openRequest.id !== item.id) { setShowDetail(false); setOpenSubId(null); return }
     const params = new URLSearchParams(window.location.search)
     const wantId = openRequest.id
     if (wantId && wantId === item.id) {
       const sub = item.subitems?.find(s => s.id === openRequest.subitemId)
-      if (sub) { setExpanded(true); setOpenSub(sub) }
+      if (sub) { setExpanded(true); setOpenSubId(sub.id) }
       else setShowDetail(true)
       params.delete('drawer')
       params.delete('subitem')
@@ -2144,7 +2152,7 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
           onInheritParentOwners={() => onUpdate({ subitems: inheritParentOwners(allSubitems, item.ownerIds) })}
           parentStartDate={item.startDate} parentEndDate={item.endDate} parentDeadline={item.deadline} fromGroupId={groupId}
           parentExternalLink={item.externalLink ?? null}
-          onOpenDetail={sub => setOpenSub(sub)}
+          onOpenDetail={sub => setOpenSubId(sub.id)}
           colWidths={subColWidths ?? colWidths} onResizeCol={onResizeSubCol ?? onResizeCol}
           dismissedInstanceIds={item.dismissedInstanceIds as string[] | undefined}
           onUpdate={(updated, patch) => {
@@ -2158,14 +2166,14 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
           }} />
       )}
       {showDetail && !openSub && (
-        <ItemDetailDrawer item={effectiveItem} cols={cols} accentColor={item.color ?? accentColor}
+        <ItemDetailDrawer item={effectiveItem} cols={cols} accentColor={item.color ?? accentColor} onUpdateSubitem={updateChild}
           onUpdate={onUpdate} onClose={() => { setShowDetail(false); if (openRequest?.id === item.id) onCloseRequest?.() }} />
       )}
       {openSub && showParentFromSub && (
-        <ItemDetailDrawer key={`parent-from-${openSub.id}`} item={effectiveItem} cols={cols} accentColor={item.color ?? accentColor}
+        <ItemDetailDrawer key={`parent-from-${openSub.id}`} item={effectiveItem} cols={cols} accentColor={item.color ?? accentColor} onUpdateSubitem={updateChild}
           navigationAction={{ label: `Terug naar ${openSub.name}`, direction: 'back', onClick: () => setShowParentFromSub(false) }}
           onUpdate={onUpdate}
-          onClose={() => { setOpenSub(null); setShowParentFromSub(false); if (openRequest?.id === item.id) onCloseRequest?.() }} />
+          onClose={() => { setOpenSubId(null); setShowParentFromSub(false); if (openRequest?.id === item.id) onCloseRequest?.() }} />
       )}
       {openSub && !showParentFromSub && (
         <ItemDetailDrawer
@@ -2177,24 +2185,8 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
           navigationAction={{ label: `Bekijk hoofditem: ${item.name}`, direction: 'up', onClick: () => setShowParentFromSub(true) }}
           cols={cols}
           accentColor={item.color ?? accentColor}
-          onUpdate={u => {
-            // Vertaal BoardItem-update terug naar SubItem-update; alleen
-            // velden die SubItem ook kent landen in de array.
-            const subFields: Partial<SubItem> = {}
-            if ('name'        in u) subFields.name        = u.name as string
-            if ('notes'       in u) subFields.notes       = u.notes
-            if ('ownerIds'    in u) subFields.ownerIds    = u.ownerIds as string[]
-            if ('status'      in u) subFields.status      = u.status as string
-            if ('startDate'   in u) subFields.startDate   = u.startDate as string | null
-            if ('endDate'     in u) subFields.endDate     = u.endDate as string | null
-            if ('estHours'    in u) subFields.estHours    = u.estHours as number
-            if ('echtGewerkt' in u) subFields.echtGewerkt = u.echtGewerkt as number | undefined
-            if ('ownerHours'  in u) subFields.ownerHours  = u.ownerHours as Record<string, number> | undefined
-            const nextSubs = (item.subitems ?? []).map(s => s.id === openSub.id ? { ...s, ...subFields } : s)
-            onUpdate({ subitems: nextSubs })
-            setOpenSub(prev => prev ? { ...prev, ...subFields } : prev)
-          }}
-          onClose={() => { setOpenSub(null); setShowParentFromSub(false); if (openRequest?.id === item.id) onCloseRequest?.() }} />
+          onUpdate={patch => updateChild(openSub.id, patch)}
+          onClose={() => { setOpenSubId(null); setShowParentFromSub(false); if (openRequest?.id === item.id) onCloseRequest?.() }} />
       )}
     </>
   )
@@ -2381,6 +2373,13 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
     }
   })
 
+  // Display only: the U must never become a member or an editable owner.
+  const unassignedColor = '#626d7d'
+  if (nietVerdeeld > 0) segments.push({
+    id: 'unassigned', value: nietVerdeeld, color: unassignedColor,
+    label: 'Niet toegewezen', avatarUrl: null, initials: 'U',
+  })
+
   const commitOwnerHours = (next: Record<string, number>) => {
     const active = new Set(owners)
     const cleaned: Record<string, number> = {}
@@ -2474,8 +2473,8 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
           })}
           {nietVerdeeld > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, minHeight: 26, fontSize: 12.5, color: 'var(--text-muted)' }}>
-              <span style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--border-strong)', flexShrink: 0 }} />
-              <span style={{ flex: 1, minWidth: 0 }}>Nog niemand</span>
+              <span aria-hidden style={{ width: 16, height: 16, borderRadius: '50%', display: 'grid', placeItems: 'center', background: unassignedColor, color: 'white', fontSize: 10, fontWeight: 750, flexShrink: 0 }}>U</span>
+              <span style={{ flex: 1, minWidth: 0 }}>Niet toegewezen</span>
               <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
                 {round1(nietVerdeeld)}u · {total > 0 ? Math.round(nietVerdeeld / total * 100) : 0}%
               </span>
@@ -2530,16 +2529,15 @@ export function LinkedItemDetailDrawer({ boardId, parentItemId, subitemId, onClo
     <div role="dialog" aria-label="Itemdetails" style={{ position: 'fixed', right: 0, top: 0, bottom: 0, width: 'min(480px, 96vw)', zIndex: 9001, padding: 24, background: 'var(--bg-card)', boxShadow: '-12px 0 40px rgba(0,0,0,.25)' }}>
       <button onClick={onClose}>Sluiten</button><p>Dit item is niet meer beschikbaar.</p><Link href={agendaHref}>Open agenda →</Link>
     </div>, document.body)
-  function update(patch: Partial<BoardItem>) {
+  function update(patch: Partial<BoardItem>, childId = shownSub?.id) {
     // Read the latest snapshot, so updates from another open view are retained.
     const latest = loadGroups(boardId, [])
     const previous = latest.flatMap(group => group.items).find(item => item.id === parentItemId)
-    if (!previous || (shownSub && !previous.subitems?.some(sub => sub.id === shownSub.id))) return
+    if (!previous || (childId && !previous.subitems?.some(sub => sub.id === childId))) return
     const next = latest.map(group => ({ ...group, items: group.items.map(item => {
       if (item.id !== parentItemId) return item
-      if (!shownSub) return mergeDetailPatch(item, patch)
-      return { ...item, subitems: item.subitems?.map(sub => sub.id === shownSub.id
-        ? { ...sub, ...mergeDetailPatch({ ...subitemAsItem(sub), ...sub, externalLink: sub.externalLink ?? undefined, source: sub.source ?? item.source }, patch) } as SubItem : sub) }
+      if (!childId) return mergeDetailPatch(item, patch)
+      return { ...item, subitems: item.subitems?.map(sub => sub.id === childId ? patchSubitem(sub, patch, item.source) : sub) }
     }) }))
     saveGroups(boardId, next)
     pushUndo(boardUndo(boardId, latest), 'Item bijgewerkt')
@@ -2552,7 +2550,7 @@ export function LinkedItemDetailDrawer({ boardId, parentItemId, subitemId, onClo
       navigationAction={subitemId && sub ? (shownSub
         ? { label: `Bekijk hoofditem: ${parent?.name ?? 'Hoofditem'}`, direction: 'up', onClick: () => setShowParent(true) }
         : { label: `Terug naar ${sub.name}`, direction: 'back', onClick: () => setShowParent(false) }) : undefined}
-      onUpdate={update} onClose={onClose} />
+      onUpdate={update} onUpdateSubitem={(id, patch) => update(patch, id)} onClose={onClose} />
   </GroupCtx.Provider>
 }
 
@@ -2576,7 +2574,7 @@ function SubitemTimeline({ sub, color, onChange }: {
   )
 }
 
-function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentItemId, parentStatus, parentName, agendaHref, navigationAction }: {
+type DrawerProps = {
   agendaHref?: string
   item: BoardItem; cols: ColumnDef[]; accentColor?: string
   parentItemId?: string; parentStatus?: string
@@ -2584,7 +2582,39 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
   parentName?: string
   navigationAction?: { label: string; direction: 'up' | 'back'; onClick: () => void }
   onUpdate: (u: Partial<BoardItem>) => void
+  onUpdateSubitem?: (id: string, patch: Partial<BoardItem>) => void
   onClose: () => void
+}
+
+function ItemDetailDrawer(props: DrawerProps) {
+  const { item, onUpdateSubitem } = props
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const selected = selectedId && onUpdateSubitem ? item.subitems?.find(sub => sub.id === selectedId) : undefined
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  function back() {
+    setSelectedId(null)
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
+  }
+  return <>
+    {/* Keep draft comments, sort, scroll position and expanded groups on return. */}
+    <Activity mode={selected ? 'hidden' : 'visible'}>
+      <ItemDetailView {...props} openChild={(id, button) => {
+        trigger.current = button
+        setSelectedId(id)
+      }} />
+    </Activity>
+    {selected && onUpdateSubitem && (
+      <ItemDetailView key={selected.id} item={subitemAsItem(selected)}
+        cols={props.cols} accentColor={props.accentColor} agendaHref={props.agendaHref}
+        parentItemId={item.id} parentStatus={item.status} parentName={item.name}
+        navigationAction={{ label: `Terug naar ${item.name}`, direction: 'back', onClick: back }}
+        onUpdate={patch => onUpdateSubitem(selected.id, patch)} onClose={props.onClose} />
+    )}
+  </>
+}
+
+function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItemId, parentStatus, parentName, agendaHref, navigationAction, openChild, onUpdateSubitem: updateDetailSubitem }: DrawerProps & {
+  openChild?: (id: string, button: HTMLButtonElement) => void
 }) {
   const isMobile = useIsMobile()
   const { members: liveTeam } = useTeam()
@@ -2682,29 +2712,23 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
     ? Object.keys(volledig.verdeling)
     : item.ownerIds ?? []
   ).filter(id => id && id !== 'unassigned' && activeOwnerIds.has(id))
-  const distributedHours = distributionOwners.reduce((sum, id) => sum + (Number(volledig.verdeling[id]) || 0), 0)
-  const showDistribution = distributionOwners.length >= 2 && volledig.totaal > 0
-
-  function updateDetailSubitem(subitemId: string, patch: Partial<SubItem>) {
-    const next = (item.subitems ?? []).map(sub => sub.id === subitemId
-      ? {
-          ...sub, ...patch, id: sub.id,
-          ...((sub.source === 'google' || sub.externalLink || sub.id.startsWith('si_g_'))
-            ? {
-                ...('startDate' in patch ? { datesOverride: true } : {}),
-                ...('status' in patch ? { statusOverride: patch.status === 'Done' ? 'done' as const : 'active' as const } : {}),
-              } : {}),
-        }
-      : sub)
-    onUpdate({ subitems: next })
-  }
+  // Don't mislabel per-owner rounding (e.g. 10 / 3) as unassigned time.
+  const assignedHours = detailSubitems.reduce((sum, sub) =>
+    sub.ownerIds?.some(id => id && id !== 'unassigned') ? sum + (Number(sub.estHours) || 0) : sum, 0)
+  const unassignedHours = volledig.uitSubitems ? Math.max(0, Math.round((volledig.totaal - assignedHours) * 10) / 10) : 0
+  const showDistribution = (distributionOwners.length >= 2 || unassignedHours > 0) && volledig.totaal > 0
 
   function subitemRow(sub: SubItem) {
+    if (!openChild || !updateDetailSubitem) return null
     const ownerIds = (sub.ownerIds ?? []).filter(id => id && id !== 'unassigned')
     const names = ownerIds.map(id => liveTeam.find(member => member.id === id)?.name ?? teamData.members.find(member => member.id === id)?.name ?? id)
     return (
       <div key={sub.id} data-subitem-id={sub.id} className={detail.subRow}>
-        <span className={detail.subName} title={sub.name}>{sub.name}</span>
+        <button type="button" className={detail.subName} title={sub.name}
+          onClick={event => openChild(sub.id, event.currentTarget)}>
+          <span>{sub.name || 'Naamloos subitem'}</span>
+          <span aria-hidden="true">›</span>
+        </button>
         <div className={detail.owners} title={names.join(', ') || 'Geen teamleden'}>
           {!ownerIds.length && '—'}
           {ownerIds.slice(0, 2).map(ownerId => (
@@ -2739,7 +2763,7 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', zIndex: 9000 }} />
       {/* Compacte velden met dezelfde schaal in het hele detailvenster. */}
       <CelSchaalCtx.Provider value={isMobile ? 0.9 : 1}>
-      <div role="dialog" aria-label="Itemdetails" aria-modal="true" onClick={e => e.stopPropagation()} style={{
+      <div role="dialog" aria-label="Itemdetails" aria-modal="true" data-item-drawer="" onClick={e => e.stopPropagation()} style={{
         position: 'fixed', top: 0, right: 0, bottom: 0,
         width: isMobile ? '100vw' : `min(${breedte}px, 96vw)`, zIndex: 9001,
         background: 'var(--bg-base)', borderLeft: '1px solid var(--border)',
@@ -2781,6 +2805,7 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
             </div>
             {navigationAction && (
               <button type="button" data-testid="detail-parent-navigation" onClick={navigationAction.onClick}
+                autoFocus={!!parentItemId && navigationAction.direction === 'back'}
                 aria-label={navigationAction.label}
                 style={{
                   width: '100%', minHeight: isMobile ? 40 : 42, margin: `0 0 ${isMobile ? 6 : 8}px`, padding: isMobile ? '6px 9px' : '7px 10px',
@@ -2870,7 +2895,7 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
                       owners={distributionOwners}
                       total={volledig.totaal}
                       uitSubitems={volledig.uitSubitems}
-                      nietVerdeeld={Math.max(0, Math.round((volledig.totaal - distributedHours) * 10) / 10)}
+                      nietVerdeeld={unassignedHours}
                       onUpdate={onUpdate}
                       completionTarget={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
                     />
@@ -3055,7 +3080,7 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
     // Multi-select: als het item in een groter selectie zit, pas de
     // wijziging op alle geselecteerde items binnen deze groep toe. Cross-
     // group bulk (zelden gebruikt) blijft per-groep.
-    const bulk = selectedIds.size > 1 && selectedIds.has(itemId)
+    const bulk = !('subitems' in updates) && selectedIds.size > 1 && selectedIds.has(itemId)
     const updatesForItem = (current: BoardItem): Partial<BoardItem> => {
       if (!('ownerIds' in updates) || !current.subitems?.length) return updates
       const inherited = inheritParentOwners(current.subitems, updates.ownerIds ?? [])

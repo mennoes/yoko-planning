@@ -154,7 +154,24 @@ details[open] > .heading::before { transform: translateY(-2px) rotate(45deg); }
   color: var(--text-primary);
 }
 .subRow:hover { background: var(--overlay-subtle); }
-.subName { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.subName {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  text-align: left;
+}
+.subName > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.subName > span:last-child { color: var(--text-muted); font-size: 17px; }
+.subName:is(:hover, :focus-visible), .subName:hover > span:last-child { color: var(--accent); }
 .owners { display: flex; align-items: center; color: var(--text-muted); }
 .owners > span { display: flex; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-card); }
 .owners > span + span { margin-left: -8px; }
