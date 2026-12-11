@@ -609,7 +609,8 @@ function EditableCell({
 }
 
 // ─── Status cel ───────────────────────────────────────────────────────────────
-function StatusCell({ value, onChange, disabled = false, ariaLabel, menuLabel, extraContent }: {
+function StatusCell({ value, onChange, disabled = false, ariaLabel, menuLabel, extraContent, compact }: {
+  compact?: boolean
   value: string
   onChange: (v: string) => void
   disabled?: boolean
@@ -630,9 +631,11 @@ function StatusCell({ value, onChange, disabled = false, ariaLabel, menuLabel, e
           zodat de kolom in één oogopslag visueel scant. Geen rond pilletje
           meer met witruimte eromheen. */}
       <button ref={btnRef} disabled={disabled} aria-label={ariaLabel} aria-expanded={open && !disabled} onClick={event => { setTriggerWidth(event.currentTarget.getBoundingClientRect().width); setOpen(o => !o) }}
+        title={compact ? value || 'Geen status' : undefined}
+        className={compact ? detail.status : undefined}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
-        style={{
+        style={compact ? { '--status': opt.color || 'var(--text-muted)' } as React.CSSProperties : {
           position: 'relative',
           width: '100%', height: '100%',
           padding: '0 10px', borderRadius: 0, cursor: disabled ? 'default' : 'pointer', border: 'none', opacity: disabled ? 0.6 : 1,
@@ -642,10 +645,10 @@ function StatusCell({ value, onChange, disabled = false, ariaLabel, menuLabel, e
           whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', justifyContent: 'center',
           overflow: 'hidden', textOverflow: 'ellipsis',
         }}>
-        {value || '—'}
+        {compact ? <span>{value || 'Geen status'}</span> : value || '—'}
         {/* Monday-stijl hover-driehoekje in de rechterbovenhoek: signaleert
             'klikbaar — verander mij'. CSS-driehoek via transparente borders. */}
-        {hover && (
+        {hover && !compact && (
           <span aria-hidden style={{
             position: 'absolute', top: 0, right: 0,
             width: 0, height: 0, pointerEvents: 'none',
@@ -674,6 +677,7 @@ function StatusCell({ value, onChange, disabled = false, ariaLabel, menuLabel, e
               }}>
                 <span style={{ width: 10, height: 10, borderRadius: 2, flexShrink: 0, background: o.color || 'var(--border)' }} />
                 {o.label || '(geen status)'}
+                {compact && o.label === value && <span aria-label="Huidige status" style={{ marginLeft: 'auto' }}>✓</span>}
               </button>
             ))}
             {extraContent && <div onClick={event => event.stopPropagation()} style={{ marginTop: 5, padding: '10px 10px 8px', borderTop: '1px solid var(--border-light)', background: 'var(--overlay-faint)', borderRadius: 6 }}>
@@ -2552,6 +2556,26 @@ export function LinkedItemDetailDrawer({ boardId, parentItemId, subitemId, onClo
   </GroupCtx.Provider>
 }
 
+function SubitemTimeline({ sub, color, onChange }: {
+  sub: SubItem; color: string
+  onChange: (start: string | null, end: string | null) => void
+}) {
+  const anchor = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const label = fmtRange(sub.startDate, sub.endDate)
+  return (
+    <>
+      <button type="button" ref={anchor} className={detail.timeline} aria-expanded={open}
+        aria-label={`Tijdlijn van ${sub.name}: ${label || 'Niet gepland'}`}
+        onClick={() => setOpen(!open)}>{label || '+ Plannen'}</button>
+      {open && <PortalDropdown anchor={anchor} onClose={() => setOpen(false)}>
+        <RangeCalendar startDate={sub.startDate} endDate={sub.endDate} color={color}
+          onChange={(start, end) => { setOpen(false); onChange(start, end) }} />
+      </PortalDropdown>}
+    </>
+  )
+}
+
 function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentItemId, parentStatus, parentName, agendaHref, navigationAction }: {
   agendaHref?: string
   item: BoardItem; cols: ColumnDef[]; accentColor?: string
@@ -2638,7 +2662,19 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
   const secondaryPropertyCols = propertyCols.filter(col => !primaryPropertyKeys.has(col.key))
   const ownerColumn = propertyCols.find(col => col.key === 'ownerIds')
   const estHoursColumn = propertyCols.find(col => col.key === 'estHours')
+  const [subSort, setSubSort] = useState<'active' | 'asc' | 'desc'>('active')
   const detailSubitems = parentItemId ? [] : visibleRecurringSubitems(item.source, item.subitems ?? [])
+  const activeRank = (sub: SubItem) => /^(Working on|Doorlopend)/i.test(sub.status) ? 0 : 1
+  // Only sort the view. Writes still target the original array by id.
+  const sortedSubs = [...detailSubitems].sort((a, b) => {
+    if (subSort === 'active' && activeRank(a) !== activeRank(b)) return activeRank(a) - activeRank(b)
+    const from = a.startDate || a.endDate
+    const to = b.startDate || b.endDate
+    if (!from || !to) return Number(!from) - Number(!to)
+    return subSort === 'desc' ? to.localeCompare(from) : from.localeCompare(to)
+  })
+  const openSubs = sortedSubs.filter(sub => sub.status !== 'Done')
+  const doneSubs = sortedSubs.filter(sub => sub.status === 'Done')
   const detailSubitemHours = Math.round(detailSubitems.reduce((sum, sub) => sum + (Number(sub.estHours) || 0), 0) * 10) / 10
 
   const activeOwnerIds = new Set(liveTeam.filter(member => !member.hidden).map(member => member.id))
@@ -2649,11 +2685,39 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
   const distributedHours = distributionOwners.reduce((sum, id) => sum + (Number(volledig.verdeling[id]) || 0), 0)
   const showDistribution = distributionOwners.length >= 2 && volledig.totaal > 0
 
-  function updateDetailSubitem(subitemId: string, patch: Partial<BoardItem>) {
+  function updateDetailSubitem(subitemId: string, patch: Partial<SubItem>) {
     const next = (item.subitems ?? []).map(sub => sub.id === subitemId
-      ? { ...sub, ...patch, id: sub.id } as SubItem
+      ? {
+          ...sub, ...patch, id: sub.id,
+          ...((sub.source === 'google' || sub.externalLink || sub.id.startsWith('si_g_'))
+            ? {
+                ...('startDate' in patch ? { datesOverride: true } : {}),
+                ...('status' in patch ? { statusOverride: patch.status === 'Done' ? 'done' as const : 'active' as const } : {}),
+              } : {}),
+        }
       : sub)
     onUpdate({ subitems: next })
+  }
+
+  function subitemRow(sub: SubItem) {
+    const ownerIds = (sub.ownerIds ?? []).filter(id => id && id !== 'unassigned')
+    const names = ownerIds.map(id => liveTeam.find(member => member.id === id)?.name ?? teamData.members.find(member => member.id === id)?.name ?? id)
+    return (
+      <div key={sub.id} data-subitem-id={sub.id} className={detail.subRow}>
+        <span className={detail.subName} title={sub.name}>{sub.name}</span>
+        <div className={detail.owners} title={names.join(', ') || 'Geen teamleden'}>
+          {!ownerIds.length && '—'}
+          {ownerIds.slice(0, 2).map(ownerId => (
+            <span key={ownerId}><UserAvatar memberId={ownerId} size={27} /></span>
+          ))}
+          {ownerIds.length > 2 && <small>+{ownerIds.length - 2}</small>}
+        </div>
+        <StatusCell compact value={sub.status ?? ''} onChange={status => updateDetailSubitem(sub.id, { status })}
+          ariaLabel={`Status van ${sub.name}: ${sub.status || 'Geen status'}`} />
+        <SubitemTimeline sub={sub} color={accent} onChange={(startDate, endDate) => updateDetailSubitem(sub.id, { startDate, endDate })} />
+        <strong>{Math.round((Number(sub.estHours) || 0) * 10) / 10}u</strong>
+      </div>
+    )
   }
 
   const propertyCard = (col: ColumnDef) => (
@@ -2760,125 +2824,86 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
         {/* Body: properties + comments */}
         <div style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '9px 10px 14px' : '14px 18px 18px' }}>
           <div data-testid="item-detail-summary" className={detail.summary}>
-            <div className={detail.properties}>
-              {planningPropertyCols.map(propertyCard)}
-            </div>
-            {planningPropertyCols.some(col => col.key === 'status') && <PersonalCompletionSection
-              key={item.id}
-              target={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
-              ownerIds={item.ownerIds} status={parentStatus === 'Done' ? 'Done' : item.status}
-              onAllDone={() => {
-                onUpdate({ status: 'Done' })
-                notifyOwnersOfStatusChange(item, item.status, 'Done')
-              }}
-              renderStatus={(value, onChange, disabled) => <StatusCell value={value} onChange={onChange} disabled={disabled} ariaLabel="Jouw status" />} />}
+            {planningPropertyCols.length > 0 && <details open className={detail.planning}>
+              <summary className={detail.heading}>Planning</summary>
+              <div className={detail.properties}>
+                {planningPropertyCols.map(propertyCard)}
+              </div>
+              {planningPropertyCols.some(col => col.key === 'status') && <PersonalCompletionSection
+                key={item.id}
+                target={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
+                ownerIds={item.ownerIds} status={parentStatus === 'Done' ? 'Done' : item.status}
+                onAllDone={() => {
+                  onUpdate({ status: 'Done' })
+                  notifyOwnersOfStatusChange(item, item.status, 'Done')
+                }}
+                renderStatus={(value, onChange, disabled) => <StatusCell value={value} onChange={onChange} disabled={disabled} ariaLabel="Jouw status" />} />}
+            </details>}
 
             {(ownerColumn || estHoursColumn) && (
-              <section data-testid="item-team-hours" className={showDistribution ? detail.team : undefined} style={{
-                minWidth: 0, padding: isMobile ? '7px 8px' : '9px 11px', borderRadius: 9,
-                background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: isMobile ? 4 : 7 }}>
-                  <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                    Team &amp; uren
-                  </span>
-                  {!showDistribution && <strong style={{ color: 'var(--text-primary)', fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>
-                    {Math.round(volledig.totaal * 10) / 10}u
-                  </strong>}
-                </div>
-                <div className={detail.fields}>
-                  {ownerColumn && (
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Teamleden</div>
-                      <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center' }}>
-                        <Cell item={vensterItem} col={ownerColumn} onUpdate={onUpdate} avatarSize={isMobile ? 27 : 30} />
+              <details open data-testid="item-team-hours" className={detail.teamGroup}>
+                <summary className={detail.heading}>
+                  Team &amp; uren <span>{Math.round(volledig.totaal * 10) / 10}u</span>
+                </summary>
+                <div className={showDistribution ? detail.team : undefined}>
+                  <div className={detail.fields}>
+                    {ownerColumn && (
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Teamleden</div>
+                        <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center' }}>
+                          <Cell item={vensterItem} col={ownerColumn} onUpdate={onUpdate} avatarSize={isMobile ? 27 : 30} />
+                        </div>
                       </div>
-                    </div>
-                  )}
-                  {estHoursColumn && (
-                    <div style={{ minWidth: 88 }}>
-                      <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Totaaluren</div>
-                      <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center', fontSize: isMobile ? 13 : 14 }}>
-                        <Cell item={vensterItem} col={estHoursColumn} onUpdate={onUpdate} />
+                    )}
+                    {estHoursColumn && (
+                      <div style={{ minWidth: 88 }}>
+                        <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Totaaluren</div>
+                        <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center', fontSize: isMobile ? 13 : 14 }}>
+                          <Cell item={vensterItem} col={estHoursColumn} onUpdate={onUpdate} />
+                        </div>
                       </div>
-                    </div>
+                    )}
+                  </div>
+                  {showDistribution && (
+                    <OwnerDistributionSection
+                      item={volledig.uitSubitems ? { ...item, ownerHours: volledig.verdeling } : item}
+                      owners={distributionOwners}
+                      total={volledig.totaal}
+                      uitSubitems={volledig.uitSubitems}
+                      nietVerdeeld={Math.max(0, Math.round((volledig.totaal - distributedHours) * 10) / 10)}
+                      onUpdate={onUpdate}
+                      completionTarget={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
+                    />
                   )}
                 </div>
-                {showDistribution && (
-                  <OwnerDistributionSection
-                    item={volledig.uitSubitems ? { ...item, ownerHours: volledig.verdeling } : item}
-                    owners={distributionOwners}
-                    total={volledig.totaal}
-                    uitSubitems={volledig.uitSubitems}
-                    nietVerdeeld={Math.max(0, Math.round((volledig.totaal - distributedHours) * 10) / 10)}
-                    onUpdate={onUpdate}
-                    completionTarget={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
-                  />
-                )}
-              </section>
+              </details>
             )}
           </div>
 
           {detailSubitems.length > 0 && (
-            <section data-testid="item-detail-subitems" style={{
-              marginBottom: 16, borderRadius: 10, overflow: 'hidden',
-              background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-            }}>
-              <div style={{ padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderBottom: '1px solid var(--border-light)' }}>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 7 }}>
-                  <strong style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>Subitems</strong>
-                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{detailSubitems.length}</span>
-                </div>
-                <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                  {detailSubitemHours}u totaal
-                </span>
+            <details open data-testid="item-detail-subitems" className={detail.subitems}>
+              <summary className={detail.heading}>
+                Subitems <span>{detailSubitems.length} · {detailSubitemHours}u</span>
+              </summary>
+              <div className={detail.sort} role="group" aria-label="Subitems sorteren">
+                <button type="button" aria-pressed={subSort === 'active'} onClick={() => setSubSort('active')}>Actief eerst</button>
+                <button type="button" aria-pressed={subSort !== 'active'} onClick={() => setSubSort(subSort === 'asc' ? 'desc' : 'asc')}>
+                  Tijdlijn {subSort === 'desc' ? '↓' : subSort === 'asc' ? '↑' : '↕'}
+                </button>
               </div>
-              <div>
-                {detailSubitems.map((sub, index) => {
-                  const ownerIds = (sub.ownerIds ?? []).filter(id => id && id !== 'unassigned')
-                  const statusOption = STATUS_OPTIONS.find(option => option.label === sub.status) ?? STATUS_OPTIONS[0]
-                  return (
-                    <div key={sub.id} data-subitem-id={sub.id} style={{
-                      display: 'flex', flexWrap: 'wrap', gap: '6px 12px', alignItems: 'center', minHeight: 48, padding: '6px 12px',
-                      borderTop: index === 0 ? 'none' : '1px solid var(--border-light)',
-                      opacity: sub.status === 'Done' ? 0.72 : 1,
-                    }}>
-                      <div style={{ minWidth: 170, flex: '1 1 220px', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ width: 3, height: 28, borderRadius: 2, background: statusOption.color || accent, flexShrink: 0 }} />
-                        <span title={sub.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13.5, fontWeight: 650, color: 'var(--text-primary)' }}>
-                          {sub.name}
-                        </span>
-                      </div>
-                      <div title={ownerIds.map(id => liveTeam.find(member => member.id === id)?.name ?? teamData.members.find(member => member.id === id)?.name ?? id).join(', ')}
-                        style={{ display: 'flex', alignItems: 'center', minWidth: 86, flex: '0 1 112px' }}>
-                        {ownerIds.length === 0 ? (
-                          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Geen owner</span>
-                        ) : ownerIds.slice(0, 4).map((ownerId, ownerIndex) => (
-                          <span key={ownerId} style={{ marginLeft: ownerIndex === 0 ? 0 : -7, display: 'inline-flex', borderRadius: '50%', border: '2px solid var(--bg-card)' }}>
-                            <UserAvatar memberId={ownerId} size={27} />
-                          </span>
-                        ))}
-                        {ownerIds.length > 4 && <span style={{ marginLeft: 5, fontSize: 10.5, color: 'var(--text-muted)' }}>+{ownerIds.length - 4}</span>}
-                      </div>
-                      <span title={fmtRange(sub.startDate, sub.endDate)} style={{ minWidth: 105, flex: '0 1 135px', fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {sub.startDate ? fmtRange(sub.startDate, sub.endDate) : 'Geen timeline'}
-                      </span>
-                      <div style={{ height: 30, width: 104, flexShrink: 0 }}>
-                        <StatusCell value={sub.status ?? ''} onChange={status => updateDetailSubitem(sub.id, { status })} ariaLabel={`Status van ${sub.name}`} />
-                      </div>
-                      <strong style={{ width: 48, flexShrink: 0, textAlign: 'right', fontSize: 12.5, color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
-                        {Math.round((Number(sub.estHours) || 0) * 10) / 10}u
-                      </strong>
-                    </div>
-                  )
-                })}
-              </div>
-            </section>
+              {openSubs.map(subitemRow)}
+              {doneSubs.length > 0 && (
+                <details className={detail.completed}>
+                  <summary className={detail.heading}>Afgerond <span>{doneSubs.length}</span></summary>
+                  {doneSubs.map(subitemRow)}
+                </details>
+              )}
+            </details>
           )}
 
           {secondaryPropertyCols.length > 0 && (
-            <details style={{ margin: '-8px 0 18px' }}>
-              <summary style={{ width: 'fit-content', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 12.5, fontWeight: 700 }}>
+            <details className={detail.group}>
+              <summary className={detail.heading}>
                 Meer gegevens ({secondaryPropertyCols.length})
               </summary>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 10, marginTop: 10 }}>
@@ -2887,15 +2912,10 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
             </details>
           )}
 
-          <div style={{ marginBottom: 24 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                Bestanden
-              </div>
-              <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-            </div>
+          <details open className={detail.group}>
+            <summary className={detail.heading}>Bestanden</summary>
             <LinksRow links={item.links} onChange={links => onUpdate({ links })} readonly={isGoogle} />
-          </div>
+          </details>
 
           <ItemComments key={item.id} itemId={item.id} itemText={item.name} notes={item.notes}
             onEditNote={notes => onUpdate({ notes })} />
@@ -2903,13 +2923,8 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
           {/* Geschiedenis onderaan: wie het aanmaakte en wat er sindsdien
               is veranderd. Het venster op /planning liet dit al zien; hier
               stond je met een item dat je niet herkent zonder enig spoor. */}
-          <div style={{ marginTop: 22 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                Geschiedenis
-              </div>
-              <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-            </div>
+          <details open className={detail.group}>
+            <summary className={detail.heading}>Activiteit</summary>
             {/* Wijzigingen aan een subitem worden op het hoofditem
                 bijgehouden, dus daar kijken we — en we zeggen het erbij,
                 anders lijkt het alsof er dingen bij staan die niet over
@@ -2921,7 +2936,7 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
             )}
             <ItemHistory itemId={parentItemId ?? item.id}
               createdAt={typeof item.createdAt === 'string' ? item.createdAt : undefined} />
-          </div>
+          </details>
         </div>
       </div>
       </CelSchaalCtx.Provider>

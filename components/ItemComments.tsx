@@ -6,6 +6,7 @@ import { createNotification } from '@/lib/notificationsStore'
 import { useProfile } from './ProfileContext'
 import { MentionTextarea } from './MentionTextarea'
 import { ReactionRow } from './ReactionRow'
+import detail from './ItemDetail.module.css'
 
 // A description remains on the original item so opening a board never
 // generates comments, notifications, or a second copy needing sync.
@@ -123,89 +124,85 @@ export function ItemComments({ itemId, itemText, notes, onEditNote }: {
 
   return (
     <section aria-label="Opmerkingen">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-        <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-          Opmerkingen
-        </div>
-        <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-          {count} {count === 1 ? 'opmerking' : 'opmerkingen'}
-        </span>
-      </div>
+      <details open className={detail.group}>
+        <summary className={detail.heading}>
+          Opmerkingen <span>{count} {count === 1 ? 'opmerking' : 'opmerkingen'}</span>
+        </summary>
 
-      {pinned && <PinnedComment body={pinned} onSave={onEditNote} />}
-      {count === 0 ? (
-        <p style={{ fontSize: 14.5, color: 'var(--text-muted)', fontStyle: 'italic', margin: '10px 0 16px' }}>Nog geen opmerkingen. Wees de eerste!</p>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 14 }}>
-          {replies.map(r => {
-            const mine = !!profile?.memberId && r.authorId === profile.memberId
-            return (
-              <div key={r.id} style={{
-                position: 'relative',
-                background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-                borderRadius: 10, padding: '12px 14px',
-              }}
-                onMouseEnter={e => { const btn = e.currentTarget.querySelector<HTMLElement>('.cmt-del'); if (btn) btn.style.opacity = '1' }}
-                onMouseLeave={e => { const btn = e.currentTarget.querySelector<HTMLElement>('.cmt-del'); if (btn) btn.style.opacity = '0' }}>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
-                  <strong style={{ fontSize: 14.5, color: 'var(--text-primary)' }}>{r.author}</strong>
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    {new Date(r.createdAt).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                  </span>
+        {pinned && <PinnedComment body={pinned} onSave={onEditNote} />}
+        {count === 0 ? (
+          <p style={{ fontSize: 14.5, color: 'var(--text-muted)', fontStyle: 'italic', margin: '10px 0 16px' }}>Nog geen opmerkingen. Wees de eerste!</p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 14 }}>
+            {replies.map(r => {
+              const mine = !!profile?.memberId && r.authorId === profile.memberId
+              return (
+                <div key={r.id} style={{
+                  position: 'relative',
+                  background: 'var(--bg-card)', border: '1px solid var(--border-light)',
+                  borderRadius: 10, padding: '12px 14px',
+                }}
+                  onMouseEnter={e => { const btn = e.currentTarget.querySelector<HTMLElement>('.cmt-del'); if (btn) btn.style.opacity = '1' }}
+                  onMouseLeave={e => { const btn = e.currentTarget.querySelector<HTMLElement>('.cmt-del'); if (btn) btn.style.opacity = '0' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
+                    <strong style={{ fontSize: 14.5, color: 'var(--text-primary)' }}>{r.author}</strong>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      {new Date(r.createdAt).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 15, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.55 }}>
+                    {r.body}
+                  </div>
+                  {profile?.memberId && (
+                    <ReactionRow
+                      reactions={r.reactions}
+                      currentMemberId={profile.memberId}
+                      onToggle={emoji => {
+                        const updatedReply = toggleReaction(r, emoji, profile.memberId!)
+                        const ownerThread = threads.find(t => t.thread.some(x => x.id === r.id))
+                        if (!ownerThread) return
+                        saveComment({
+                          ...ownerThread,
+                          thread: ownerThread.thread.map(x => x.id === r.id ? updatedReply : x),
+                        })
+                      }}
+                    />
+                  )}
+                  {mine && !r.personalCompletion && (
+                    <button className="cmt-del" onClick={() => deleteReply(r.id)}
+                      title="Verwijder opmerking"
+                      style={{ position: 'absolute', top: 8, right: 8, background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 15, padding: '2px 6px', borderRadius: 4, opacity: 0, transition: 'opacity 0.15s' }}
+                      onMouseEnter={e => (e.currentTarget.style.color = 'var(--red, #e2445c)')}
+                      onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}>
+                      ×
+                    </button>
+                  )}
                 </div>
-                <div style={{ fontSize: 15, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.55 }}>
-                  {r.body}
-                </div>
-                {profile?.memberId && (
-                  <ReactionRow
-                    reactions={r.reactions}
-                    currentMemberId={profile.memberId}
-                    onToggle={emoji => {
-                      const updatedReply = toggleReaction(r, emoji, profile.memberId!)
-                      const ownerThread = threads.find(t => t.thread.some(x => x.id === r.id))
-                      if (!ownerThread) return
-                      saveComment({
-                        ...ownerThread,
-                        thread: ownerThread.thread.map(x => x.id === r.id ? updatedReply : x),
-                      })
-                    }}
-                  />
-                )}
-                {mine && !r.personalCompletion && (
-                  <button className="cmt-del" onClick={() => deleteReply(r.id)}
-                    title="Verwijder opmerking"
-                    style={{ position: 'absolute', top: 8, right: 8, background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 15, padding: '2px 6px', borderRadius: 4, opacity: 0, transition: 'opacity 0.15s' }}
-                    onMouseEnter={e => (e.currentTarget.style.color = 'var(--red, #e2445c)')}
-                    onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}>
-                    ×
-                  </button>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
+              )
+            })}
+          </div>
+        )}
 
-      <div>
-        <MentionTextarea
-          value={newReply}
-          onChange={setNewReply}
-          onMentionsChange={setMentionIds}
-          onSubmit={addReply}
-          placeholder="Schrijf een opmerking… (typ @ om iemand te taggen, ⌘+Enter om te plaatsen)"
-          rows={2}
-        />
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
-          <button onClick={addReply} disabled={!newReply.trim()}
-            style={{ padding: '8px 16px', borderRadius: 6, border: 'none',
-              background: newReply.trim() ? 'var(--accent)' : 'var(--bg-hover)',
-              color: newReply.trim() ? '#000' : 'var(--text-muted)',
-              fontSize: 14, fontWeight: 700, cursor: newReply.trim() ? 'pointer' : 'not-allowed' }}>
-            Plaats opmerking
-          </button>
+        <div>
+          <MentionTextarea
+            value={newReply}
+            onChange={setNewReply}
+            onMentionsChange={setMentionIds}
+            onSubmit={addReply}
+            placeholder="Schrijf een opmerking… (typ @ om iemand te taggen, ⌘+Enter om te plaatsen)"
+            rows={2}
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
+            <button onClick={addReply} disabled={!newReply.trim()}
+              style={{ padding: '8px 16px', borderRadius: 6, border: 'none',
+                background: newReply.trim() ? 'var(--accent)' : 'var(--bg-hover)',
+                color: newReply.trim() ? '#000' : 'var(--text-muted)',
+                fontSize: 14, fontWeight: 700, cursor: newReply.trim() ? 'pointer' : 'not-allowed' }}>
+              Plaats opmerking
+            </button>
+          </div>
         </div>
-      </div>
+      </details>
     </section>
   )
 }
