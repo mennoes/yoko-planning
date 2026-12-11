@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
 import Image from 'next/image'
 import { useParams } from 'next/navigation'
+import { shareBoardId, shareBoardTitle } from '@/lib/shareBoard'
 import { BOARD_COLORS } from '@/lib/workload'
 import { staticAvatarUrl } from '@/lib/avatarAssets'
 import { UREN_PER_DAG } from '@/lib/sjabloonPlan'
@@ -119,7 +120,7 @@ function ShareOwners({ ownerIds, ownersById }: { ownerIds: string[]; ownersById:
 
 export default function ShareBoardPage() {
   const params = useParams<{ board: string }>()
-  const board = params.board
+  const board = shareBoardId(params.board)
 
   const [groups, setGroups]             = useState<ShareGroup[]>([])
   const [owners, setOwners]             = useState<ShareOwner[]>([])
@@ -305,7 +306,7 @@ export default function ShareBoardPage() {
         </div>
       </div>
       <h1 style={{ fontSize: 36, fontWeight: 700, margin: '0 0 4px', color: 'var(--text-primary)', letterSpacing: '-0.02em', textTransform: 'capitalize' }}>
-        {board}
+        {shareBoardTitle(board)}
       </h1>
       <p style={{ color: 'var(--text-muted)', fontSize: 13, margin: 0, marginBottom: 20 }}>
         {stats.total} items · {stats.done} afgerond · {stats.pct}% klaar

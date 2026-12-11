@@ -3,6 +3,8 @@
 import { changeDeadline } from '@/lib/changeDeadline'
 import { ownerBlock, blockHours, adjustOwnerBlock, type OwnerBlock } from '@/lib/workload'
 import PlanningDeadlines from '@/components/PlanningDeadlines'
+import { ShareButton } from '@/components/ShareButton'
+import { shareBoardTitle } from '@/lib/shareBoard'
 import WeekDeadlineBadge, { type WeekDeadline } from '@/components/WeekDeadlineBadge'
 import { Fragment, memo, useCallback, useState, useMemo, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import scaleStyle from './scaleControl.module.css'
@@ -4977,8 +4979,6 @@ export default function PlanningPage() {
   const [shiftDays,    setShiftDays]    = useState(7)
   const [shiftFilter,  setShiftFilter]  = useState('')
   const [shareOpen,    setShareOpen]    = useState(false)
-  const [copiedBoard,  setCopiedBoard]  = useState<string | null>(null)
-  const [shareGroupSelection, setShareGroupSelection] = useState<Record<string, string[]>>({})
   const [overflowOpen, setOverflowOpen] = useState(false)
   const [editOrder,    setEditOrder]    = useState(false)
   const [filterMembers, setFilterMembers] = useState<Set<string>>(() => {
@@ -6755,52 +6755,15 @@ export default function PlanningPage() {
           <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 0, marginBottom: 12 }}>
             Deel een agenda met klanten of partners. Geen login nodig om te bekijken.
           </p>
-          {Object.entries(BOARD_COLORS).map(([b, c]) => {
-            const groups = allGroups[b] ?? []
-            const selected = shareGroupSelection[b] ?? groups.map(group => group.id)
-            const groupQuery = selected.length > 0 && selected.length < groups.length ? `?groups=${encodeURIComponent(selected.join(','))}` : ''
-            const url = typeof window !== 'undefined' ? `${window.location.origin}/share/${b}${groupQuery}` : `/share/${b}${groupQuery}`
-            const copied = copiedBoard === b
-            return (
-              <div key={b} style={{ padding: '10px 0', borderBottom: '1px solid var(--border-light)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ width: 12, height: 12, borderRadius: 3, background: c, flexShrink: 0 }} />
-                <span style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600, textTransform: 'capitalize', minWidth: 80 }}>{b}</span>
-                <input readOnly value={url}
-                  onClick={e => e.currentTarget.select()}
-                  style={{ flex: 1, minWidth: 0, background: 'var(--bg-hover)', border: '1px solid var(--border-light)', borderRadius: 6, padding: '5px 8px', color: 'var(--text-secondary)', fontSize: 11, outline: 'none', fontFamily: 'monospace' }} />
-                <button onClick={async () => {
-                    try { await navigator.clipboard.writeText(url); setCopiedBoard(b); setTimeout(() => setCopiedBoard(null), 1500) } catch {}
-                  }}
-                  style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid var(--border-light)',
-                    background: copied ? 'var(--accent-light)' : 'var(--bg-card)',
-                    color: copied ? 'var(--accent)' : 'var(--text-secondary)',
-                    fontSize: 11, fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}>
-                  {copied ? '✓ Gekopieerd' : 'Kopieer'}
-                </button>
-                <a href={url} target="_blank" rel="noopener noreferrer"
-                  style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid var(--border-light)',
-                    background: 'var(--bg-card)', color: 'var(--text-secondary)',
-                    fontSize: 11, fontWeight: 600, textDecoration: 'none', flexShrink: 0 }}>
-                  Open
-                </a>
-              </div>
-              {groups.length > 1 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '8px 0 0 22px' }}>
-                {groups.map(group => {
-                  const checked = selected.includes(group.id)
-                  return <label key={group.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 7px', borderRadius: 999, background: checked ? 'var(--accent-light)' : 'var(--bg-hover)', color: checked ? 'var(--accent)' : 'var(--text-muted)', fontSize: 11, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={checked} onChange={() => setShareGroupSelection(previous => {
-                      const current = previous[b] ?? groups.map(item => item.id)
-                      const next = current.includes(group.id) ? current.filter(id => id !== group.id) : [...current, group.id]
-                      return { ...previous, [b]: next }
-                    })} style={{ accentColor: 'var(--accent)' }} />
-                    {group.name}
-                  </label>
-                })}
-              </div>}
-              </div>
-            )
-          })}
+          {Object.entries(allGroups).map(([boardId, groups]) => (
+            <div key={boardId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderTop: '1px solid var(--border-light)' }}>
+              <span style={{ width: 12, height: 12, borderRadius: 3, background: BOARD_COLORS[boardId] }} />
+              <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>
+                {boardId === 'dienjaar' ? shareBoardTitle(boardId) : BOARD_CONFIGS[boardId]?.name ?? boardId}
+              </span>
+              <ShareButton boardId={boardId} groups={groups} />
+            </div>
+          ))}
         </Popup>
       )}
 

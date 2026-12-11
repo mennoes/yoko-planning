@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  async redirects() {
+    return [{ source: '/share/dienjaar', destination: '/share/itorium', permanent: false }]
+  },
   experimental: {
     agentUpgrade: "security",
     // Bewaar Turbopack-resultaten ook tussen productiebuilds. Dit verandert
