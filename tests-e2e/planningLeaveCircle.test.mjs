@@ -30,7 +30,7 @@ test('verlof kleurt alleen de eigen urenbol groen, ook boven capaciteit', { skip
     assert.equal(await fill(cell('menno', 61)), '#e2445c')
     assert.equal(await fill(cell('odette', 12)), '#579bfc')
     const hours = cell('menno', 47).getByRole('button', { name: /toon uren/ })
-    assert.equal(await hours.evaluate(el => getComputedStyle(el).textDecorationLine), 'underline')
+    assert.equal(await hours.evaluate(el => getComputedStyle(el).textDecorationLine), 'none')
     assert.equal(await page.locator('[data-member-id="menno"]').getByText(/\du\/w/).count(), 0)
   } finally { await browser.close() }
 })
