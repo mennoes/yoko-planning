@@ -2,7 +2,8 @@
 
 import { FormEvent, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useProfile } from '@/components/ProfileContext'
-import { IconClose, IconComment, IconIdea } from '@/components/Icon'
+import { IconClose, IconComment, IconFilter, IconIdea } from '@/components/Icon'
+import { PortalDropdown } from '@/components/DateRangeCell'
 import { addIdeaComment, loadAllComments, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
 import { UserAvatar } from '@/components/UserAvatar'
 import {
@@ -209,6 +210,9 @@ export default function IdeasPage() {
   }, [])
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active')
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const filterButton = useRef<HTMLButtonElement>(null)
+  const filterCount = Number(categoryFilter !== 'all') + Number(statusFilter !== 'active')
   const [composerOpen, setComposerOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
@@ -220,7 +224,6 @@ export default function IdeasPage() {
   const [newCategory, setNewCategory] = useState('')
   const [color, setColor] = useState(COLORS[0])
   const [editing, setEditing] = useState<IdeaItem | null>(null)
-  const [deleteArmed, setDeleteArmed] = useState(false)
   const [highlighted, setHighlighted] = useState<string | null>(null)
   const [positions, setPositions] = useState<NotePositions>({})
   const [draggingId, setDraggingId] = useState<string | null>(null)
@@ -394,6 +397,7 @@ export default function IdeasPage() {
   }
 
   function addCategory() {
+    setFiltersOpen(false)
     setCreatingCategory(true)
     setNewCategory('')
     setComposerOpen(true)
@@ -411,13 +415,21 @@ export default function IdeasPage() {
     window.setTimeout(() => setHighlighted(null), 2600)
   }
 
+  function removeIdea(idea: IdeaItem) {
+    if (!window.confirm(`Weet je zeker dat je ‘${idea.title}’ van de ideeënmuur wilt verwijderen?`)) return
+    setEditing(current => current?.id === idea.id ? null : current)
+    if (categoryFilter === idea.category && !ideas.some(other => other.id !== idea.id && other.category === idea.category)) {
+      setCategoryFilter('all')
+    }
+    void deleteIdea(idea.id)
+  }
+
   function finishEditing(draft: IdeaItem): Promise<void> {
     // Sluit direct en alleen wanneer dit nog steeds dezelfde post-it is.
     // updateIdea schrijft eerst naar de lokale cache en bevestigt daarna
     // online, dus een klik op het canvas voelt meteen klaar zonder invoer
     // kwijt te raken.
     setEditing(current => current?.id === draft.id ? null : current)
-    setDeleteArmed(false)
     if (!draft.title.trim()) return Promise.resolve()
     return updateIdea(draft.id, {
       title: draft.title.trim(),
@@ -527,6 +539,40 @@ export default function IdeasPage() {
           <p>Inspiratie, experimenten en ideeën voor als je ruimte hebt.</p>
         </div>
         <div className={styles.heroActions}>
+          <button ref={filterButton} type="button" className={styles.filterButton}
+            aria-label="Filter" aria-expanded={filtersOpen} title="Ideeën filteren"
+            onClick={() => setFiltersOpen(open => !open)}>
+            <IconFilter size={17} /><span>Filter</span>
+            {filterCount > 0 && <strong>{filterCount}</strong>}
+          </button>
+          {filtersOpen && (
+            <PortalDropdown anchor={filterButton} onClose={() => setFiltersOpen(false)}>
+              <section className={styles.filterPanel} aria-label="Ideeën filteren">
+                <label>
+                  <span>Categorie</span>
+                  <select autoFocus value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
+                    <option value="all">Alles</option>
+                    {categoryOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span>Status</span>
+                  <select value={statusFilter} onChange={event => setStatusFilter(event.target.value as StatusFilter)}>
+                    <option value="active">Open en bezig ({openCount + doingCount})</option>
+                    <option value="doing">Wordt opgepakt ({doingCount})</option>
+                    <option value="done">Klaar ({doneCount})</option>
+                  </select>
+                </label>
+                <div>
+                  <button type="button" onClick={addCategory}>+ Categorie</button>
+                  <button type="button" disabled={!filterCount} onClick={() => {
+                    setCategoryFilter('all')
+                    setStatusFilter('active')
+                  }}>Wis filters</button>
+                </div>
+              </section>
+            </PortalDropdown>
+          )}
           <button className={styles.surpriseButton} type="button" onClick={surpriseMe} disabled={openCount === 0}>
             <span aria-hidden>✦</span> Verras me
           </button>
@@ -535,26 +581,6 @@ export default function IdeasPage() {
           </button>
         </div>
       </header>
-
-      <section className={styles.toolbar} aria-label="Ideeën filteren">
-        <div className={styles.categoryFilters} aria-label="Filter op soort">
-          <button className={categoryFilter === 'all' ? styles.activeFilter : ''} onClick={() => setCategoryFilter('all')}>Alles</button>
-          {categoryOptions.map(item => (
-            <button key={item.value} className={categoryFilter === item.value ? styles.activeFilter : ''} onClick={() => setCategoryFilter(item.value)}>
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <label className={styles.statusFilter}>
-          <span>Status</span>
-          <select value={statusFilter} onChange={event => setStatusFilter(event.target.value as StatusFilter)}>
-            <option value="active">Open en bezig ({openCount + doingCount})</option>
-            <option value="doing">Wordt opgepakt ({doingCount})</option>
-            <option value="done">Klaar ({doneCount})</option>
-          </select>
-        </label>
-        <button className={styles.addCategoryButton} type="button" onClick={addCategory}>+ Categorie</button>
-      </section>
 
       {composerOpen && (
         <form className={styles.composer} onSubmit={addIdea}>
@@ -622,7 +648,7 @@ export default function IdeasPage() {
         </form>
       )}
 
-      <div className={`${styles.canvasViewport} ${panning ? styles.panning : ''}`} ref={boardRef}
+      <div data-testid="ideas-canvas" className={`${styles.canvasViewport} ${panning ? styles.panning : ''}`} ref={boardRef}
         onPointerDown={startCanvasPan}>
         <div className={styles.canvasHint}>Sleep de lege ruimte om rond te kijken · Sleep een categorienaam om de groep te verplaatsen</div>
         {visible.length === 0 ? (
@@ -679,6 +705,10 @@ export default function IdeasPage() {
               onClick={event => { event.preventDefault(); event.stopPropagation() }}
               onKeyDown={event => moveWithKeys(event, idea.id)}
             ><span /><span /><span /><span /><span /><span /></button>
+            <button type="button" className={styles.removeNote} aria-label={`Verwijder ${idea.title}`}
+              title="Idee verwijderen" onClick={() => removeIdea(idea)}>
+              <IconClose size={18} />
+            </button>
             {editing?.id === idea.id ? (
               <form className={styles.inlineEditor} onSubmit={saveEdit} onClick={event => event.stopPropagation()}>
                 <label className={styles.inlineField}>
@@ -708,20 +738,13 @@ export default function IdeasPage() {
                   </div>
                 </div>
                 <div className={styles.inlineActions}>
-                  <button className={styles.deleteButton} type="button" onClick={async () => {
-                    if (!deleteArmed) { setDeleteArmed(true); return }
-                    await deleteIdea(editing.id)
-                    setEditing(null)
-                    setDeleteArmed(false)
-                  }}>{deleteArmed ? 'Zeker weten?' : 'Verwijder'}</button>
-                  <span />
-                  <button type="button" onClick={() => { setEditing(null); setDeleteArmed(false) }}>Annuleer</button>
+                  <button type="button" onClick={() => setEditing(null)}>Annuleer</button>
                   <button className={styles.inlineSave} type="submit">Bewaar</button>
                 </div>
               </form>
             ) : (
               <div className={styles.noteMain}>
-                <button className={styles.noteContent} type="button" onClick={() => { setDeleteArmed(false); setEditing({ ...idea }) }} aria-label={`${idea.title} in de post-it bewerken`}>
+                <button className={styles.noteContent} type="button" onClick={() => setEditing({ ...idea })} aria-label={`${idea.title} in de post-it bewerken`}>
                   <h2>{idea.title}</h2>
                   {idea.goal && <div className={styles.noteGoal} title={`Doel: ${idea.goal}`}><span>Doel</span><strong>{idea.goal}</strong></div>}
                 </button>
@@ -736,7 +759,7 @@ export default function IdeasPage() {
                   onClick={() => setDiscussionId(idea.id)}>
                   <IconComment size={17} />{comments.length > 0 && comments.length}
                 </button>
-                {editing?.id !== idea.id && <button type="button" onClick={() => { setDeleteArmed(false); setEditing({ ...idea }) }} title="Bewerk in deze post-it" aria-label="Bewerk in deze post-it">✎</button>}
+                {editing?.id !== idea.id && <button type="button" onClick={() => setEditing({ ...idea })} title="Bewerk in deze post-it" aria-label="Bewerk in deze post-it">✎</button>}
                 {idea.status === 'open' && <button className={styles.claimButton} type="button" onClick={() => claim(idea)} title="Steek je hand op en pak dit idee" aria-label="Ik pak dit idee op">
                   <span aria-hidden>✋</span>
                 </button>}

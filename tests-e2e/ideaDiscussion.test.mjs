@@ -10,6 +10,55 @@ const ideas = ['inspiratie', 'tussendoor', 'inspiratie'].map((category, i) => ({
 }))
 const fixture = { 'yoko-ideas-v1': JSON.stringify(ideas) }
 
+test('filter neemt geen canvasruimte in en verwijderen vraagt eerst om bevestiging', { skip: skip ?? false }, async () => {
+  const browser = await chromium.launch({ executablePath: findChromium() })
+  try {
+    for (const mobile of [false, true]) {
+      const page = await openPage(browser, { storage: fixture, mobile })
+      page.setDefaultTimeout(7000)
+      await page.goto(BASE_URL + '/ideas', { waitUntil: 'networkidle' })
+      const filter = page.getByRole('button', { name: 'Filter', exact: true })
+      const panel = page.getByRole('region', { name: 'Ideeën filteren' })
+      const cards = page.locator('[data-idea-id]')
+      await cards.first().waitFor()
+      assert.equal(await panel.count(), 0)
+      assert.equal(await cards.getByRole('button', { name: /^Verwijder Voorstel/ }).count(), ideas.length)
+      const canvas = page.getByTestId('ideas-canvas')
+      const before = await canvas.boundingBox()
+      if (process.env.POPUP_PREVIEW) await page.screenshot({ path: process.env.POPUP_PREVIEW + (mobile ? '/ideas-mobile.png' : '/ideas-desktop.png') })
+      assert.ok(before.height > page.viewportSize().height * .75)
+      assert.ok(before.y + before.height <= page.viewportSize().height)
+      assert.ok((await filter.boundingBox()).x < (await page.getByRole('button', { name: /Verras me/ }).boundingBox()).x)
+      await filter.click()
+      await panel.waitFor()
+      assert.deepEqual(await canvas.boundingBox(), before)
+      await panel.getByRole('combobox', { name: 'Categorie' }).selectOption('tussendoor')
+      assert.equal(await cards.count(), 1)
+      await panel.getByRole('combobox', { name: 'Status' }).selectOption('done')
+      assert.equal(await cards.count(), 0)
+      await panel.getByRole('button', { name: 'Wis filters' }).click()
+      await page.keyboard.press('Escape')
+      await panel.waitFor({ state: 'hidden' })
+      assert.equal(await cards.count(), 3)
+      const remove = page.getByRole('button', { name: 'Verwijder Voorstel 0' })
+      for (const confirm of [false, true]) {
+        const [dialog] = await Promise.all([
+          page.waitForEvent('dialog').then(async dialog => {
+            if (confirm) await dialog.accept()
+            else await dialog.dismiss()
+            return dialog
+          }),
+          remove.click(),
+        ])
+        assert.match(dialog.message(), /Voorstel 0/)
+        assert.deepEqual(await cards.evaluateAll(els => els.map(el => el.dataset.ideaId).sort()),
+          confirm ? ['note-1', 'note-2'] : ['note-0', 'note-1', 'note-2'])
+      }
+      await page.close()
+    }
+  } finally { await browser.close() }
+})
+
 test('Reacties blijven per idee en tonen de auteurs na herladen', { skip: skip ?? false }, async () => {
   const browser = await chromium.launch({ executablePath: findChromium() })
   try {
