@@ -30,15 +30,10 @@ import { createNotification } from '@/lib/notificationsStore'
 import { logItemActivity, logItemCreated } from '@/lib/itemActivity'
 import { changeDeadline, isWeekendDeadline, weekendDeadlineMessage } from '@/lib/changeDeadline'
 import BoardTimeline from './BoardTimeline'
-import {
-  loadCommentsFor, saveComment, newCommentId, onCommentsUpdate,
-  toggleReaction, type CommentThread,
-} from '@/lib/commentsStore'
+import { CommentPreview, ItemComments, useItemComments } from './ItemComments'
 import { addRule as addSubitemRule } from '@/lib/subitemRules'
 import { loadGroups, saveGroups, boardUndo, restoreTrashItem, subscribeRemoteBoard, softDeleteItem, softDeleteGroup, pullBoardFromRemote, markItemInProgress, moveItemToBoard, persistItemNesting, persistGoogleSubitemPromotion } from '@/lib/boardStore'
 import { supabase } from '@/lib/supabase'
-import { MentionTextarea } from './MentionTextarea'
-import { ReactionRow }     from './ReactionRow'
 import { useIsMobile }     from '@/lib/useIsMobile'
 import { DistributionPie } from './DistributionPie'
 import { normalizeOwnerHours, rebalanceOwnerHours, scaleOwnerHours, commonOwnerIds, inheritParentOwners } from '@/lib/ownerHours'
@@ -421,8 +416,8 @@ function MobileCreateItemSheet({ kind, groups, onClose, onCreate }: {
             <label style={labelStyle}>Deadline
               <DatumVeld deadlineOnly value={deadline} ariaLabel="Deadline" onChange={v => setDeadline(v ?? '')} style={fieldStyle} />
             </label>
-            <label style={labelStyle}>Beschrijving
-              <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={4} placeholder="Korte briefing of omschrijving…" style={{ ...fieldStyle, resize: 'vertical' }} />
+            <label style={labelStyle}>Eerste opmerking
+              <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={4} placeholder="Schrijf een opmerking…" style={{ ...fieldStyle, resize: 'vertical' }} />
             </label>
           </>}
         </div>
@@ -890,11 +885,12 @@ function Cell({ item, col, onUpdate, statusExtra, avatarSize }: {
 
 // Converteer een SubItem naar een BoardItem-shape zodat we ItemDetailDrawer
 // kunnen hergebruiken voor subitem-details. Velden die SubItem niet heeft
-// (deadline, dagen, notes) blijven leeg.
+// (deadline, dagen) blijven leeg.
 function subitemAsItem(s: SubItem): BoardItem {
   return {
     id:           s.id,
     name:         s.name,
+    notes:        s.notes,
     ownerIds:     s.ownerIds ?? [],
     status:       s.status ?? '',
     startDate:    s.startDate ?? null,
@@ -942,12 +938,7 @@ function SubItemRow({ subitem, cols, gridTemplate, rail, selected, onToggleSelec
   const [hover,     setHover]     = useState(false)
   const [editName,  setEditName]  = useState(!!defaultEditName)
   const [nameDraft, setNameDraft] = useState(defaultEditName ? '' : subitem.name)
-  const [commentCount, setCommentCount] = useState(0)
-  useEffect(() => {
-    const refresh = () => setCommentCount(loadCommentsFor('board-item:' + subitem.id).reduce((sum, thread) => sum + thread.thread.length, 0))
-    refresh()
-    return onCommentsUpdate(refresh)
-  }, [subitem.id])
+  const { count: commentCount, preview } = useItemComments(subitem.id, subitem.notes)
 
   const cellBorder: React.CSSProperties = {
     borderLeft: '1px solid var(--border)', height: '100%', flex: 1, minWidth: 0,
@@ -959,6 +950,8 @@ function SubItemRow({ subitem, cols, gridTemplate, rail, selected, onToggleSelec
   // the row stays visually aligned with the parent grid.
   function renderCol(c: ColumnDef) {
     switch (c.key) {
+      case 'notes':
+        return <div style={cellBorder}>{onOpenDetail && <CommentPreview text={preview} onOpen={onOpenDetail} />}</div>
       case PERSONAL_STATUS_KEY:
         return <div aria-hidden style={{ flex: 1, alignSelf: 'stretch', background: 'var(--bg-base)', borderLeft: '3px double var(--border-strong)', opacity: 0.72 }} />
       case 'owner':
@@ -1681,90 +1674,6 @@ function SubitemRows({ subitems, cols, gridTemplate, rail, suggestedPlans, selec
   )
 }
 
-// ─── Notes preview cel ──────────────────────────────────────────────────────
-// Klik → inline-textarea om de notitie direct in de kolom te bewerken.
-// Klik op het '↗'-pijltje rechts opent alsnog het detail-drawer voor lange
-// notities. Strippen we de HTML-tags die uit oudere imports (Google-
-// beschrijvingen) kunnen komen, anders zie je <p>…</p> letterlijk in de cel.
-function NotesPreview({ value, onOpen, onSave }: {
-  value: string
-  onOpen: () => void
-  onSave: (next: string) => void
-}) {
-  const plain = (value ?? '')
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<\/p>\s*<p[^>]*>/gi, ' · ')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/\s+/g, ' ')
-    .trim()
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft]     = useState(plain)
-  const taRef = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { if (editing) setDraft(plain) }, [editing, plain])
-  function commit() {
-    setEditing(false)
-    const next = draft.trim()
-    if (next !== plain) onSave(next)
-  }
-  function cancel() {
-    setEditing(false)
-    setDraft(plain)
-  }
-  if (editing) {
-    return (
-      <textarea
-        ref={taRef}
-        autoFocus
-        value={draft}
-        onChange={e => setDraft(e.target.value)}
-        onBlur={commit}
-        onClick={e => e.stopPropagation()}
-        onKeyDown={e => {
-          if (e.key === 'Escape') { e.preventDefault(); cancel() }
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); commit() }
-        }}
-        rows={2}
-        placeholder="Notitie…"
-        style={{
-          width: '100%', resize: 'none', border: '1px solid var(--accent)',
-          borderRadius: 4, background: 'var(--bg-base)', color: 'var(--text-primary)',
-          fontSize: 13, padding: '3px 5px', outline: 'none', fontFamily: 'inherit',
-          lineHeight: 1.35,
-        }}
-      />
-    )
-  }
-  return (
-    <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
-      <div onClick={e => { e.stopPropagation(); setEditing(true) }}
-        title={plain || 'Klik om notitie toe te voegen'}
-        style={{
-          cursor: 'text', fontSize: 13, padding: '0 4px',
-          color: plain ? 'var(--text-secondary)' : 'var(--text-muted)',
-          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-          flex: 1, minWidth: 0, userSelect: 'none',
-        }}>
-        {plain || '—'}
-      </div>
-      <button
-        onClick={e => { e.stopPropagation(); onOpen() }}
-        title="Open in detail-paneel"
-        style={{
-          background: 'none', border: 'none', cursor: 'pointer',
-          color: 'var(--text-muted)', fontSize: 12, lineHeight: 1,
-          padding: '2px 4px', borderRadius: 3, flexShrink: 0, opacity: 0.6,
-        }}
-        onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
-        onMouseLeave={e => (e.currentTarget.style.opacity = '0.6')}
-      >↗</button>
-    </div>
-  )
-}
-
 // ─── Item rij ─────────────────────────────────────────────────────────────────
 type OpenItemRequest = { id: string; subitemId?: string }
 function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subColWidths, onResizeSubCol, selected, accentColor, onToggleSelect, selectedIds, onToggleSubitem, groupId, reorderMode, isFirst, isLast, onMoveUp, onMoveDown, colWidths, onResizeCol, onUpdate, onDelete, defaultEditName, openRequest, onCloseRequest }: {
@@ -1875,7 +1784,7 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
 
   // Comments per board-item — leeft naast 'journal' in de DetailPanel,
   // maar bereikbaar via een knop direct op de rij.
-  const [commentCount, setCommentCount] = useState(0)
+  const { count: commentCount, preview } = useItemComments(item.id, item.notes)
   const [showDetail, setShowDetail] = useState(false)
   // Subitem-detail: zelfde drawer als parent items, maar voor één subitem.
   const [openSub, setOpenSub] = useState<SubItem | null>(null)
@@ -1883,14 +1792,6 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
   // te raken. Dezelfde drawer wisselt van inhoud; terug brengt je exact bij
   // het subitem waar je vandaan kwam.
   const [showParentFromSub, setShowParentFromSub] = useState(false)
-  useEffect(() => {
-    const refresh = () => {
-      const threads = loadCommentsFor('board-item:' + item.id)
-      setCommentCount(threads.reduce((s, t) => s + t.thread.length, 0))
-    }
-    refresh()
-    return onCommentsUpdate(refresh)
-  }, [item.id])
 
   // ?drawer=<itemId> in de URL = deeplink vanuit een andere view (bv. de
   // werkdruk-widget op de homepage) die direct het detail wil openen
@@ -2197,12 +2098,7 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
             backgroundImage: personal && shared ? 'repeating-linear-gradient(135deg, transparent 0 8px, var(--overlay-faint) 8px 10px)' : undefined,
           }}>
             {col.key === 'notes' ? (
-              // Notes is een vrije-tekst-veld. Inline-editable via klik op
-              // de tekst; '↗' opent het detail-drawer met een groot
-              // textarea + eventuele opmerkingen ernaast voor lange teksten.
-              <NotesPreview value={item.notes ?? ''}
-                onOpen={() => setShowDetail(true)}
-                onSave={next => onUpdate({ notes: next })} />
+              <CommentPreview text={preview} onOpen={() => setShowDetail(true)} />
             ) : (
               <Cell item={effectiveItem} col={col} onUpdate={onUpdate}
                 statusExtra={col.key === 'status' && shared && !!profile?.memberId && effectiveOwners.includes(profile.memberId) ? <PersonalCompletionSection
@@ -2282,6 +2178,7 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
             // velden die SubItem ook kent landen in de array.
             const subFields: Partial<SubItem> = {}
             if ('name'        in u) subFields.name        = u.name as string
+            if ('notes'       in u) subFields.notes       = u.notes
             if ('ownerIds'    in u) subFields.ownerIds    = u.ownerIds as string[]
             if ('status'      in u) subFields.status      = u.status as string
             if ('startDate'   in u) subFields.startDate   = u.startDate as string | null
@@ -2666,22 +2563,9 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
   onClose: () => void
 }) {
   const isMobile = useIsMobile()
-  const itemId   = item.id
-  const itemText = item.name
-  const { profile } = useProfile()
   const { members: liveTeam } = useTeam()
-  const [threads, setThreads] = useState<CommentThread[]>([])
-  const [newReply, setNewReply] = useState('')
-  const [mentionIds, setMentionIds] = useState<string[]>([])
   const [editName, setEditName] = useState(false)
   const [nameDraft, setNameDraft] = useState(item.name)
-  const [descriptionDraft, setDescriptionDraft] = useState(item.notes ?? '')
-
-  useEffect(() => {
-    const refresh = () => setThreads(loadCommentsFor('board-item:' + itemId))
-    refresh()
-    return onCommentsUpdate(refresh)
-  }, [itemId])
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) { if (e.key === 'Escape' && !editName) onClose() }
@@ -2712,52 +2596,6 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
   // zijn de onderliggende locatie en krijgen daarom minder nadruk.
   const { boardName, groupName } = useContext(GroupCtx)
   const locatieDelen = [groupName, parentName].filter((deel): deel is string => !!deel)
-
-  const thread = threads.find(t => !t.thread.some(r => r.personalCompletion))
-  const replies = threads.flatMap(t => t.thread).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-
-  function addReply() {
-    const body = newReply.trim()
-    if (!body) return
-    const reply = {
-      id:        newCommentId(),
-      author:    profile?.name ?? 'Iemand',
-      authorId:  profile?.memberId,
-      body,
-      createdAt: new Date().toISOString(),
-    }
-    if (thread) {
-      saveComment({ ...thread, thread: [...thread.thread, reply] })
-    } else {
-      saveComment({
-        id:        newCommentId(),
-        contextId: 'board-item:' + itemId,
-        quote:     itemText,
-        thread:    [reply],
-        resolved:  false,
-        createdAt: new Date().toISOString(),
-      })
-    }
-    for (const rid of mentionIds) {
-      createNotification({
-        recipientId: rid,
-        actorId:     profile?.memberId ?? null,
-        kind:        'mention',
-        contextKind: 'board_item',
-        contextId:   itemId,
-        href:        undefined,
-        body:        body.length > 90 ? body.slice(0, 90) + '…' : body,
-      }).catch(() => {})
-    }
-    setNewReply('')
-    setMentionIds([])
-  }
-
-  function deleteReply(replyId: string) {
-    const ownerThread = threads.find(t => t.thread.some(r => r.id === replyId && !r.personalCompletion))
-    if (!ownerThread) return
-    saveComment({ ...ownerThread, thread: ownerThread.thread.filter(r => r.id !== replyId) })
-  }
 
   // Breedte van dit venster. Een voorkeur van de gebruiker, dus bewaard —
   // niet iets dat je bij elk item opnieuw wilt instellen.
@@ -3059,114 +2897,8 @@ function ItemDetailDrawer({ item, cols, accentColor, onUpdate, onClose, parentIt
             <LinksRow links={item.links} onChange={links => onUpdate({ links })} readonly={isGoogle} />
           </div>
 
-          <div style={{ marginBottom: 24 }}>
-            <label htmlFor={`item-description-${item.id}`} style={{ display: 'block', marginBottom: 8, fontSize: 12.5, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-              Beschrijving
-            </label>
-            <textarea
-              id={`item-description-${item.id}`}
-              value={descriptionDraft}
-              onChange={event => setDescriptionDraft(event.target.value)}
-              onBlur={() => {
-                if (descriptionDraft !== (item.notes ?? '')) onUpdate({ notes: descriptionDraft })
-              }}
-              onKeyDown={event => {
-                if (event.key === 'Escape') {
-                  event.stopPropagation()
-                  event.currentTarget.blur()
-                }
-              }}
-              placeholder="Voeg een korte briefing of omschrijving toe…"
-              rows={3}
-              style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical', minHeight: 78, padding: '11px 12px', borderRadius: 8, border: '1px solid var(--border-light)', background: 'var(--bg-card)', color: 'var(--text-primary)', font: 'inherit', fontSize: 15, lineHeight: 1.5, outline: 'none' }}
-            />
-          </div>
-
-          {/* Chronologische opmerkingen bij het item. */}
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                Opmerkingen
-              </div>
-              <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-              <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                {replies.length} {replies.length === 1 ? 'opmerking' : 'opmerkingen'}
-              </span>
-            </div>
-
-            {replies.length === 0 ? (
-              <p style={{ fontSize: 14.5, color: 'var(--text-muted)', fontStyle: 'italic', margin: '10px 0 16px' }}>Nog geen opmerkingen. Wees de eerste!</p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 14 }}>
-                {replies.map(r => {
-                  const mine = !!profile?.memberId && r.authorId === profile.memberId
-                  return (
-                    <div key={r.id} style={{
-                      position: 'relative',
-                      background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-                      borderRadius: 10, padding: '12px 14px',
-                    }}
-                      onMouseEnter={e => { const btn = e.currentTarget.querySelector<HTMLElement>('.cmt-del'); if (btn) btn.style.opacity = '1' }}
-                      onMouseLeave={e => { const btn = e.currentTarget.querySelector<HTMLElement>('.cmt-del'); if (btn) btn.style.opacity = '0' }}>
-                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
-                        <strong style={{ fontSize: 14.5, color: 'var(--text-primary)' }}>{r.author}</strong>
-                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                          {new Date(r.createdAt).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 15, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.55 }}>
-                        {r.body}
-                      </div>
-                      {profile?.memberId && (
-                        <ReactionRow
-                          reactions={r.reactions}
-                          currentMemberId={profile.memberId}
-                          onToggle={emoji => {
-                            const updatedReply = toggleReaction(r, emoji, profile.memberId!)
-                            const ownerThread = threads.find(t => t.thread.some(x => x.id === r.id))
-                            if (!ownerThread) return
-                            saveComment({
-                              ...ownerThread,
-                              thread: ownerThread.thread.map(x => x.id === r.id ? updatedReply : x),
-                            })
-                          }}
-                        />
-                      )}
-                      {mine && !r.personalCompletion && (
-                        <button className="cmt-del" onClick={() => deleteReply(r.id)}
-                          title="Verwijder opmerking"
-                          style={{ position: 'absolute', top: 8, right: 8, background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 15, padding: '2px 6px', borderRadius: 4, opacity: 0, transition: 'opacity 0.15s' }}
-                          onMouseEnter={e => (e.currentTarget.style.color = 'var(--red, #e2445c)')}
-                          onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}>
-                          ×
-                        </button>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-
-            <div>
-              <MentionTextarea
-                value={newReply}
-                onChange={setNewReply}
-                onMentionsChange={setMentionIds}
-                onSubmit={addReply}
-                placeholder="Schrijf een opmerking… (typ @ om iemand te taggen, ⌘+Enter om te plaatsen)"
-                rows={2}
-              />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
-                <button onClick={addReply} disabled={!newReply.trim()}
-                  style={{ padding: '8px 16px', borderRadius: 6, border: 'none',
-                    background: newReply.trim() ? 'var(--accent)' : 'var(--bg-hover)',
-                    color: newReply.trim() ? '#000' : 'var(--text-muted)',
-                    fontSize: 14, fontWeight: 700, cursor: newReply.trim() ? 'pointer' : 'not-allowed' }}>
-                  Plaats opmerking
-                </button>
-              </div>
-            </div>
-          </div>
+          <ItemComments key={item.id} itemId={item.id} itemText={item.name} notes={item.notes}
+            onEditNote={notes => onUpdate({ notes })} />
 
           {/* Geschiedenis onderaan: wie het aanmaakte en wat er sindsdien
               is veranderd. Het venster op /planning liet dit al zien; hier
@@ -4336,7 +4068,7 @@ const AVAILABLE_COLUMNS: ColumnDef[] = [
   { key: 'deadline',       label: 'Deadline',       type: 'date',      width: 105 },
   { key: 'estHours',       label: 'Est Time',       type: 'number',    width: 85  },
   { key: 'dagen',          label: 'Dagen',          type: 'number',    width: 70  },
-  { key: 'notes',          label: 'Beschrijving',   type: 'text',      width: 160 },
+  { key: 'notes',          label: 'Opmerkingen',    type: 'text',      width: 160 },
   { key: 'contactpersoon', label: 'Contactpersoon', type: 'text',      width: 160 },
   { key: 'framelink',      label: 'Frame link',     type: 'url',       width: 110 },
   { key: 'uitzenddag',     label: 'Uitzenddag',     type: 'date',      width: 105 },
@@ -4355,7 +4087,7 @@ function completeColumnLayout(columns: ColumnDef[]): ColumnDef[] {
   return columns
     .filter(column => column.key !== '__personalTimeline' && column.key !== PERSONAL_STATUS_KEY)
     .filter(column => !RETIRED_COLUMN_KEYS.has(column.key))
-    .map(column => column.key === 'notes' ? { ...column, label: 'Beschrijving' } : column)
+    .map(column => column.key === 'notes' ? { ...column, label: 'Opmerkingen' } : column)
 }
 
 function ColumnManagerButton({ boardId, columns, color, menu = false, plus = false, filterControl }: {

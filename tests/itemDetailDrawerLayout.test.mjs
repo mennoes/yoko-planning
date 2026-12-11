@@ -21,12 +21,12 @@ test('the item popup groups planning separately from team and hours', () => {
   assert.match(board, /\{secondaryPropertyCols\.map\(propertyCard\)\}/)
 })
 
-test('the item popup uses a compact owner distribution and description', () => {
+test('the item popup uses a compact owner distribution and one comments section', () => {
   assert.match(board, /data-testid="compact-owner-distribution"/)
   assert.match(board, /size=\{isMobile \? 116 : 156\}/)
   assert.match(board, /Verdeling opgeteld uit de subitems/)
-  assert.match(board, /rows=\{3\}/)
-  assert.match(board, /minHeight: 78/)
+  assert.match(board, /<ItemComments .*notes=\{item.notes\}/)
+  assert.doesNotMatch(board, /item-description-|descriptionDraft/)
 })
 
 test('a main item exposes its subitems with owners, dates, status and hours', () => {

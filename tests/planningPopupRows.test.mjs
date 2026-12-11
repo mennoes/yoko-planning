@@ -32,8 +32,8 @@ test('het itemvenster toont alleen nog wat we gebruiken', () => {
   assert.match(planning, /<Row label="Bestanden">/)
   assert.match(planning, /<LinksRow links=\{links\}/)
   assert.doesNotMatch(planning, /<Row label="Journaal">/)
-  // Notes blijft — dat dekt wat het journaal ook deed.
-  assert.match(planning, /<Row label="Notes">/)
+  assert.doesNotMatch(planning, /<Row label="Notes">/)
+  assert.match(planning, /<ItemComments .*itemId=\{rawItem.id\} .*notes=\{rawItem.notes\}/)
   // Eigen status staat er nog, direct onder de projectstatus.
   assert.match(planning, /<PersonalCompletionSection/)
 })

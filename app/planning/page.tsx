@@ -73,6 +73,7 @@ import { isBaseSectionId } from '@/lib/teamGroups'
 import { PersonalCompletionSection } from '@/components/PersonalCompletionSection'
 import { completionTargetForProject, completeLinkedTask, loadPersonalCompletion } from '@/lib/personalCompletionClient'
 import { onCommentsUpdate } from '@/lib/commentsStore'
+import { ItemComments } from '@/components/ItemComments'
 import { useCompletedOwners } from '@/components/useCompletedOwners'
 import { completionContext, type CompletionTarget } from '@/lib/personalCompletion'
 import type { BoardGroup, ColumnDef } from '@/lib/boards'
@@ -3369,7 +3370,9 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
   const rawParent = allGroups[project.board]?.flatMap(g => g.items).find(i => i.id === (rawSubMatch?.[1] ?? rawProjectId))
   // Read the same subitem that handleDetailUpdate writes, not just parents.
   const rawItem = (rawSubMatch
-    ? rawParent?.subitems?.[Number(rawSubMatch[2])]
+    ? project.completionSubitemId
+      ? rawParent?.subitems?.find(sub => sub.id === project.completionSubitemId)
+      : rawParent?.subitems?.[Number(rawSubMatch[2])]
     : rawParent) as typeof rawParent
   // Gebruik exact dezelfde stabiele parent/subitem-identiteit als Agenda's
   // en To do's. Zo leest en wijzigt Planning niet een kopie, maar dezelfde
@@ -3410,7 +3413,6 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
     }
     return { estHours: workdays * 8 }
   }
-  const [notes,     setNotes]     = useState((rawItem?.notes as string) ?? '')
   const [contactpersoon, setContactpersoon] = useState((rawItem?.contactpersoon as string) ?? '')
   const [journal,   setJournal]   = useState<import('@/lib/boards').JournalEntry[]>((rawItem?.journal as import('@/lib/boards').JournalEntry[]) ?? [])
   const [editingName, setEditingName] = useState(false)
@@ -3465,7 +3467,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
 
   useEffect(() => {
     setStartDate(project.startDate ?? ''); setEndDate(project.endDate ?? '')
-    setEstHours(String(rawItem?.estHours ?? project.estHours ?? 0)); setNotes((rawItem?.notes as string) ?? '')
+    setEstHours(String(rawItem?.estHours ?? project.estHours ?? 0))
     setContactpersoon((rawItem?.contactpersoon as string) ?? '')
     setJournal((rawItem?.journal as import('@/lib/boards').JournalEntry[]) ?? [])
     setLinks((rawItem?.links as import('@/lib/boards').ItemLink[] | undefined) ?? [])
@@ -3527,7 +3529,6 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
     const nextStart = patch.startDate !== undefined ? patch.startDate : (startDate || null)
     const nextEnd   = patch.endDate   !== undefined ? patch.endDate   : (endDate   || null)
     const nextEst   = patch.estHours  !== undefined ? patch.estHours  : (parseFloat(estHours) || 0)
-    const nextNotes = patch.notes     !== undefined ? patch.notes     : notes
     const nextContactpersoon = patch.contactpersoon !== undefined ? patch.contactpersoon : contactpersoon
     const nextJournal    = patch.journal    !== undefined ? patch.journal    : journal
     // Uren erbij? Dan groeit ieders aandeel mee. Eerder bleef de verdeling
@@ -3547,7 +3548,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
     }
 
     const extra: Patch = {
-      notes: nextNotes,
+      ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
       contactpersoon: nextContactpersoon,
       journal: nextJournal,
       ownerHours: nextOwnerHours,
@@ -4192,13 +4193,10 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
             onChange={next => { setLinks(next); commit({ links: next }) }}
             readonly={isGoogle} />
         </Row>
-        <Row label="Notes">
-          <textarea value={notes} disabled={isGoogle}
-            onChange={e => setNotes(e.target.value)}
-            onBlur={() => { if (notes !== ((rawItem?.notes as string) ?? '')) commit({ notes }) }}
-            rows={3} placeholder={isGoogle ? '' : 'Notities…'}
-            style={{ width: '100%', background: 'var(--bg-hover)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 8px', color: 'var(--text-primary)', fontSize: 13, outline: 'none', resize: 'vertical', boxSizing: 'border-box', opacity: isGoogle ? 0.7 : 1, cursor: isGoogle ? 'not-allowed' : undefined }} />
-        </Row>
+        {rawItem?.id && <div style={{ margin: '18px 0' }}>
+          <ItemComments key={rawItem.id} itemId={rawItem.id} itemText={rawItem.name} notes={rawItem.notes}
+            onEditNote={isGoogle ? undefined : notes => onUpdate(project, rawItem.startDate, rawItem.endDate, { notes })} />
+        </div>}
         {/* 'Activiteit' heet het ook op de agendapagina; twee namen voor
             dezelfde lijst was alleen maar verwarrend. */}
         <Row label="Activiteit">
@@ -4419,7 +4417,7 @@ function NewItemPopup({ onClose, onCreate, defaultMemberId, defaultStart, defaul
             </label>
           </div>
 
-          <label style={popupLabel}>Notities
+          <label style={popupLabel}>Eerste opmerking
             <textarea value={notes} onChange={e => setNotes(e.target.value)}
               rows={3} placeholder="Optioneel — wat moet je weten over dit item?"
               style={{ ...popupSelect, padding: '8px 10px', resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.4, minHeight: 60 }} />
@@ -6246,6 +6244,13 @@ export default function PlanningPage() {
       ...g,
       items: g.items.map(i => {
         if (i.id !== parentId) return i
+        // De vastgezette opmerking staat los van de tijdlijn en uren.
+        // Schrijf bij deze bewerking alleen de tekst op de actuele rij.
+        if (extra?.notes !== undefined && Object.keys(extra).length === 1) {
+          if (!isSubitem) return { ...i, notes: extra.notes }
+          if (!i.subitems?.[subIdx]) return i
+          return { ...i, subitems: i.subitems.map((sub, idx) => idx === subIdx ? { ...sub, notes: extra.notes } : sub) }
+        }
         if (!isSubitem) {
           // Top-level item: gewoon velden mergen.
           return { ...i, startDate: newStart, endDate: newEnd, ...(extra ?? {}),
@@ -6256,7 +6261,7 @@ export default function PlanningPage() {
           }
         }
         // Subitem: muteer de juiste entry binnen i.subitems. Niet alle
-        // top-level velden gelden hier (notes/links/journal staan op de
+        // top-level velden gelden hier (links/journal staan op de
         // parent), maar startDate/endDate/estHours/ownerIds/ownerHours/
         // status/hiddenFromPlanning passen op een subitem.
         const subs = Array.isArray(i.subitems) ? i.subitems.slice() : []
@@ -6264,6 +6269,7 @@ export default function PlanningPage() {
           const subPatch: Record<string, unknown> = { startDate: newStart, endDate: newEnd }
           if (extra) {
             if (extra.estHours          !== undefined) subPatch.estHours          = extra.estHours
+            if (extra.notes             !== undefined) subPatch.notes             = extra.notes
             if (extra.ownerHours        !== undefined) subPatch.ownerHours        = extra.ownerHours
             if (extra.ownerIds          !== undefined) subPatch.ownerIds          = extra.ownerIds
             if (extra.status            !== undefined) subPatch.status            = extra.status
