@@ -188,7 +188,8 @@ function applyTrashUndo(boardId: string, itemId: string, field: ActivityField, b
   return true
 }
 
-export function BoardTrashDrawer({ boardId, boardTitle, open, onClose, onOpenLog }: {
+export function BoardTrashDrawer({ boardId, boardTitle, open, onClose, onOpenLog, onOpenItem }: {
+  onOpenItem: (id: string) => void
   boardId:    string
   boardTitle: string
   open:       boolean
@@ -234,23 +235,6 @@ export function BoardTrashDrawer({ boardId, boardTitle, open, onClose, onOpenLog
       })
     }
     setItemContextById(context)
-    // Aanvullen vanuit Supabase voor 't geval localStorage leeg is OF
-    // entries verwijzen naar items die we niet meer lokaal hebben.
-    if (supabase) {
-      supabase.from('board_items')
-        .select('id, name')
-        .eq('board_id', boardId)
-        .then(({ data }) => {
-          if (!data) return
-          setItemNameById(prev => {
-            const next = { ...prev }
-            for (const row of data as { id: string; name: string | null }[]) {
-              if (row.id && !next[row.id]) next[row.id] = row.name ?? ''
-            }
-            return next
-          })
-        })
-    }
   }, [open, boardId, busy])
   const { getPhoto } = useTeamPhotos()
 
@@ -259,12 +243,19 @@ export function BoardTrashDrawer({ boardId, boardTitle, open, onClose, onOpenLog
     let cancelled = false
     async function refresh() {
       setLoading(true)
-      const [trashAll, actAll] = await Promise.all([
+      const [trashAll, remote] = await Promise.all([
         loadTrash(),
-        loadBoardActivity(boardId, 200),
+        supabase?.from('board_items').select('id, name').eq('board_id', boardId),
       ])
       if (cancelled) return
-      setItems(trashAll.filter(t => t.boardId === boardId))
+      const trash = trashAll.filter(t => t.boardId === boardId)
+      const local = loadGroups(boardId, []).flatMap(group => group.items)
+      const rows = [...(remote?.data ?? []), ...trash, ...local]
+      const names = Object.fromEntries(rows.map(row => [row.id, row.name ?? '']))
+      setItemNameById(prev => ({ ...prev, ...names }))
+      const actAll = await loadBoardActivity(boardId, 200, Object.keys(names))
+      if (cancelled) return
+      setItems(trash)
       setActivity(actAll)
       // Profiles ophalen voor avatar + naam achter de actie.
       if (supabase) {
@@ -399,29 +390,9 @@ export function BoardTrashDrawer({ boardId, boardTitle, open, onClose, onOpenLog
             // gelogd; laat die log-regels ook onder 'Verwijderd' zien, anders
             // lijkt zo'n verwijdering nergens te zijn vastgelegd.
             const isDeletionEntry = (entry: ItemActivity) => /^verwijderde\b/i.test(entry.action)
-            // Hoort deze regel bij DIT bord? loadBoardActivity kan dat alleen
-            // zien aan meta.boardId, en die ontbreekt op elke regel zolang
-            // migratie 0020 niet gedraaid is. Die regels kwamen er allemaal
-            // doorheen — ook van andere agenda's — en kregen dan de titel
-            // '(naamloos)' met de naam van dít bord eronder. Beloofd was een
-            // controle op de item-ids van dit bord; die stond er nooit.
-            // Zolang we de item-ids van dit bord nog niet hebben kunnen we
-            // niets uitsluiten; dan liever te veel tonen dan een lege lijst.
-            const idsBekend = Object.keys(itemNameById).length > 0
-            const hoortBijDitBord = (entry: ItemActivity) => {
-              const metaBoard = (entry.meta as { boardId?: string } | null)?.boardId
-              if (metaBoard) return metaBoard === boardId
-              if (!idsBekend) return true
-              const id = itemIdFromTarget(entry.target)
-              if (!id) return false
-              // '{parentId}__siN' hoort bij z'n hoofditem.
-              const parentId = id.includes('__si') ? id.slice(0, id.indexOf('__si')) : id
-              return id in itemNameById || parentId in itemNameById
-            }
             for (const a of activity) {
               if (filter === 'deleted' && !isDeletionEntry(a)) continue
               if (filter === 'changes' && isDeletionEntry(a)) continue
-              if (!hoortBijDitBord(a)) continue
               events.push({ kind: 'change', ts: a.ts, e: a })
             }
             if (events.length === 0) {
@@ -445,6 +416,11 @@ export function BoardTrashDrawer({ boardId, boardTitle, open, onClose, onOpenLog
                 itemContextById={itemContextById}
                 boardTitle={boardTitle}
                 onPickItem={setDetailItem}
+                onOpenItem={id => {
+                  const deleted = items.find(t => t.id === id)
+                  if (deleted) setDetailItem(deleted)
+                  else onOpenItem(id)
+                }}
                 onRestore={onRestore} onPurge={onPurge}
                 onRestoreAll={() => onRestoreAll(dayEvents.filter(ev => ev.kind === 'delete').map(ev => (ev as { t: TrashItem }).t))}
                 onUndo={async (act) => {
@@ -530,9 +506,11 @@ function LogRow({ tone, icon, title, titleNote, body, context, actor, ts, action
               border: '1px solid var(--border)', borderRadius: 4, padding: '1px 4px',
             }}>{titleNote}</span>
           )}
-          <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+          <button type="button" disabled={!onClick} title={onClick ? 'Item openen' : undefined}
+            style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', cursor: 'inherit', fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
             {title}
-          </span>
+          </button>
+          {onClick && <span aria-hidden style={{ color: 'var(--text-muted)', fontSize: 12 }}>↗</span>}
         </div>
         {/* Eén regel onder de titel in plaats van drie: wat er veranderde,
             de van→naar en waar het stond stonden allemaal op een eigen
@@ -585,7 +563,8 @@ function LogRow({ tone, icon, title, titleNote, body, context, actor, ts, action
 
 // Eén dag-groep in het activiteitenoverzicht. Inklapbare header met telling +
 // 'Herstel alle' bulk-knop; daaronder de individuele items.
-function DayGroup({ day, dayEvents, busyId, defaultOpen, profiles, getPhoto, itemNameById, itemContextById, boardTitle, onPickItem, onRestore, onPurge, onRestoreAll, onUndo }: {
+function DayGroup({ day, dayEvents, busyId, defaultOpen, profiles, getPhoto, itemNameById, itemContextById, boardTitle, onPickItem, onOpenItem, onRestore, onPurge, onRestoreAll, onUndo }: {
+  onOpenItem: (id: string) => void
   day: string
   dayEvents: ({ kind: 'delete'; ts: string; t: TrashItem } | { kind: 'change'; ts: string; e: ItemActivity })[]
   busyId: string | null
@@ -698,7 +677,6 @@ function DayGroup({ day, dayEvents, busyId, defaultOpen, profiles, getPhoto, ite
           ?? (itemId ? itemNameById[itemId] : null)
           ?? (parentItemId ? itemNameById[parentItemId] : null)
           ?? null
-        const boardForLink = (e.meta?.boardId as string | undefined) ?? null
         const metaField = e.meta?.field as ActivityField | undefined
         // Fallback: leid field af uit action-tekst wanneer meta ontbreekt
         // (oude entries / migratie 0020 niet gedraaid).
@@ -709,11 +687,6 @@ function DayGroup({ day, dayEvents, busyId, defaultOpen, profiles, getPhoto, ite
         const hasDetailBefore = !!field && field !== 'ownerIds' && field !== 'ownerHours' &&
           parseBeforeFromDetail(field, e.detail ?? '') !== null
         const canUndo = !!field && (hasMetaBefore || hasDetailBefore)
-        function openItem() {
-          if (!itemId || !boardForLink) return
-          const url = `/projects/${boardForLink}?focus=${encodeURIComponent(itemId)}&drawer=${encodeURIComponent(itemId)}`
-          window.location.href = url
-        }
         const isSubitem = !!(itemId && itemContextById[itemId]?.parentName)
         const ctx = itemId ? itemContextById[itemId] : undefined
         // Geen boardTitle meer: de kop van dit paneel zegt al om welk bord
@@ -761,7 +734,7 @@ function DayGroup({ day, dayEvents, busyId, defaultOpen, profiles, getPhoto, ite
             context={contextLine}
             actor={{ name, photo, color: actorColor, initials }}
             ts={e.ts}
-            onClick={itemId ? openItem : undefined}
+            onClick={itemId ? () => onOpenItem(itemId) : undefined}
             actions={canUndo ? (
               <button onClick={ev2 => { ev2.stopPropagation(); onUndo(e) }}
                 title="Zet terug naar de vorige waarde"

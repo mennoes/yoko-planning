@@ -218,6 +218,7 @@ const PALETTE = [
 /** Waar staat deze rij? De kleur gebruikten we al; de namen erbij, zodat
  *  het item-venster kan zeggen in welke agenda en groep je zit. */
 const GroupCtx = createContext<{ color: string; boardName?: string; groupName?: string }>({ color: '#579bfc' })
+const BoardSearchCtx = createContext('')
 
 /** Hoe groot de tekst in een cel is, als factor. In een rij 1; in het
  *  item-venster ruimer, want daar is plek zat en moet je het kunnen
@@ -1593,8 +1594,10 @@ function SubitemRows({ subitems, cols, gridTemplate, rail, suggestedPlans, selec
   const [doneOpen, setDoneOpen] = useState(false)
   const cutoff = googleMeetingArchiveCutoff(new Date())
   const isDone = (s: SubItem) => s.status === 'Done' || isPastGoogleMeeting(s, cutoff)
-  const active = subitems.filter(s => !isDone(s))
-  const done   = subitems.filter(isDone)
+  const searchTerm = useContext(BoardSearchCtx)
+  const archived = (s: SubItem) => isDone(s) && !(searchTerm && s.name?.toLowerCase().includes(searchTerm))
+  const active = subitems.filter(s => !archived(s))
+  const done   = subitems.filter(archived)
   // 'Laatste' = bepaalt of de verticale connector na deze rij doorloopt.
   // Wanneer Done bestaat is de Done-header de laatste; anders de laatste
   // actieve rij. Bij geopende Done is de laatste done-rij de finale.
@@ -1804,12 +1807,20 @@ function BoardRow({ agendaSort, item, cols, gridTemplate, subGridTemplate, subCo
   const itemColorBtnRef = useRef<HTMLButtonElement>(null)
   const [editName,  setEditName]  = useState(!!defaultEditName)
   const [nameDraft, setNameDraft] = useState(item.name)
-  const [expanded, setExpandedState] = useState(() => loadRememberedItemExpansion(item.id))
+  const [rememberedExpanded, setExpandedState] = useState(() => loadRememberedItemExpansion(item.id))
   const allSubitems = item.subitems ?? []
   const subitems    = visibleRecurringSubitems(item.source, allSubitems)
   const hasSubitems = subitems.length > 0
+  const searchTerm = useContext(BoardSearchCtx)
+  const [closedSearch, setClosedSearch] = useState('')
+  const matchingSub = !!searchTerm && subitems.some(sub => sub.name?.toLowerCase().includes(searchTerm))
+  const expanded = matchingSub ? closedSearch !== searchTerm : rememberedExpanded
 
   function setExpanded(next: boolean | ((current: boolean) => boolean)) {
+    if (matchingSub) {
+      setClosedSearch((typeof next === 'function' ? next(expanded) : next) ? '' : searchTerm)
+      return
+    }
     setExpandedState(current => {
       const value = typeof next === 'function' ? next(current) : next
       rememberItemExpansion(item.id, value)
@@ -3258,8 +3269,13 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
   // Collapsed-state komt rechtstreeks uit de group-data (gestored in
   // localStorage + Supabase via boardStore). Toggle persisteert via
   // onUpdateGroup, dus refresh onthoudt je keuze.
-  const collapsed = (group.collapsed ?? false) && !group.items.some(i => i.id === openRequest?.id)
-  const toggleCollapsed = () => onUpdateGroup({ ...group, collapsed: !collapsed })
+  const searchTerm = useContext(BoardSearchCtx)
+  const [closedSearch, setClosedSearch] = useState('')
+  const collapsed = (searchTerm ? closedSearch === searchTerm : group.collapsed ?? false)
+    && !group.items.some(i => i.id === openRequest?.id)
+  const toggleCollapsed = () => searchTerm
+    ? setClosedSearch(collapsed ? '' : searchTerm)
+    : onUpdateGroup({ ...group, collapsed: !collapsed })
   const [headerHover,  setHeaderHover]  = useState(false)
   const [editName,     setEditName]     = useState(false)
   const [nameDraft,    setNameDraft]    = useState(group.name)
@@ -3499,9 +3515,10 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
   const now = new Date()
   const cutoff = googleMeetingArchiveCutoff(now)
   const isDone = (i: BoardItem) => i.status === 'Done' || isPastGoogleMeeting(i, cutoff)
-  const currentItems  = renderItems.filter(i => i.id === openRequest?.id || (!isOpkomendItem(i) && (isDoneGroup || !isDone(i))))
-  const doneItems     = isDoneGroup ? [] : renderItems.filter(i => i.id !== openRequest?.id && !isOpkomendItem(i) && isDone(i))
-  const opkomendItems = renderItems.filter(i => i.id !== openRequest?.id && isOpkomendItem(i))
+  // Zoekresultaten nooit achter een tweede, ingeklapte kop verstoppen.
+  const currentItems  = searchTerm ? renderItems : renderItems.filter(i => i.id === openRequest?.id || (!isOpkomendItem(i) && (isDoneGroup || !isDone(i))))
+  const doneItems     = searchTerm || isDoneGroup ? [] : renderItems.filter(i => i.id !== openRequest?.id && !isOpkomendItem(i) && isDone(i))
+  const opkomendItems = searchTerm ? [] : renderItems.filter(i => i.id !== openRequest?.id && isOpkomendItem(i))
   const { recent: recentDoneItems, older: olderDoneItems } = splitCompletedArchive(doneItems, item => itemDatums(item).endDate, now, !sortBy)
   const [olderDoneOpen, setOlderDoneOpen] = useState(false)
   const [opkomendOpen, setOpkomendOpen] = useState(false)
@@ -4939,6 +4956,21 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
   const [dedupOpen,     setDedupOpen]    = useState(false)
   const [activityOpen,  setActivityOpen] = useState(false)
   const [trashOpen,     setTrashOpen]    = useState(false)
+  function openActivityItem(itemId: string) {
+    // Activity rows predate board metadata. Resolve only by identity in
+    // the unfiltered board, never by title or a possibly reordered index.
+    const items = groups.flatMap(group => group.items)
+    const parent = items.find(item => item.id === itemId)
+      ?? items.find(item => item.id === itemId.replace(/__si\d+$/, ''))
+    const owner = parent ?? items.find(item => item.subitems?.some(sub => sub.id === itemId))
+    if (!owner) {
+      window.alert('Dit item is niet gevonden in deze agenda. Vernieuw de agenda of kijk bij Activiteit → Verwijderd.')
+      return
+    }
+    setOpenRequest(parent ? { id: parent.id } : { id: owner.id, subitemId: itemId })
+    setTrashOpen(false)
+    setActivityOpen(false)
+  }
   const [recoveryOpen,  setRecoveryOpen] = useState(false)
   const [mobileBoardCreateOpen, setMobileBoardCreateOpen] = useState(false)
   const createMenuId = useId()
@@ -4991,7 +5023,8 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
     void logItemCreated(newId, values.name, boardId)
   }
 
-  const hasFilter = !!(search || agendaFilters.length || filterFrom || filterUntil)
+  const searchTerm = search.trim().toLowerCase()
+  const hasFilter = !!(searchTerm || agendaFilters.length || filterFrom || filterUntil)
 
   const filteredGroups = useMemo(() => {
     if (!hasFilter) return groups
@@ -5021,7 +5054,8 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
       items: g.items
         .filter(item => {
           if (item.id === openRequest?.id) return true
-          if (search && !item.name.toLowerCase().includes(search.toLowerCase())) return false
+          if (searchTerm && !item.name.toLowerCase().includes(searchTerm)
+            && !item.subitems?.some(sub => sub.name?.toLowerCase().includes(searchTerm))) return false
           for (const filter of agendaFilters) {
             if (filter.type === 'owners') {
               const owners = new Set([...(item.ownerIds ?? []), ...(item.subitems ?? []).flatMap(sub => sub.ownerIds ?? [])])
@@ -5066,7 +5100,9 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
           return true
         })
         .map(item => {
-          if (from === null && until === null) return item
+          // A linked detail must show the full item, never a period-sized
+          // fraction of its hours or a subset of its children.
+          if (item.id === openRequest?.id || (from === null && until === null)) return item
           // Pro-rate: bij actief periode-filter schalen we uren naar
           // het deel dat ECHT in de range valt. Display (cel + Som +
           // Totaal) toont de eerlijk-verdeelde uren; bewerken werkt
@@ -5126,7 +5162,7 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
         || name === 'meetings'
         || name === 'doorlopend'
     })
-  }, [groups, search, agendaFilters, filterFrom, filterUntil, hasFilter, openRequest])
+  }, [groups, searchTerm, agendaFilters, filterFrom, filterUntil, hasFilter, openRequest])
 
   const ownerItemCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -5866,12 +5902,14 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
 
       <BoardActivityDrawer
         boardId={boardId}
+        onOpenItem={openActivityItem}
         boardTitle={title}
         open={activityOpen}
         onClose={() => setActivityOpen(false)} />
 
       <BoardTrashDrawer
         boardId={boardId}
+        onOpenItem={openActivityItem}
         boardTitle={title}
         open={trashOpen}
         onClose={() => setTrashOpen(false)}
@@ -5967,6 +6005,7 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
           }
         : { overflow: 'visible' }}>
         <div style={{ minWidth: isMobile ? Math.max(720, tableMinWidth) : tableMinWidth }}>
+        <BoardSearchCtx.Provider value={searchTerm}>
         {filteredGroups.map((group, gIdx) => {
           const isDraggingMe = groupDragging === group.id
           const showLineBefore = groupDrop?.groupId === group.id && groupDrop.side === 'before'
@@ -6064,6 +6103,7 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
           </div>
           )
         })}
+        </BoardSearchCtx.Provider>
         {filteredGroups.length === 0 && (
           <div style={{ padding: '40px 24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 14 }}>
             Geen resultaten gevonden

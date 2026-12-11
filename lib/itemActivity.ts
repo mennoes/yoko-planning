@@ -109,16 +109,11 @@ export function createdDetail(name: string | null | undefined): string | undefin
   return clean
 }
 
-/** Laad recente activiteit, eventueel beperkt tot één board via meta.boardId.
- *  Gebruikt door de board-activity-drawer. */
-export async function loadBoardActivity(boardId?: string, limit = 100): Promise<ItemActivity[]> {
+/** Include legacy events without board metadata. A global window alone
+ *  loses quieter boards as soon as another board has a busy week. */
+export async function loadBoardActivity(boardId?: string, limit = 100, itemIds: string[] = []): Promise<ItemActivity[]> {
   if (!supabase) return []
-  // Server-side filter op meta.boardId zou oude entries (zonder meta)
-  // wegfilteren — die zaten er nog in vanuit een tijd dat we de meta-
-  // kolom nog niet hadden. We trekken nu ALLE board-item-entries op en
-  // laten de drawer client-side filteren op item-id-set van 't huidige
-  // bord. Dat houdt het logboek gevuld zelfs als migratie 0020 nog
-  // niet gedraaid is.
+  // Keep the recent window for moves and other targets no longer on the board.
   const { data } = await supabase
     .from('activity')
     .select('*')
@@ -127,12 +122,29 @@ export async function loadBoardActivity(boardId?: string, limit = 100): Promise<
     .limit(limit)
   const all = (data as ItemActivity[] | null) ?? []
   if (!boardId) return all
-  // Eerst zoeken naar meta.boardId === boardId; entries zonder meta gaan
-  // door 'n itemId-check in de drawer-component zelf (die heeft de groups).
-  return all.filter(e => {
-    const metaBoard = (e.meta as { boardId?: string } | null)?.boardId
-    return !metaBoard || metaBoard === boardId
-  })
+  const ids = new Set(itemIds)
+  const matches = (entry: ItemActivity) => {
+    if (entry.meta?.boardId) return entry.meta.boardId === boardId
+    const id = itemIdFromTarget(entry.target)
+    return !!id && (ids.has(id) || ids.has(id.replace(/__si\d+$/, '')))
+  }
+  const byId = new Map(all.filter(matches).map(entry => [entry.id, entry]))
+  if (all.length >= limit && byId.size < limit) {
+    // Bound the URL length of PostgREST's IN filter, even for large boards.
+    const targets = [...ids].map(id => TARGET_PREFIX + id)
+    const client = supabase
+    const requests = []
+    for (let i = 0; i < targets.length; i += 75) {
+      requests.push(client.from('activity').select('*').in('target', targets.slice(i, i + 75))
+        .order('ts', { ascending: false }).limit(limit))
+    }
+    for (const result of await Promise.all(requests)) {
+      for (const entry of (result.data ?? []) as ItemActivity[]) {
+        if (matches(entry)) byId.set(entry.id, entry)
+      }
+    }
+  }
+  return [...byId.values()].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, limit)
 }
 
 export function itemIdFromTarget(target: string | null): string | null {

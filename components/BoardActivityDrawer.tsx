@@ -81,7 +81,8 @@ function applyUndo(boardId: string, itemId: string, field: ActivityField, before
   return true
 }
 
-export function BoardActivityDrawer({ boardId, boardTitle, open, onClose }: {
+export function BoardActivityDrawer({ boardId, boardTitle, open, onClose, onOpenItem }: {
+  onOpenItem: (id: string) => void
   boardId:    string
   boardTitle: string
   open:       boolean
@@ -126,22 +127,10 @@ export function BoardActivityDrawer({ boardId, boardTitle, open, onClose }: {
     let cancelled = false
     async function refresh() {
       setLoading(true)
-      const list = await loadBoardActivity(boardId, 300)
-      if (cancelled) return
-      // Extra client-side filter: entries zonder meta.boardId (van vóór
-      // migratie 0020) zijn niet boardspecifiek bekend op de server. We
-      // halen de actuele item-id-set van dit bord uit boardStore en
-      // matchen daar tegenaan zodat alleen relevante events tonen.
       const groups = loadGroups(boardId, [])
-      const boardItemIds = new Set<string>()
-      for (const g of groups) for (const i of g.items) boardItemIds.add(i.id)
-      const filtered = list.filter(e => {
-        const itemId = itemIdFromTarget(e.target)
-        const metaBoard = (e.meta as { boardId?: string } | null)?.boardId
-        if (metaBoard === boardId) return true
-        return !!itemId && boardItemIds.has(itemId)
-      })
-      setEntries(filtered)
+      const list = await loadBoardActivity(boardId, 300, groups.flatMap(g => g.items.map(i => i.id)))
+      if (cancelled) return
+      setEntries(list)
       setLoading(false)
     }
     refresh()
@@ -237,21 +226,12 @@ export function BoardActivityDrawer({ boardId, boardTitle, open, onClose }: {
             // bewaard is — pak de huidige item-naam uit de live bord-state.
             const itemName = e.meta?.itemName ?? (itemId ? itemNameById[itemId] : null) ?? null
             const canUndo  = !!(e.meta?.field && e.meta.before !== undefined && (e.meta.boardId ?? boardId))
-            const canFocus = !!itemId && !!itemNameById[itemId ?? '']
-            const onRowClick = () => {
-              if (!canFocus || !itemId) return
-              onClose()
-              // Update ?focus=<itemId> in de URL — BoardTable luistert al
-              // op popstate en scrollt + flasht de juiste rij.
-              const url = new URL(window.location.href)
-              url.searchParams.set('focus', itemId)
-              window.history.pushState(null, '', url.toString())
-              window.dispatchEvent(new PopStateEvent('popstate'))
-            }
+            const canFocus = !!itemId
+            const onRowClick = itemId ? () => onOpenItem(itemId) : undefined
             return (
               <div key={e.id}
                 onClick={onRowClick}
-                title={canFocus ? `Spring naar '${itemName}' op het bord` : undefined}
+                title={canFocus ? 'Item openen' : undefined}
                 style={{ padding: '12px 18px', borderBottom: '1px solid var(--border-light)',
                   display: 'flex', gap: 10, alignItems: 'flex-start',
                   cursor: canFocus ? 'pointer' : 'default',
@@ -273,9 +253,9 @@ export function BoardActivityDrawer({ boardId, boardTitle, open, onClose }: {
                 )}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   {itemName && (
-                    <div style={{ fontSize: 12.5, color: 'var(--text-primary)', fontWeight: 600, marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <button type="button" disabled={!canFocus} style={{ maxWidth: '100%', background: 'none', border: 0, padding: 0, cursor: 'inherit', fontSize: 12.5, color: 'var(--text-primary)', fontWeight: 600, marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {itemName}
-                    </div>
+                    </button>
                   )}
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                     <strong style={{ color: 'var(--text-primary)' }}>{name.split(' ')[0]}</strong>{' '}{e.action}
