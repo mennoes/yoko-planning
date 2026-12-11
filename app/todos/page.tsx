@@ -18,6 +18,8 @@ import { isTeamMetadataId } from '@/lib/teamMemberIdentity'
 import { currentMemberFirst } from '@/lib/currentMemberFirst'
 import { IconCheckList, IconComment } from '@/components/Icon'
 import { MemberWeeklyTodos } from '@/components/MemberWeeklyTodos'
+import { TodoTeamProjects } from '@/components/TodoTeamProjects'
+import { isIdeaTodoSection } from '@/lib/todoTeamProjects'
 import initialData from '@/data/todos.json'
 import teamData    from '@/data/team.json'
 import { BOARD_COLORS } from '@/lib/workload'
@@ -1352,6 +1354,7 @@ export default function TodosPage() {
     if (!hydrated || sections.length === 0) return
     let changed = false
     const next = sections.map(s => {
+      if (isIdeaTodoSection(s)) return s
       const byKey = new Map<string, TodoItem>()
       const order: string[] = []
       for (const item of s.items) {
@@ -1412,7 +1415,7 @@ export default function TodosPage() {
     // Find neighbour within the same group (general vs personal)
     const groupIndices = sections
       .map((s, i) => ({ i, member: memberIdSet().has(s.id) }))
-      .filter(x => x.member === isMember)
+      .filter(x => x.member === isMember && !isIdeaTodoSection(sections[x.i]))
       .map(x => x.i)
     const posInGroup = groupIndices.indexOf(idx)
     const nextPos    = posInGroup + dir
@@ -1493,7 +1496,7 @@ export default function TodosPage() {
   const isPersonalSection = (s: Section) =>
     s.kind === 'personal'
     || (s.kind !== 'general' && (memberIdSet().has(s.id) || liveTeamIds.has(s.id)))
-  const general  = sections.filter(s => !isPersonalSection(s))
+  const general  = sections.filter(s => !isPersonalSection(s) && !isIdeaTodoSection(s))
   // Persoonlijke secties verbergen voor inactieve freelancers: anders
   // staat de hele freelancers-lijst altijd onderaan ook als ze nu geen
   // werk hebben. Yoko-crew (kind 'yoko' of nog niet gezet) tonen we
@@ -1784,6 +1787,7 @@ export default function TodosPage() {
       )}
 
       {syncError && <p role="alert">Wijzigingen zijn nog niet online opgeslagen. We proberen het opnieuw zodra verbinding mogelijk is.</p>}
+      <TodoTeamProjects />
       {isMobile ? (() => {
         // Op mobiel: alle persoonlijke kaarten stacken we volledig onder
         // elkaar (eigen kaart bovenaan). De horizontale scroll-rij die
@@ -1868,7 +1872,7 @@ export default function TodosPage() {
         }
         return (
           <>
-            <div style={{ ...rowStyle, marginBottom: 28 }}>
+            {general.length > 0 && <div style={{ ...rowStyle, marginBottom: 28 }}>
               {general.map((s, i) => (
                 <TodoCard key={s.id} section={s} isMember={false} onUpdate={updateSection} compact
                   allProjects={allProjects}
@@ -1881,8 +1885,7 @@ export default function TodosPage() {
                   onDragStartCard={() => { dragSectionRef.current = s.id }}
                   onDropOnCard={() => dropSectionOn(s.id)} />
               ))}
-            </div>
-
+            </div>}
             {/* Kop van de persoonlijke sectie: de week staat links, want
                 alleen deze kolommen veranderen ermee, en de groepen staan
                 er direct naast. Eerder stond hier het woord 'Persoonlijk'

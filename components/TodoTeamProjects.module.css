@@ -1,0 +1,16 @@
+.overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+  gap: 20px 32px;
+  margin-bottom: 30px;
+}
+.group { min-width: 0; border-top: 1px solid var(--border); }
+.group h2 { display: flex; gap: 8px; align-items: baseline; margin: 12px 0 6px; font-size: 19px; font-weight: 650; color: var(--text-primary); }
+.group small, .group p { font-size: 13px; font-weight: 400; color: var(--text-secondary); }
+.group ul { list-style: none; padding: 0; margin: 0; }
+.group li + li { border-top: 1px solid var(--border-light); }
+.group a { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; color: var(--text-primary); font-size: 15px; padding: 7px 0; text-decoration: none; }
+.group a span { overflow-wrap: anywhere; }
+.group a small { text-align: right; }
+.group a:hover span, .group a:focus-visible span { text-decoration: underline; }

@@ -8,13 +8,45 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
-import { findChromium, reasonToSkip, BASE_URL } from './harness.mjs'
+import { findChromium, reasonToSkip, openPage, BASE_URL } from './harness.mjs'
 
 const skip = await reasonToSkip()
 let browser
 
 before(async () => { if (!skip) browser = await chromium.launch({ executablePath: findChromium() }) })
 after(async () => { await browser?.close() })
+
+test('teamprojecten bovenaan: geen verdubbeling per persoon en alleen starters van volgende week', { skip: skip ?? false }, async () => {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone:'Europe/Amsterdam' }).format(new Date())
+  const day = new Date(today + 'T12:00:00Z')
+  day.setUTCDate(day.getUTCDate() + 8 - (day.getUTCDay() || 7))
+  const next = day.toISOString().slice(0,10)
+  day.setUTCDate(day.getUTCDate()+7)
+  const later = day.toISOString().slice(0,10)
+  const item = (id, startDate, extra={}) => ({ id, name:id, ownerIds:[], status:'', estHours:2, startDate, endDate:startDate, subitems:[], ...extra })
+  const board = [{ id:'work', name:'Producties', color:'#579bfc', items:[
+    item('Samen',today,{ownerIds:['menno','vincent'],subitems:[item('Onderdeel',today)]}),
+    item('Zonder eigenaar',null,{subitems:[item('Opstart',next)]}),
+    item('Zonder datum',null,{status:'Working on...'}),
+    item('Historisch','2020-01-01'), item('Te laat',later), item('Afgerond',today,{status:'Done'}),
+    item('Vergadering',today,{source:'google'}), item('Vakantie',today),
+  ] }]
+  const sections = ['Ideeën','Socials','Sales','Lange termijn','Reminders'].map(title=>({id:title,title,emoji:'',items:[]}))
+  const page = await openPage(browser,{board, storage:{'yoko-todos':JSON.stringify(sections)}})
+  try {
+    await page.goto(BASE_URL + '/todos')
+    const overview = page.getByRole('region',{name:'Projecten van het team'})
+    const links = overview.getByRole('link')
+    await links.first().waitFor()
+    assert.equal(await links.count(),3)
+    assert.match(await links.nth(0).getAttribute('href'), /focus=Samen$/)
+    assert.match(await links.nth(1).innerText(),/Zonder datum/)
+    assert.match(await links.nth(2).innerText(),/Zonder eigenaar/)
+    assert.equal(await page.locator('[data-todo-section="Reminders"]').count(),1)
+    for (const section of sections.slice(0,4)) assert.equal(await page.locator('[data-todo-section="'+section.id+'"]').count(),0)
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('yoko-todos')).length),5)
+  } finally { await page.close() }
+})
 
 // Twee groepen van verschillende grootte: dát is wat de kop van hoogte
 // liet veranderen toen de personenrij nog mocht afbreken.

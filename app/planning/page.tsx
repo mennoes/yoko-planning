@@ -532,8 +532,8 @@ const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outer
       </button>
       {total > 0 && <button type="button" aria-haspopup="dialog" aria-label={`${total}u · toon uren per item`} title="Toon uren per item"
         onClick={event => { event.stopPropagation(); onBreakdown?.(event.currentTarget) }}
-        style={{ padding: '1px 3px', border: 0, background: 'transparent', cursor: 'pointer', textDecoration: 'underline',
-          textUnderlineOffset: 2, textDecorationThickness: '1px', fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: hasLeave ? FULL_LEAVE_COLOR : pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
+        style={{ padding: '1px 3px', border: 0, background: 'transparent', cursor: 'pointer', textDecoration: 'none',
+          fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: hasLeave ? FULL_LEAVE_COLOR : pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
         {total}u
       </button>}
     </div>
