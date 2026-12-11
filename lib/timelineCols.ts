@@ -57,11 +57,13 @@ export function getMonthCols(from: Date, count: number, colW: number): Col[] {
   return cols
 }
 
+export const weekendColWidth = (colW: number) => Math.max(28, Math.round(colW * 0.35))
+
 export function getDayCols(from: Date, count: number, colW: number): Col[] {
   // Week-view toont werkdagen (ma–vr) als volle kolommen en za+zo
   // samengevoegd in één smalle 'we'-kolom — zo blijft de week-grens
   // visueel intact maar slokt weekendwerk niet onnodig veel ruimte op.
-  const WEEKEND_W = Math.max(28, Math.round(colW * 0.35))
+  const WEEKEND_W = weekendColWidth(colW)
   const cols: Col[] = []
   const today = new Date(); today.setHours(0,0,0,0)
   let added = 0, offset = 0

@@ -1,3 +1,5 @@
+.resizingRows { --planning-row-transition: none; }
+
 .control {
   position: relative;
   display: grid;

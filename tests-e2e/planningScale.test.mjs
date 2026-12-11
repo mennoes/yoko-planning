@@ -7,6 +7,7 @@ test('schaal direct scrollen, slepen en na herladen behouden', { skip: await rea
   const browser = await chromium.launch({ executablePath: findChromium() })
   try {
     const page = await openPage(browser)
+    await page.addInitScript(() => sessionStorage.setItem('planning-expanded-members', JSON.stringify(['menno'])))
     await page.goto(BASE_URL + '/planning', { waitUntil: 'networkidle' })
     const height = page.getByRole('slider', { name: 'Balkhoogte', exact: true })
     const width = page.getByRole('slider', { name: 'Kolombreedte', exact: true })
@@ -21,6 +22,9 @@ test('schaal direct scrollen, slepen en na herladen behouden', { skip: await rea
     // changes the value equally from either edge, even outside the control.
     for (const control of [height, width]) {
       const before = Number(await control.inputValue())
+      const dimension = control === height ? 'height' : 'width'
+      const target = control === height ? page.getByTestId('planning-timeline-menno') : page.locator('[data-month-week-start]').first()
+      const originalSize = (await target.boundingBox())[dimension]
       const box = await control.boundingBox()
       for (const offset of [2, box.width - 2]) {
         const x = box.x + offset, y = box.y + box.height / 2
@@ -31,10 +35,15 @@ test('schaal direct scrollen, slepen en na herladen behouden', { skip: await rea
         const key = control === height ? 'planning-row-zoom' : 'planning-colW-zoom'
         for (const delta of [1, 2, 8, 24]) {
           await page.mouse.move(x + delta, y)
+          await page.waitForFunction(([name, n]) => document.querySelector('input[aria-label="' + name + '"]').value === String(n),
+            [await control.getAttribute('aria-label'), before + delta])
           assert.equal(Number(await control.inputValue()), before + delta)
           assert.equal(await page.evaluate(key => Number(localStorage.getItem(key)), key), before)
         }
+        assert.ok((await target.boundingBox())[dimension] > originalSize, dimension + ' changes before release')
         await page.mouse.move(x, y)
+        await page.waitForFunction(([name, n]) => document.querySelector('input[aria-label="' + name + '"]').value === String(n),
+          [await control.getAttribute('aria-label'), before])
         assert.equal(Number(await control.inputValue()), before)
         await page.mouse.up()
         await page.mouse.move(x + 24, y)
@@ -50,7 +59,8 @@ test('schaal direct scrollen, slepen en na herladen behouden', { skip: await rea
     await page.mouse.move(box.x + 5, box.y + 10)
     await page.mouse.down()
     await page.mouse.move(box.x + 22, box.y + 10, {steps: 12})
-    assert.equal((await col.boundingBox()).width, colWidth)
+    await page.waitForFunction(() => document.querySelector('input[aria-label="Kolombreedte"]').value === '117')
+    assert.ok((await col.boundingBox()).width > colWidth)
     await page.mouse.up()
     await page.waitForFunction(() => localStorage.getItem('planning-colW-zoom') === '117')
     const newWidth = (await col.boundingBox()).width
@@ -67,5 +77,17 @@ test('schaal direct scrollen, slepen en na herladen behouden', { skip: await rea
     await page.mouse.wheel(0, -96)
     await page.waitForFunction(() => localStorage.getItem('planning-colW-zoom') === '65')
     assert.equal(await height.inputValue(), '84')
+    const touch = await page.context().newCDPSession(page)
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+    for (const [slider, name, key] of [[height, 'Balkhoogte', 'planning-row-zoom'], [width, 'Kolombreedte', 'planning-colW-zoom']]) {
+      const start = Number(await slider.inputValue())
+      const rect = await slider.boundingBox()
+      const point = { x: Math.round(rect.x + 4), y: Math.round(rect.y + rect.height / 2) }
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, x: point.x + 30 }] })
+      await page.waitForFunction(([label, n]) => Number(document.querySelector('input[aria-label="' + label + '"]').value) === n, [name, start + 30])
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await page.waitForFunction(([key, n]) => Number(localStorage.getItem(key)) === n, [key, start + 30])
+    }
   } finally { await browser.close() }
 })

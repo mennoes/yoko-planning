@@ -84,7 +84,7 @@ import { membersWithWorkInWindow, FREELANCER_ACTIVE_DAYS } from '@/lib/freelance
 // Tijdlijn-weergave van één agenda dezelfde rekenkunde gebruikt.
 import {
   NL_MON, NL_DAY, ZOOM_COL_W, ZOOM_COUNT, HISTORY_BACK,
-  buildCols, getMonthGroupsFromCols, weekMonthBands, dateToWeekPx,
+  buildCols, getMonthGroupsFromCols, weekMonthBands, dateToWeekPx, weekendColWidth,
   type Col, type ZoomLevel,
 } from '@/lib/timelineCols'
 
@@ -501,13 +501,14 @@ function WorkloadBreakdown({ member, col, anchor, contributions, capacity, onClo
   )
 }
 
-const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outerR, hasLeave, onToggle, expanded, onBreakdown }: {
+const WorkloadCell = memo(function WorkloadCell({ member, col, total, capacity, cs, or: outerR, hasLeave, onToggle, expanded, onBreakdown }: {
+  member: TeamMember; col: Col
   total: number; capacity: number; hasLeave: boolean
   cs: number; or: number
   /** Klik op de bol klapt de persoon open of dicht. */
-  onToggle?: () => void
+  onToggle: (id: string) => void
   expanded?: boolean
-  onBreakdown?: (anchor: HTMLButtonElement) => void
+  onBreakdown: (selection: { member: TeamMember; col: Col; anchor: HTMLButtonElement }) => void
 }) {
   const pct = capacity > 0 ? total / capacity : 0
 
@@ -522,16 +523,16 @@ const WorkloadCell = memo(function WorkloadCell({ total, capacity, cs, or: outer
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 1, position: 'relative' }}>
       <button
-        onClick={event => { event.stopPropagation(); onToggle?.() }}
+        onClick={event => { event.stopPropagation(); onToggle(member.id) }}
         title={`${hasLeave ? 'Hele werkweek vrij · ' : ''}${expanded ? 'Inklappen' : 'Uitklappen'}`}
         style={{
-          background: 'none', border: 'none', cursor: onToggle ? 'pointer' : 'default',
+          background: 'none', border: 'none', cursor: 'pointer',
           padding: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
         }}>
         <WorkloadCircleSvg pct={pct} cs={cs} or={outerR} hasLeave={hasLeave} />
       </button>
       {total > 0 && <button type="button" aria-haspopup="dialog" aria-label={`${total}u · toon uren per item`} title="Toon uren per item"
-        onClick={event => { event.stopPropagation(); onBreakdown?.(event.currentTarget) }}
+        onClick={event => { event.stopPropagation(); onBreakdown({ member, col, anchor: event.currentTarget }) }}
         style={{ padding: '1px 3px', border: 0, background: 'transparent', cursor: 'pointer', textDecoration: 'none',
           fontSize: cs > 60 ? 12 : 10, fontWeight: 700, color: hasLeave ? FULL_LEAVE_COLOR : pct > 1 ? '#e2445c' : 'var(--text-muted)', lineHeight: 1 }}>
         {total}u
@@ -2786,7 +2787,7 @@ function TimelineBars({ onPlace, onDeadlineChange, memberId, projects, team, col
       // trackpad-swipe bewust enkele pixels achter om renders te beperken;
       // als masker gaf dat een kort flitsend lek onder de naamkolom.
       clipPath: 'inset(0 0 0 var(--planner-scroll-left, 0px))',
-      transition: 'height 380ms cubic-bezier(0.22, 1, 0.36, 1)',
+      transition: 'var(--planning-row-transition, height 380ms cubic-bezier(0.22, 1, 0.36, 1))',
       willChange: 'height, clip-path',
     }}>
       <PlanningDeadlines projects={owned} cols={cols} zoom={zoom} onOpen={onBarClick} onChange={onDeadlineChange}
@@ -4705,15 +4706,14 @@ function Popup({ title, onClose, children, width = 360 }: {
   )
 }
 
-function ScalePicker({ label, symbol, value, min, max, onChange }: {
+function ScalePicker({ label, symbol, value, min, max, onChange, onPreview }: {
   label: string; symbol: string; value: number; min: number; max: number; onChange: (value: number) => void
+  onPreview: (value: number) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const drag = useRef<{ id: number; x: number; level: number } | null>(null)
-  // Preview only this small control while dragging. Applying the scale to the
-  // whole grid rebuilds the timeline and must not block successive pointer events.
-  const [preview, setPreview] = useState<number | null>(null)
-  const shown = preview ?? value
+  const drag = useRef<{ id: number; x: number; level: number; applied: number } | null>(null)
+  const frame = useRef<number | null>(null)
+  const shown = value
   function dragTo(id: number, x: number) {
     const active = drag.current
     if (!active || active.id !== id) return null
@@ -4721,11 +4721,15 @@ function ScalePicker({ label, symbol, value, min, max, onChange }: {
     active.x = x
     return Math.round(active.level)
   }
-  function cancelDrag(id: number) {
-    if (drag.current?.id !== id) return
+  function finishDrag(id: number) {
+    const active = drag.current
+    if (!active || active.id !== id) return
+    if (frame.current !== null) cancelAnimationFrame(frame.current)
+    frame.current = null
     drag.current = null
-    setPreview(null)
+    onChange(Math.round(active.level))
   }
+  useEffect(() => () => { if (frame.current !== null) cancelAnimationFrame(frame.current) }, [])
   useEffect(() => {
     const input = inputRef.current
     if (!input) return
@@ -4761,19 +4765,25 @@ function ScalePicker({ label, symbol, value, min, max, onChange }: {
         e.preventDefault()
         e.currentTarget.focus({ preventScroll: true })
         e.currentTarget.setPointerCapture(e.pointerId)
-        drag.current = { id: e.pointerId, x: e.clientX, level: value }
+        drag.current = { id: e.pointerId, x: e.clientX, level: value, applied: value }
       }}
       onPointerMove={e => {
         const next = dragTo(e.pointerId, e.clientX)
-        if (next !== null) setPreview(next)
+        if (next === null || frame.current !== null || next === drag.current?.applied) return
+        frame.current = requestAnimationFrame(() => {
+          frame.current = null
+          const active = drag.current
+          if (!active || active.applied === Math.round(active.level)) return
+          active.applied = Math.round(active.level)
+          onPreview(active.applied)
+        })
       }}
       onPointerUp={e => {
-        const final = dragTo(e.pointerId, e.clientX)
-        cancelDrag(e.pointerId)
-        if (final !== null && final !== value) onChange(final)
+        dragTo(e.pointerId, e.clientX)
+        finishDrag(e.pointerId)
       }}
-      onLostPointerCapture={e => cancelDrag(e.pointerId)}
-      onPointerCancel={e => cancelDrag(e.pointerId)} />
+      onLostPointerCapture={e => finishDrag(e.pointerId)}
+      onPointerCancel={e => finishDrag(e.pointerId)} />
   </div>
 }
 
@@ -5197,18 +5207,20 @@ export default function PlanningPage() {
     window.addEventListener('mouseup', onUp)
   }
 
-  const [colWZoom, setColWZoom] = useState<number>(() => {
+  const [savedColZoom, setColWZoom] = useState<number>(() => {
     if (typeof window === 'undefined') return 100
     const v = parseFloat(localStorage.getItem('planning-colW-zoom') ?? '100')
     const max = localStorage.getItem('planning-zoom') === 'dag' ? 300 : 550
     return Number.isFinite(v) ? Math.max(50, Math.min(max, v)) : 100
   })
-  useEffect(() => { localStorage.setItem('planning-colW-zoom', String(colWZoom)) }, [colWZoom])
+  const [liveColZoom, setLiveColZoom] = useState<number | null>(null)
+  const colWZoom = liveColZoom ?? savedColZoom
+  useEffect(() => { localStorage.setItem('planning-colW-zoom', String(savedColZoom)) }, [savedColZoom])
   // Verticale zoom: schaalt bar-hoogte (BAR_H), bar-gap en HOUR_H zodat de
   // gebruiker langere events makkelijker leesbaar krijgt. 70 = compact,
   // 100 = standaard, 180 = ruim. Wordt als prop doorgegeven aan
   // TimelineBars/WeekTimeGrid/DraggableBar.
-  const [rowZoomPct, setRowZoomPct] = useState<number>(() => {
+  const [savedRowZoom, setRowZoomPct] = useState<number>(() => {
     if (typeof window === 'undefined') return 70
     // Eenmalige nieuwe compacte standaard. Daarna onthouden we weer gewoon
     // iedere persoonlijke aanpassing.
@@ -5217,9 +5229,11 @@ export default function PlanningPage() {
     return Number.isFinite(v) ? Math.max(70, Math.min(180, v)) : 70
   })
   useEffect(() => {
-    localStorage.setItem('planning-row-zoom', String(rowZoomPct))
+    localStorage.setItem('planning-row-zoom', String(savedRowZoom))
     localStorage.setItem('planning-row-zoom-default-v2', '1')
-  }, [rowZoomPct])
+  }, [savedRowZoom])
+  const [liveRowZoom, setLiveRowZoom] = useState<number | null>(null)
+  const rowZoomPct = liveRowZoom ?? savedRowZoom
   const rowScale = rowZoomPct / 100
   const [hideMeetings, setHideMeetings] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false
@@ -5815,11 +5829,20 @@ export default function PlanningPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoom, colOffset])
 
-  const cols = useMemo(() => buildCols(zoom, baseFrom, colW), [zoom, baseFrom, colW])
+  // Pixel widths change during a swipe; the dates and workload do not.
+  const dateCols = useMemo(() => buildCols(zoom, baseFrom, baseColW), [zoom, baseFrom, baseColW])
+  const cols = useMemo(() => colW === baseColW ? dateCols : dateCols.map(c => ({
+    ...c, widthPx: c.widthPx === baseColW ? colW : weekendColWidth(colW),
+  })), [dateCols, colW, baseColW])
+  const swipeAnchor = useRef<number | null>(null)
 
-  function anchoredColWZoom(updater: (z: number) => number) {
+  function anchoredColWZoom(updater: (z: number) => number, preview = false) {
+    if (zoom === 'maand') return
+    const raw = updater(virtualZoom)
     const el = gridRef.current
-    if (el && typeof window !== 'undefined') {
+    if (swipeAnchor.current !== null && raw !== virtualZoom) {
+      pendingAnchorRef.current = { colIdx: swipeAnchor.current }
+    } else if (el && raw !== virtualZoom) {
       // Anker op de eerste zichtbare kolom (= de week-kolom direct
       // naast de naam van de gebruiker). Bewaren als COLUMN-INDEX zodat
       // 't ook werkt na zoom-level switch waar colW én aantal cols
@@ -5830,30 +5853,30 @@ export default function PlanningPage() {
         const width = cols[i].widthPx
         if (left < width) {
           pendingAnchorRef.current = { colIdx: i + left / width }
+          if (preview) swipeAnchor.current = pendingAnchorRef.current.colIdx
           break
         }
         left -= width
       }
     }
-    if (zoom === 'maand') {
-      // In maand-zoom werkt de slider niet — gebruik de dropdown om
-      // terug te schakelen naar week of dag.
-      return
+    if (!preview) {
+      swipeAnchor.current = null
+      setLiveColZoom(null)
     }
+    const applyZoom = preview ? setLiveColZoom : setColWZoom
     // GEEN auto-switch tussen zoom-niveaus meer. De slider clampt binnen
     // het huidige niveau — voor niveau-switch gebruikt de user het
     // dropdown-menu. Voorheen kroop de zoom stiekem van Overzicht naar
     // Week-view (of andersom) via de slider, wat onvoorspelbaar voelde.
-    const raw = updater(virtualZoom)
     if (zoom === 'week') {
       // Slider-range in week-zoom: [VIRTUAL_MIN, WEEK_ZOOM_MAX] — ruimer
       // dan vroeger zodat een week-kolom flink groot kan worden getoond.
       const clamped = Math.max(VIRTUAL_MIN, Math.min(WEEK_ZOOM_MAX, raw))
-      setColWZoom(Math.max(50, Math.min(WEEK_ZOOM_MAX, clamped)))
+      applyZoom(Math.max(50, Math.min(WEEK_ZOOM_MAX, clamped)))
     } else {
       // Slider-range in dag-zoom: [VIRTUAL_CROSS, VIRTUAL_MAX].
       const clamped = Math.max(VIRTUAL_CROSS, Math.min(VIRTUAL_MAX, raw))
-      setColWZoom(Math.max(50, Math.min(300, clamped - 250)))
+      applyZoom(Math.max(50, Math.min(300, clamped - 250)))
     }
   }
 
@@ -5930,18 +5953,18 @@ export default function PlanningPage() {
   )
 
   const contributionsByCell = useMemo(
-    () => contributionsPerCell(team, cols, effectiveProjects, loadCategoryOverrides()),
-    [effectiveProjects, team, cols, categoryRevision],
+    () => contributionsPerCell(team, dateCols, effectiveProjects, loadCategoryOverrides()),
+    [effectiveProjects, team, dateCols, categoryRevision],
   )
   const contributionsFor = (memberId: string, col: Col) =>
     contributionsByCell.get(`${memberId}\u0000${col.key}`) ?? []
 
   const freeWeeks = useMemo(() => {
     const result = new Set<string>()
-    if (zoom === 'maand' || !cols.length) return result
+    if (zoom === 'maand' || !dateCols.length) return result
     // In dagzoom kan het zichtbare raster halverwege een week beginnen.
     // Gebruik volledige weken uit dezelfde projecten, nooit een deels zichtbare week.
-    const weeks = zoom === 'week' ? cols : Array.from(new Map(cols.map(c => {
+    const weeks = zoom === 'week' ? dateCols : Array.from(new Map(dateCols.map(c => {
       const rangeStart = getWeekStart(c.rangeStart)
       const rangeEnd = new Date(rangeStart); rangeEnd.setDate(rangeStart.getDate() + 6); rangeEnd.setHours(23, 59, 59, 999)
       const key = localIso(rangeStart)
@@ -5955,7 +5978,7 @@ export default function PlanningPage() {
       if (rows && isFullLeaveWeek(week.rangeStart, m.weeklyCapacity, rows)) result.add(`${m.id}:${localIso(week.rangeStart)}`)
     }
     return result
-  }, [zoom, cols, contributionsByCell, team, effectiveProjects])
+  }, [zoom, dateCols, contributionsByCell, team, effectiveProjects])
 
   // Capacity in the right unit per zoom
   function colCapacity(weeklyCapacity: number, memberId?: string): number {
@@ -5976,9 +5999,9 @@ export default function PlanningPage() {
     return weeklyCapacity
   }
 
-  function toggleExpand(id: string) {
+  const toggleExpand = useCallback((id: string) => {
     setExpanded(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
-  }
+  }, [])
   function updateCapacity(memberId: string, capacity: number) {
     setTeam(prev => prev.map(m => m.id === memberId ? { ...m, weeklyCapacity: capacity } : m))
     // Cache lokaal én pushen naar Supabase zodat andere devices het oppikken.
@@ -6531,15 +6554,17 @@ export default function PlanningPage() {
   const todayLabel = today.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })
   const scaleToolbar = (
     <div role="group" aria-label="Schaal van de planning" style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', minWidth: 0 }}>
-      <ScalePicker label="Balkhoogte" symbol="↕" value={rowZoomPct} min={70} max={180} onChange={setRowZoomPct} />
+      <ScalePicker label="Balkhoogte" symbol="↕" value={rowZoomPct} min={70} max={180}
+        onPreview={setLiveRowZoom} onChange={v => { setRowZoomPct(v); setLiveRowZoom(null) }} />
       {zoom !== 'maand' && <ScalePicker label="Kolombreedte" symbol="↔" value={colWZoom}
         min={50} max={zoom === 'week' ? WEEK_ZOOM_MAX : 300}
+        onPreview={v => anchoredColWZoom(() => zoom === 'week' ? v : v + VIRTUAL_CROSS - 50, true)}
         onChange={v => anchoredColWZoom(() => zoom === 'week' ? v : v + VIRTUAL_CROSS - 50)} />}
     </div>
   )
 
   return (
-    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <div className={liveRowZoom !== null ? scaleStyle.resizingRows : undefined} style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
 
       {hoursSelection && <WorkloadBreakdown key={`${hoursSelection.member.id}:${hoursSelection.col.key}`}
         member={hoursSelection.member} col={hoursSelection.col} anchor={hoursSelection.anchor}
@@ -7308,7 +7333,7 @@ export default function PlanningPage() {
                   <div style={{ display: 'flex', borderBottom: '1px solid var(--border-light)' }}>
                     <div style={{ width: nameW + namePad, flexShrink: 0, position: 'sticky', left: 0, zIndex: 20,
                       background: stickyBg, borderRight: '1px solid var(--border-light)' }} />
-                    {cols.map(col => {
+                    {cols.map((col, index) => {
                       const contribs = contributionsFor(m.id, col)
                       const total    = contributionTotal(contribs)
                       const isWeekStart = col.rangeStart.getDay() === 1
@@ -7331,8 +7356,8 @@ export default function PlanningPage() {
                             padding: 2,
                             background: col.isCurrent ? 'var(--accent-light)' : 'transparent', position: 'relative',
                             cursor: 'cell' }}>
-                          <WorkloadCell total={total} hasLeave={total > 0 && freeWeeks.has(`${m.id}:${localIso(getWeekStart(col.rangeStart))}`)} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={() => toggleExpand(m.id)} expanded={isExp}
-                            onBreakdown={anchor => setHoursSelection({ member: m, col, anchor })} />
+                          <WorkloadCell member={m} col={dateCols[index]} total={total} hasLeave={total > 0 && freeWeeks.has(`${m.id}:${localIso(getWeekStart(col.rangeStart))}`)} capacity={cap} cs={Math.round(cs * 0.7)} or={Math.round(or * 0.7)} onToggle={toggleExpand} expanded={isExp}
+                            onBreakdown={setHoursSelection} />
                         </div>
                       )
                     })}
@@ -7621,7 +7646,7 @@ export default function PlanningPage() {
                   </div>
 
                   {/* Week/day/month cells */}
-                  {cols.map(col => {
+                  {cols.map((col, index) => {
                     const contribs = contributionsFor(member.id, col)
                     const total    = contributionTotal(contribs)
                     // In Overzicht-zoom is een 'kolom' een hele week, dus
@@ -7638,8 +7663,8 @@ export default function PlanningPage() {
                         borderLeft: isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
                         padding: 2,
                         background: col.isCurrent ? 'var(--accent-light)' : weekend ? 'var(--weekend-bg)' : 'transparent', position: 'relative' }}>
-                        <WorkloadCell total={total} hasLeave={freeWeeks.has(`${member.id}:${localIso(col.rangeStart)}`)} capacity={cap} cs={cs} or={or} onToggle={() => toggleExpand(member.id)} expanded={isExp}
-                          onBreakdown={anchor => setHoursSelection({ member, col, anchor })} />
+                        <WorkloadCell member={member} col={dateCols[index]} total={total} hasLeave={freeWeeks.has(`${member.id}:${localIso(col.rangeStart)}`)} capacity={cap} cs={cs} or={or} onToggle={toggleExpand} expanded={isExp}
+                          onBreakdown={setHoursSelection} />
                       </div>
                     )
                   })}

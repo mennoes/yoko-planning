@@ -21,7 +21,7 @@ test('the cell and its item breakdown use the same contributions and total', () 
   assert.match(planning, /const total = contributionTotal\(contributions\)/)
   assert.match(planning, /const total\s*= contributionTotal\(contribs\)/)
   assert.match(planning, /popover="auto"/)
-  assert.match(planning, /onBreakdown\?\.\(event\.currentTarget\)/)
+  assert.match(planning, /onBreakdown\(\{ member, col, anchor: event\.currentTarget \}\)/)
   assert.match(planning, /onOpenItem=\{project => \{ setHoursSelection\(null\); openDetail\(project\) \}\}/)
 })
 
