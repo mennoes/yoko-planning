@@ -6,7 +6,6 @@ import { AccountCard } from '@/components/AccountCard'
 import { AccountGroups } from '@/components/AccountGroups'
 import { useState, useEffect } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
-import { IconKey } from '@/components/Icon'
 import { useProfile } from '@/components/ProfileContext'
 import { useUndo } from '@/components/UndoContext'
 import { requiresAuth, supabase } from '@/lib/supabase'
@@ -120,7 +119,7 @@ export default function AccountsPage() {
     return (
       <div style={{ maxWidth: 1400, padding: '48px 36px' }}>
         <h1 style={{ fontSize: 36, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 28px', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <IconKey size={32} />Accounts
+          Accounts
         </h1>
         <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>Laden…</p>
       </div>
@@ -136,7 +135,7 @@ export default function AccountsPage() {
     return (
       <div style={{ maxWidth: 1400, padding: '48px 36px' }}>
         <h1 style={{ fontSize: 36, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 28px', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <IconKey size={32} />Accounts
+          Accounts
         </h1>
         <div style={{ padding: '32px 28px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12, color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6 }}>
           <p style={{ margin: '0 0 16px' }}>
@@ -171,12 +170,12 @@ export default function AccountsPage() {
     )
   }
 
-  return <div style={{ padding: '28px 28px', maxWidth: 1600, margin: '0 auto' }}>
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
-      <h1 style={{ margin: 0, fontSize: 28, display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-primary)' }}><IconKey size={24} />Accounts</h1>
+  return <div style={{ padding: '28px clamp(14px, 2vw, 28px)', maxWidth: 1600, margin: '0 auto' }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
+      <h1 style={{ margin: 0, fontSize: 28, display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-primary)' }}>Accounts</h1>
       <div style={{display:'flex',gap:8}}>
-      {manageAccess&&<button onClick={()=>setAccessOpen(!accessOpen)} aria-expanded={accessOpen} style={{border:'1px solid var(--border)',borderRadius:8,padding:'8px 12px',background:'var(--bg-card)',color:'var(--text-primary)',fontSize:12,cursor:'pointer'}}>Toegang beheren</button>}
-      <button onClick={addRow} style={{ border: 0, borderRadius: 8, padding: '8px 12px', background: 'var(--accent)', color: '#171717', fontSize: 12, fontWeight: 650, cursor: 'pointer' }}>+ Account</button></div>
+      {manageAccess&&<button onClick={()=>setAccessOpen(!accessOpen)} aria-expanded={accessOpen} style={{border:'1px solid var(--border)',borderRadius:0,padding:'8px 12px',background:'var(--bg-card)',color:'var(--text-primary)',fontSize:14,cursor:'pointer'}}>Toegang beheren</button>}
+      <button onClick={addRow} style={{ border: 0, borderRadius: 0, padding: '8px 12px', background: 'var(--accent)', color: '#171717', fontSize: 14, fontWeight: 650, cursor: 'pointer' }}>+ Account</button></div>
     </div>
     {manageAccess&&accessOpen&&<AccountAccessPanel/>}
     <AccountGroups accounts={accounts} renderCard={(account,handle,categoryPicker) => <AccountCard account={account} handle={handle} categoryPicker={categoryPicker} onSave={saveAccount} onDelete={() => deleteRow(account.id)} />} />
