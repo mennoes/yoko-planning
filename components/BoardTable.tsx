@@ -5983,23 +5983,25 @@ function BulkActionBar({ count, color, groups, selectedOwners, onClear, onDelete
   const [est,     setEst]     = useState('')
   const [echt,    setEcht]    = useState('')
 
+  const closeMenu = () => setOpen('')
   return (
-    <div style={{
+    <div role="group" aria-label="Selectieacties" style={{
       position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)',
       zIndex: 200,
       background: 'var(--bg-card)', border: '1px solid var(--border)',
       borderRadius: 12, padding: '8px 10px',
       display: 'flex', alignItems: 'center', gap: 8,
       boxShadow: '0 14px 40px rgba(0,0,0,0.35)',
-      maxWidth: '94vw', flexWrap: 'wrap',
+      width: 'max-content', maxWidth: 'calc(100vw - 24px)', boxSizing: 'border-box',
     }}>
-      <span style={{ padding: '4px 10px', borderRadius: 8, background: color + '22', color, fontSize: 12.5, fontWeight: 700 }}>
-        {count} geselecteerd
-      </span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', minWidth: 0,
+        whiteSpace: 'nowrap', scrollbarWidth: 'thin', overscrollBehaviorX: 'contain' }}>
+        <span style={{ padding: '4px 10px', borderRadius: 8, background: color + '22', color, fontSize: 12.5, fontWeight: 700 }}>
+          {count} geselecteerd
+        </span>
 
-      <div style={{ position: 'relative' }}>
-        <button onClick={() => toggle('status')} style={barBtn}>Status…</button>
-        {open === 'status' && (
+        <BulkMenu label="Status…" open={open === 'status'}
+          onToggle={() => toggle('status')} onClose={closeMenu}>
           <div style={popoverStyle}>
             {STATUS_OPTIONS.filter(o => o.label).map(s => (
               <button key={s.label} onClick={() => { onUpdate({ status: s.label }); setOpen('') }}
@@ -6010,15 +6012,15 @@ function BulkActionBar({ count, color, groups, selectedOwners, onClear, onDelete
             <button onClick={() => { onUpdate({ status: '' }); setOpen('') }}
               style={{ ...popoverItem, color: 'var(--text-muted)' }}>Wis status</button>
           </div>
-        )}
-      </div>
+        </BulkMenu>
 
-      <OwnersCell value={selectedOwners} triggerLabel="Owners wijzigen" avatarSize={24}
-        onChange={ownerIds => onUpdate({ ownerIds })} />
+        <div style={{ flex: 'none', width: 'max-content' }}>
+          <OwnersCell value={selectedOwners} triggerLabel="Owners wijzigen" avatarSize={24}
+            onChange={ownerIds => onUpdate({ ownerIds })} />
+        </div>
 
-      <div style={{ position: 'relative' }}>
-        <button onClick={() => toggle('timeline')} style={barBtn}>Timeline…</button>
-        {open === 'timeline' && (
+        <BulkMenu label="Timeline…" open={open === 'timeline'}
+          onToggle={() => toggle('timeline')} onClose={closeMenu}>
           <div style={{ ...popoverStyle, padding: 10, minWidth: 220 }}>
             <label style={popoverLabel}>Van
               <DatumVeld value={tlStart} ariaLabel="Startdatum" onChange={v => setTlStart(v ?? '')} style={popoverInput} />
@@ -6038,12 +6040,10 @@ function BulkActionBar({ count, color, groups, selectedOwners, onClear, onDelete
               </button>
             </div>
           </div>
-        )}
-      </div>
+        </BulkMenu>
 
-      <div style={{ position: 'relative' }}>
-        <button onClick={() => toggle('deadline')} style={barBtn}>Deadline…</button>
-        {open === 'deadline' && (
+        <BulkMenu label="Deadline…" open={open === 'deadline'}
+          onToggle={() => toggle('deadline')} onClose={closeMenu}>
           <div style={{ ...popoverStyle, padding: 10, minWidth: 200 }}>
             <label style={popoverLabel}>Datum
               <DatumVeld deadlineOnly value={deadln} ariaLabel="Deadline" onChange={v => setDeadln(v ?? '')} style={popoverInput} />
@@ -6060,12 +6060,10 @@ function BulkActionBar({ count, color, groups, selectedOwners, onClear, onDelete
               </button>
             </div>
           </div>
-        )}
-      </div>
+        </BulkMenu>
 
-      <div style={{ position: 'relative' }}>
-        <button onClick={() => toggle('est')} style={barBtn}>Est tijd…</button>
-        {open === 'est' && (
+        <BulkMenu label="Est tijd…" open={open === 'est'}
+          onToggle={() => toggle('est')} onClose={closeMenu}>
           <div style={{ ...popoverStyle, padding: 10, minWidth: 180 }}>
             <label style={popoverLabel}>Uur
               <input type="number" step="0.5" min="0" value={est} onChange={e => setEst(e.target.value)} style={popoverInput} />
@@ -6076,12 +6074,10 @@ function BulkActionBar({ count, color, groups, selectedOwners, onClear, onDelete
               Toepassen
             </button>
           </div>
-        )}
-      </div>
+        </BulkMenu>
 
-      <div style={{ position: 'relative' }}>
-        <button onClick={() => toggle('echt')} style={barBtn}>Echt gewerkt…</button>
-        {open === 'echt' && (
+        <BulkMenu label="Echt gewerkt…" open={open === 'echt'}
+          onToggle={() => toggle('echt')} onClose={closeMenu}>
           <div style={{ ...popoverStyle, padding: 10, minWidth: 180 }}>
             <label style={popoverLabel}>Uur
               <input type="number" step="0.5" min="0" value={echt} onChange={e => setEcht(e.target.value)} style={popoverInput} />
@@ -6092,12 +6088,10 @@ function BulkActionBar({ count, color, groups, selectedOwners, onClear, onDelete
               Toepassen
             </button>
           </div>
-        )}
-      </div>
+        </BulkMenu>
 
-      <div style={{ position: 'relative' }}>
-        <button disabled={movingBoard} onClick={() => toggle('move')} style={barBtn}>{movingBoard ? 'Verplaatsen…' : 'Verplaats…'}</button>
-        {open === 'move' && (
+        <BulkMenu label={movingBoard ? 'Verplaatsen…' : 'Verplaats…'} disabled={movingBoard} open={open === 'move'}
+          onToggle={() => toggle('move')} onClose={closeMenu}>
           <div style={popoverStyle}>
             {groups.map(g => (
               <button key={g.id} onClick={() => { onMoveTo(g.id); setOpen('') }}
@@ -6113,14 +6107,26 @@ function BulkActionBar({ count, color, groups, selectedOwners, onClear, onDelete
               }}>{b.name}</button>
             ))}
           </div>
-        )}
+        </BulkMenu>
+
+        <button onClick={onDelete} style={{ ...barBtn, color: '#C4453A', fontWeight: 700 }}>Verwijder</button>
       </div>
 
-      <button onClick={onDelete} style={{ ...barBtn, color: '#C4453A', fontWeight: 700 }}>Verwijder</button>
-
-      <button onClick={onClear} style={{ ...barBtn, color: 'var(--text-muted)' }} title="Selectie wissen">×</button>
+      <button onClick={onClear} style={{ ...barBtn, flex: 'none', color: 'var(--text-muted)' }} title="Selectie wissen" aria-label="Selectie wissen">×</button>
     </div>
   )
+}
+
+// Render above the scrolling action strip, so its overflow never clips a menu.
+function BulkMenu({ label, open, onToggle, onClose, disabled, children }: {
+  label: string; open: boolean; onToggle: () => void; onClose: () => void
+  disabled?: boolean; children: ReactNode
+}) {
+  const anchor = useRef<HTMLButtonElement>(null)
+  return <>
+    <button ref={anchor} type="button" disabled={disabled} onClick={onToggle} aria-expanded={open} style={barBtn}>{label}</button>
+    {open && <PortalDropdown anchor={anchor} onClose={onClose}>{children}</PortalDropdown>}
+  </>
 }
 
 const popoverLabel: React.CSSProperties = {
@@ -6136,11 +6142,11 @@ const popoverInput: React.CSSProperties = {
 
 const barBtn: React.CSSProperties = {
   background: 'transparent', border: '1px solid var(--border-light)',
-  borderRadius: 7, padding: '6px 11px', fontSize: 12.5, fontWeight: 600,
+  borderRadius: 7, padding: '6px 9px', fontSize: 12.5, fontWeight: 600,
   color: 'var(--text-secondary)', cursor: 'pointer',
 }
 const popoverStyle: React.CSSProperties = {
-  position: 'absolute', bottom: '100%', left: 0, marginBottom: 6,
+  maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100dvh - 90px)', overflowY: 'auto',
   background: 'var(--bg-card)', border: '1px solid var(--border)',
   borderRadius: 8, padding: 4, minWidth: 160,
   boxShadow: '0 10px 30px rgba(0,0,0,0.35)',
