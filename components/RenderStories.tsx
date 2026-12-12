@@ -7,7 +7,7 @@ import { studio } from '@/lib/studioClient'
 import { supabase } from '@/lib/supabase'
 import { exportStories, projectPosts, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
-import { StoryPreview } from './StoryPreview'
+import { StoryPreview, StorySpinner } from './StoryPreview'
 import { addRenderComment, applaudPost, loadCommentsFor, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
 import { useRouter } from 'next/navigation'
 import css from './renderStories.module.css'
@@ -22,14 +22,19 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const [applause, setApplause] = useState<string[]>([])
   const [sending, setSending] = useState(false)
   const [actionError, setActionError] = useState('')
-  const [manual, setFiles] = useState<ExportFile[]>([])
+  const [manual, setFiles] = useState<ExportFile[] | null>(null)
+  const [checked,setChecked]=useState(false)
   const [automatic,setAutomatic]=useState(false)
-  const [extra,setExtra]=useState<(ExportFile & {proof:string})[]>([])
+  const [extra,setExtra]=useState<(ExportFile & {proof:string})[] | null>(null)
   const proofs=useRef(new Map<string,string>())
-  const files=useMemo(()=>automatic?[...manual,...extra]:manual,[manual,extra,automatic])
+  const files=useMemo(()=>automatic?[...(manual??[]),...(extra??[])]:manual??[],[manual,extra,automatic])
   const [older,setOlder]=useState<ExportFile[]>([])
   const [token, setToken] = useState<string | null>(null)
-  const [notice, setNotice] = useState('')
+  const [statusError,setStatusError]=useState(false)
+  const [feedError,setFeedError]=useState(false)
+  const [scanError,setScanError]=useState(false)
+  const notice=statusError?'Studioverhalen niet opgehaald.':feedError?'Dropbox is nu niet bereikbaar.':
+    automatic && scanError?'Nieuwe projectmappen niet gecontroleerd.':''
   const [selected, select] = useState<string | null>(null)
   const [reload, retry] = useState(0)
   const [preparedFor, setPreparedFor] = useState('')
@@ -46,7 +51,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     ? (await studio('stream',{id:key,proof:proofs.current.get(key)??manualProofs.current.get(key)},signal)).link : streamUrl(token,key,signal)) : null,[token,reload])
   useEffect(()=>()=>cache?.clear(),[cache])
   useEffect(() => {
-    if(!supabase){setToken(renderToken(viewer));return}
+    if(!supabase){setToken(renderToken(viewer));setChecked(true);return}
     const ac=new AbortController()
     async function check(){
       if(document.hidden)return
@@ -55,11 +60,12 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         if(ac.signal.aborted)return
         setAdmin(status.admin)
         setAutomatic(status.automatic)
-        if(!status.automatic){setExtra([]);proofs.current.clear()}
+        if(!status.automatic){setExtra(null);proofs.current.clear()}
+        setChecked(true)
         setToken(status.connected?'studio':null)
         if(!status.connected){setFiles([]);setOlder([])}
-        setNotice('')
-      }catch{if(!ac.signal.aborted)setNotice('Studioverhalen niet opgehaald.')}
+        setStatusError(false)
+      }catch{if(!ac.signal.aborted)setStatusError(true)}
     }
     void check()
     const timer=setInterval(check,300000)
@@ -80,13 +86,13 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         if(ac.signal.aborted)return
         if(feed)manualProofs.current=new Map(feed.files.map(f=>[f.id,f.proof]))
         const found = feed ? feed.files : await recentExports(feedSession!, ac.signal, first=>{
-          if (!ac.signal.aborted && first.length) setFiles(previous=>previous.length?previous:first)
+          if (!ac.signal.aborted && first.length) setFiles(previous=>previous?.length?previous:first)
         })
-        if (!ac.signal.aborted) { setFiles(found); setNotice('') }
+        if (!ac.signal.aborted) { setFiles(found); setFeedError(false) }
       } catch (e) {
         if (ac.signal.aborted) return
         if (e instanceof Error && e.message === 'unlinked') { setFiles([]); setOlder([]); setToken(null) }
-        else setNotice('Dropbox is nu niet bereikbaar.')
+        else setFeedError(true)
       } finally { running = false }
     }
     void update()
@@ -106,7 +112,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         if(ac.signal.aborted)return
         proofs.current=new Map(result.files.map(f=>[f.id,f.proof]))
         setExtra(result.files)
-      }catch{if(!ac.signal.aborted)setNotice('Nieuwe projectmappen niet gecontroleerd.')}
+        setScanError(false)
+      }catch{if(!ac.signal.aborted)setScanError(true)}
       finally{running=false}
     }
     void update()
@@ -179,7 +186,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     : p.start && p.start <= today && p.end && p.end >= today)
     .sort((a,b) => Number(a.done) - Number(b.done) || (b.start ?? '').localeCompare(a.start ?? '')).slice(0,8), [projects, today, from])
   const j = Math.max(0, working.findIndex(p => JSON.stringify([p.board,p.itemId]) === selected))
-  const fallback = !posts.length ? working[j] : undefined
+  const loading=!story && !notice && (!checked || (token && (manual===null || (automatic && extra===null))))
+  const fallback = !story && !loading && !notice ? working[j] : undefined
   const id = story?.fileId
   const strip=useRef<HTMLDivElement>(null)
   const slides=useMemo(()=>posts.flatMap(p=>p.renders.map(render=>({render,project:p.key}))),[posts])
@@ -213,7 +221,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   },[storyKey,post?.renders.length])
   const projectRail=useRef<HTMLDivElement>(null)
   const choices=posts.length ? posts.map(p=>({key:p.key,name:p.renders[0].project}))
-    : working.map(p=>({key:JSON.stringify([p.board,p.itemId]),name:p.project}))
+    : fallback ? working.map(p=>({key:JSON.stringify([p.board,p.itemId]),name:p.project})) : []
   const activeIndex=post ? i : j
   const activeKey=choices[activeIndex]?.key
   useLayoutEffect(()=>{
@@ -262,6 +270,11 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     } catch { setActionError('Het concept kon niet worden geopend. Probeer het opnieuw.') }
   }
   const names = story?.owners.map(id => allMembers.find(m => m.id === id)?.name || id).join(' · ')
+  if(loading)return <section className={css.card} aria-label="Studio stories" aria-busy="true">
+    <header className={css.pending}><h2>Studio stories</h2></header>
+    <div className={css.stage}><StorySpinner /></div>
+    <div className={css.pendingCaption} aria-hidden="true"/>
+  </section>
   return <section className={css.card} aria-label="Studio stories" aria-roledescription="carrousel">
     {choices.length>1 && <div className={css.nav} role="group" aria-label="Projecten">
       {projectArrow(-1)}
@@ -395,7 +408,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       <small>Uit de planning · geen renderpreview</small>
     </div> : <div className={css.empty}><strong>Laatste exports</strong><p>{token ? 'Nog geen recente exports gevonden die eenduidig bij een planningitem horen.' : 'Hier verschijnen de nieuwste renders uit de projectmappen, met het team dat eraan werkt.'}</p></div>}
     {(notice || (admin && !token)) && <footer>
-      {notice && <button onClick={() => {setPreparedFor('');retry(n => n + 1)}}>Opnieuw</button>}
+      {notice && <button onClick={() => {setStatusError(false);setFeedError(false);setScanError(false);setPreparedFor('');retry(n => n + 1)}}>Opnieuw</button>}
       {admin && !token && <a href="/dropbox/stories">Dropbox koppelen voor de studio</a>}
     </footer>}{(notice || actionError) && <small role="status">{actionError || notice}</small>}
   </section>

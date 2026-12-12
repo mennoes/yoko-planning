@@ -4,12 +4,17 @@ import type { RenderStory } from '@/lib/renderStories'
 import type { storyPreviewCache } from '@/lib/storyPreviewCache'
 import css from './renderStories.module.css'
 
+export function StorySpinner(){
+  return <span className={css.loading} role="status" aria-label="Studio stories laden"/>
+}
+
 export function StoryPreview({story,active,cache,onReady,onEnd}:{
   story: RenderStory; active:boolean; cache:ReturnType<typeof storyPreviewCache>|null;
   onReady:(key:string)=>void; onEnd:()=>void
 }) {
   const [url,setUrl] = useState('')
   const [failed,fail] = useState(false)
+  const [ready,setReady]=useState(false)
   const [paused,setPaused]=useState(true)
   const [muted,setMuted]=useState(true)
   const [progress,setProgress]=useState(0)
@@ -30,8 +35,10 @@ export function StoryPreview({story,active,cache,onReady,onEnd}:{
     if (el && src && !failed) void el.play().catch(()=>setPaused(true))
   },[active,src,story.key,onReady,failed])
   if (failed) return active ? <a href={story.link} rel="noreferrer" target="_blank">Bekijk de export in Dropbox ↗</a> : null
-  if (!src) return active ? <span className={css.loading} role="status" aria-label="Preview laden"/> : null
-  if (story.kind==='image') return <img ref={image} src={src} alt={story.title} decoding="async" onLoad={()=>{if(active)onReady(story.key)}} onError={()=>fail(true)} />
+  const spinner=active && !ready && <StorySpinner />
+  if (!src) return spinner
+  function loaded(){setReady(true);if(active)onReady(story.key)}
+  if (story.kind==='image') return <>{spinner}<img ref={image} src={src} alt={story.title} decoding="async" onLoad={loaded} onError={()=>fail(true)} /></>
   function toggle(){
     const el=video.current
     if(!el || !active)return
@@ -43,10 +50,11 @@ export function StoryPreview({story,active,cache,onReady,onEnd}:{
       onPlay={()=>setPaused(false)} onPause={()=>setPaused(true)}
       onTimeUpdate={({currentTarget:v})=>setProgress(v.duration?v.currentTime/v.duration:0)}
       onLoadedMetadata={e=>{if (!e.currentTarget.videoWidth) fail(true)}}
-      onLoadedData={()=>{if(active)onReady(story.key)}} onEnded={()=>{if(active)onEnd()}} onError={()=>fail(true)} />
+      onLoadedData={loaded} onPlaying={loaded} onEnded={()=>{if(active)onEnd()}} onError={()=>fail(true)} />
+    {spinner}
     {active && <>
       <button className={css.play} aria-label={paused?'Afspelen':'Pauzeren'} onClick={toggle}>
-        {paused && <span>▶</span>}
+        {paused && ready && <span>▶</span>}
       </button>
       <div className={css.tools}>
         <button aria-label={muted?'Geluid aan':'Geluid uit'} onClick={()=>setMuted(!muted)}>
