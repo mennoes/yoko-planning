@@ -8,6 +8,10 @@ const exports = {}
 runInNewContext(js,{exports,URL})
 const project = {project:'Documentaire: Dolfijnen Marineland', board:'studio', itemId:'a',owners:['m'],done:false}
 const file = {id:'id:test',path_display:'/Documentaire/04 Marineland/03 Exports/client/v01.mp4',name:'v01.mp4',server_modified:'2026-12-10T12:23:44Z'}
+test('korte versielabels verzinnen geen nummer voor 9x16 of een aflevering',()=>{
+  for(const [name,label] of [['Graphic v03.mp4','v03'],['PRE version-02.mp4','v02'],['cut versie 2.1.mp4','v2.1'],['PRE main 9x16 pre.mp4','PRE main 9x16 pre.mp4'],['S05 E10.mov','S05 E10.mov']])
+    assert.equal(exports.shortRenderLabel(name),label)
+})
 test('recente echte export in geneste exportmap hoort bij het unieke planningitem',()=>{
   const [s]=exports.exportStories([file],[project])
   assert.equal(s.itemId,'a'); assert.equal(s.attached,Date.parse(file.server_modified)); assert.equal(s.title,'v01.mp4')

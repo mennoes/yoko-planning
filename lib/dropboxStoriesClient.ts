@@ -44,7 +44,7 @@ async function rpc(token: string, method: string, body: unknown, signal: AbortSi
   if (!res.ok) throw new Error(res.status === 401 ? 'expired' : 'failed')
   return res.json()
 }
-export async function recentExports(token: string, signal: AbortSignal): Promise<ExportFile[]> {
+export async function recentExports(token: string, signal: AbortSignal, firstVideos?: (files:ExportFile[])=>void): Promise<ExportFile[]> {
   // Search actual files by recency, not modification dates of their parent
   // folders (which would miss a fresh version deep in a long-running project).
   const batches = await Promise.all(['mp4','mov','png','jpg','webm','jpeg','webp','m4v'].map(async ext => {
@@ -58,6 +58,7 @@ export async function recentExports(token: string, signal: AbortSignal): Promise
           id: f.id, name: f.name, path_display: f.path_display, server_modified: f.server_modified,
         })
       }
+      if (ext==='mp4' && page===0 && !signal.aborted) firstVideos?.(files.filter(f=>Date.parse(f.server_modified)>=Date.now()-30*86400000))
       if (!response.has_more || !response.cursor || page === 2 || (files.length && Date.parse(files[files.length - 1].server_modified) < Date.now() - 30 * 86400000)) break
       response = await rpc(token, 'search/continue_v2', { cursor: response.cursor }, signal)
     }

@@ -3,7 +3,9 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useTeam } from './TeamContext'
 import { UserAvatar } from './UserAvatar'
 import { connectDropbox, disconnectDropbox, dropboxConfigured, recentExports, renderToken, streamUrl } from '@/lib/dropboxStoriesClient'
-import { exportStories, projectPosts, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
+import { exportStories, projectPosts, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
+import { storyPreviewCache } from '@/lib/storyPreviewCache'
+import { StoryPreview } from './StoryPreview'
 import { applaudPost, loadCommentsFor, onCommentsUpdate } from '@/lib/commentsStore'
 import { useRouter } from 'next/navigation'
 import css from './renderStories.module.css'
@@ -21,8 +23,16 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const [notice, setNotice] = useState('')
   const [selected, select] = useState<string | null>(null)
   const [reload, retry] = useState(0)
-  const [media, setMedia] = useState<{ key: string; src: string } | null>(null)
-  const [broken, setBroken] = useState<string | null>(null)
+  const [preparedFor, setPreparedFor] = useState('')
+  const [allowWarm,setAllowWarm] = useState(false)
+  useEffect(()=>{
+    const connection=(navigator as Navigator & {connection?:EventTarget & {saveData?:boolean;effectiveType?:string}}).connection
+    const check=()=>setAllowWarm(!document.hidden && !connection?.saveData && !['2g','slow-2g'].includes(connection?.effectiveType || ''))
+    check(); document.addEventListener('visibilitychange',check); connection?.addEventListener('change',check)
+    return ()=>{document.removeEventListener('visibilitychange',check);connection?.removeEventListener('change',check)}
+  },[])
+  const cache=useMemo(()=>token ? storyPreviewCache((key,signal)=>streamUrl(token,key,signal)) : null,[token,reload])
+  useEffect(()=>()=>cache?.clear(),[cache])
   const start = useRef<{x: number; y: number} | null>(null)
   useEffect(() => { setToken(renderToken(viewer)) }, [viewer])
   useEffect(() => {
@@ -33,7 +43,9 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       if (running || document.hidden) return
       running = true
       try {
-        const found = await recentExports(token!, ac.signal)
+        const found = await recentExports(token!, ac.signal, first=>{
+          if (!ac.signal.aborted && first.length) setFiles(previous=>previous.length?previous:first)
+        })
         if (!ac.signal.aborted) { setFiles(found); setNotice('') }
       } catch (e) {
         if (ac.signal.aborted) return
@@ -51,6 +63,13 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const post = posts[i]
   const n = Math.max(0, post?.renders.findIndex(r => r.key === clipKey) ?? 0)
   const story = post?.renders[n]
+  // Keep the visible clip when later search pages (or a refresh) arrive.
+  const postKey = post?.key
+  const storyKey = story?.key
+  useEffect(()=>{
+    if(postKey) select(current=>current ?? postKey)
+    if(storyKey) selectClip(current=>current || storyKey)
+  },[postKey,storyKey])
   const context = post ? 'studio-story:' + post.key : ''
   useEffect(() => {
     const refresh = () => setApplause(loadCommentsFor(context).flatMap(c => c.thread[0]?.authorId || []))
@@ -65,13 +84,14 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const j = Math.max(0, working.findIndex(p => JSON.stringify([p.board,p.itemId]) === selected))
   const fallback = !posts.length ? working[j] : undefined
   const id = story?.fileId
+  const nextProject = posts[(i+1)%posts.length]?.renders[0]
+  const adjacent = post?.renders.length > 1 ? post.renders[(n+1)%post.renders.length] : nextProject
+  const warm = allowWarm && preparedFor === story?.key
+  const nextId = nextProject?.fileId
+  const nextRevision = nextProject?.attached
   useEffect(() => {
-    if (!id || !token) return
-    const ac = new AbortController()
-    void streamUrl(token, id, ac.signal).then(src => { if (!ac.signal.aborted) setMedia({ key: id, src }) })
-      .catch(() => { if (!ac.signal.aborted) setBroken(id) })
-    return () => ac.abort()
-  }, [id, token, reload])
+    if (warm && nextId && nextId !== id) void cache?.get(nextId,nextRevision).catch(()=>{})
+  }, [warm,nextId,nextRevision,id,cache])
   function move(delta: number) {
     setActionError(''); selectClip('')
     if (posts.length > 1) select(posts[(i + delta + posts.length) % posts.length].key)
@@ -97,7 +117,6 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       router.push('/ideas#maak-social')
     } catch { setActionError('Het concept kon niet worden geopend. Probeer het opnieuw.') }
   }
-  const src = story && (id ? media?.key === id && media.src : story.preview)
   const names = story?.owners.map(id => allMembers.find(m => m.id === id)?.name || id).join(' · ')
   return <section className={css.card} aria-label="Studio stories" aria-roledescription="carrousel">
     <header><h2>Studio stories</h2>{(story || fallback) && <div className={css.nav}>
@@ -110,23 +129,23 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         onTouchEnd={e => { const p = start.current; start.current = null; if (!p) return
           const dx = e.changedTouches[0].clientX - p.x, dy = e.changedTouches[0].clientY - p.y
           if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) moveClip(dx < 0 ? 1 : -1) }}>
-        {broken === story.key ? <a href={story.link} rel="noreferrer" target="_blank">Bekijk de export in Dropbox ↗</a>
-          : src ? story.kind === 'video' ? <video key={story.key} src={src} controls autoPlay muted playsInline
-              onLoadedMetadata={e => { if (!e.currentTarget.videoWidth) setBroken(story.key) }}
-              onEnded={() => { if (n + 1 < post.renders.length) moveClip(1) }} onError={() => setBroken(story.key)} />
-            : <img key={story.key} src={src} alt={story.title} onError={() => setBroken(story.key)} />
-          : <span>Preview laden…</span>}
+        {(warm && adjacent && adjacent.key !== story.key ? [story,adjacent] : [story]).map(render=>
+          <StoryPreview key={JSON.stringify([render.key,render.attached,reload])} story={render} active={render.key===story.key}
+            cache={cache} onReady={setPreparedFor} onEnd={()=>{if(n+1<post.renders.length)moveClip(1)}} />)}
       </div>
       <div className={css.caption} aria-live="polite">
-        <div className={css.clipNav}><span>Render {n+1} van {post.renders.length}</span>
+        <div className={css.titleRow}>
+          <button className={css.project} title={story.project} onClick={() => open(story)}>{story.project} ↗</button>
+          <a className={css.file} href={story.link} title={story.title} aria-label={story.title} target="_blank" rel="noreferrer">{shortRenderLabel(story.title)}</a>
+        </div>
+        <div className={css.clipNav}><small>{story.done ? 'Afgerond' : 'In de planning'}{story.attached > 0 ? ' · ' + (id ? 'Export ' : 'Gekoppeld ') + new Date(story.attached).toLocaleDateString('nl-NL', {day:'numeric', month:'short'}) : ''}</small>
+          <div className={css.nav}><span>Render {n+1} van {post.renders.length}</span>
           {post.renders.length > 1 && <div className={css.nav}>
             <button aria-label="Vorige render" onClick={() => moveClip(-1)}>←</button>
             <button aria-label="Volgende render" onClick={() => moveClip(1)}>→</button>
           </div>}
+          </div>
         </div>
-        <small>{story.done ? 'Afgerond' : 'In de planning'}{story.attached > 0 ? ' · ' + (id ? 'Export ' : 'Gekoppeld ') + new Date(story.attached).toLocaleDateString('nl-NL', {day:'numeric', month:'short'}) : ''}</small>
-        <button className={css.project} onClick={() => open(story)}>{story.project} ↗</button>
-        <a className={css.file} href={story.link} target="_blank" rel="noreferrer">{story.title}</a>
         {names && <div className={css.people}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
         <div className={css.actions}>
           <button disabled={sending || applause.includes(viewer)} aria-label={'Applaus voor ' + story.project}
@@ -147,7 +166,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       <small>Uit de planning · geen renderpreview</small>
     </div> : <div className={css.empty}><strong>Laatste exports</strong><p>{token ? 'Nog geen recente exports gevonden die eenduidig bij een planningitem horen.' : 'Hier verschijnen de nieuwste renders uit de projectmappen, met het team dat eraan werkt.'}</p></div>}
     <footer>
-      {token ? <button onClick={() => { setBroken(null); retry(n => n + 1) }}>Ververs</button>
+      {token ? <button onClick={() => {setPreparedFor('');retry(n => n + 1)}}>Ververs</button>
         : dropboxConfigured ? <button onClick={() => { void connectDropbox(viewer).catch(() => setNotice('Verbinden met Dropbox is niet gelukt.')) }}>Verbind Dropbox</button>
         : <small>Automatische Dropbox-feed nog niet verbonden</small>}
     </footer>{(notice || actionError) && <small role="status">{actionError || notice}</small>}
