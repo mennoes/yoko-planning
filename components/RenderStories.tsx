@@ -399,14 +399,6 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         </div>}
       </div>
       {post.renders.length > 1 && <div className={css.clipNav} role="group" aria-label="Renders">
-        <span className={css.count} aria-live="polite" aria-atomic="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-            <rect x="2" y="7" width="17" height="13" rx="2"/>
-            <path d="M6 4h14a2 2 0 0 1 2 2v10" strokeLinecap="round"/>
-            <path d="M9 10.5v6l5-3z" fill="currentColor" stroke="none"/>
-          </svg>
-          {post.renders.every(r=>r.kind==='video')?'Video':'Render'} {n+1} van {post.renders.length}
-        </span>
         <div ref={dots} className={css.dots}>
           {post.renders.map((render,index)=><button key={render.key} type="button"
             aria-label={`Render ${index+1} van ${post.renders.length}`} aria-current={index===n}
