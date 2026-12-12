@@ -1,0 +1,49 @@
+import { supabaseAdmin } from '@/lib/supabaseAdmin'
+import { accountAccessAdmin } from '@/lib/accountAccess'
+import { activate, catalog, folderOf, prepare, readConnection, saveConnection, temporaryLink } from '@/lib/studioDropbox'
+import { renderFamily } from '@/lib/renderStories'
+
+export const runtime='nodejs'
+export const maxDuration=60
+const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
+export async function POST(req:Request){
+  const auth=req.headers.get('authorization')
+  if(!auth?.startsWith('Bearer ') || !supabaseAdmin)return json({error:'login'},401)
+  const {data:{user},error}=await supabaseAdmin.auth.getUser(auth.slice(7))
+  if(error || !user || user.is_anonymous)return json({error:'login'},401)
+  const profile=await supabaseAdmin.from('profiles').select('user_id').eq('user_id',user.id).maybeSingle()
+  if(profile.error || !profile.data)return json({error:'profile'},403)
+  const admin=accountAccessAdmin(user.app_metadata)
+  const body=await req.json().catch(()=>null)
+  if(!body || typeof body.action!=='string')return json({error:'request'},400)
+  try {
+    if(body.action==='prepare' || body.action==='activate' || body.action==='disconnect'){
+      if(!admin)return json({error:'admin'},403)
+      if(body.action==='prepare'){
+        if(typeof body.code!=='string' || typeof body.verifier!=='string')return json({},400)
+        return json(await prepare(user.id,body.code,body.verifier,req.signal))
+      }
+      if(body.action==='activate'){
+        const config=activate(user.id,body.ticket,body.folders)
+        await saveConnection(config)
+      }else{
+        const result=await supabaseAdmin.storage.from('studio-stories-private').remove(['connection.bin'])
+        if(result.error)throw result.error
+      }
+      return json({ok:true})
+    }
+    const c=await readConnection()
+    if(body.action==='status')return json({admin,connected:!!c,folders:admin?c?.folders:undefined})
+    if(!c)return json({error:'unlinked'},409)
+    const files=await catalog(c)
+    if(body.action==='feed')return json({files:files.filter(f=>Date.parse(f.server_modified)>=Date.now()-90*86400000)})
+    const file=files.find(f=>f.id===body.id)
+    if(!file)return json({error:'missing'},404)
+    if(body.action==='stream')return json({link:await temporaryLink(c,file.id,req.signal)})
+    if(body.action==='versions'){
+      const family=renderFamily(file.name)
+      return json({files:family===null?[]:files.filter(f=>folderOf(f.path_display)===folderOf(file.path_display) && renderFamily(f.name)===family)})
+    }
+    return json({},400)
+  } catch {return json({error:'unavailable'},503)}
+}

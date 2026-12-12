@@ -2,7 +2,9 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useTeam } from './TeamContext'
 import { UserAvatar } from './UserAvatar'
-import { connectDropbox, disconnectDropbox, dropboxConfigured, folderVersions, recentExports, renderToken, streamUrl } from '@/lib/dropboxStoriesClient'
+import { folderVersions, recentExports, renderToken, streamUrl } from '@/lib/dropboxStoriesClient'
+import { studio } from '@/lib/studioClient'
+import { supabase } from '@/lib/supabase'
 import { exportStories, projectPosts, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
 import { StoryPreview } from './StoryPreview'
@@ -21,6 +23,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const [sending, setSending] = useState(false)
   const [actionError, setActionError] = useState('')
   const [files, setFiles] = useState<ExportFile[]>([])
+  const [older,setOlder]=useState<ExportFile[]>([])
   const [token, setToken] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [selected, select] = useState<string | null>(null)
@@ -33,10 +36,30 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     check(); document.addEventListener('visibilitychange',check); connection?.addEventListener('change',check)
     return ()=>{document.removeEventListener('visibilitychange',check);connection?.removeEventListener('change',check)}
   },[])
-  const cache=useMemo(()=>token ? storyPreviewCache((key,signal)=>streamUrl(token,key,signal)) : null,[token,reload])
+  const [admin,setAdmin]=useState(false)
+  const cache=useMemo(()=>token ? storyPreviewCache(async(key,signal)=>supabase
+    ? (await studio('stream',{id:key},signal)).link : streamUrl(token,key,signal)) : null,[token,reload])
   useEffect(()=>()=>cache?.clear(),[cache])
   const start = useRef<{x: number; y: number} | null>(null)
-  useEffect(() => { setToken(renderToken(viewer)) }, [viewer])
+  useEffect(() => {
+    if(!supabase){setToken(renderToken(viewer));return}
+    const ac=new AbortController()
+    async function check(){
+      if(document.hidden)return
+      try{
+        const status=await studio('status',{},ac.signal)
+        if(ac.signal.aborted)return
+        setAdmin(status.admin)
+        setToken(status.connected?'studio':null)
+        if(!status.connected){setFiles([]);setOlder([])}
+        setNotice('')
+      }catch{if(!ac.signal.aborted)setNotice('Studioverhalen niet opgehaald.')}
+    }
+    void check()
+    const timer=setInterval(check,300000)
+    document.addEventListener('visibilitychange',check)
+    return ()=>{ac.abort();clearInterval(timer);document.removeEventListener('visibilitychange',check)}
+  }, [viewer,reload])
   useEffect(() => {
     if (!token) return
     const ac = new AbortController()
@@ -45,13 +68,13 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       if (running || document.hidden) return
       running = true
       try {
-        const found = await recentExports(token!, ac.signal, first=>{
+        const found = supabase ? (await studio('feed',{},ac.signal)).files : await recentExports(token!, ac.signal, first=>{
           if (!ac.signal.aborted && first.length) setFiles(previous=>previous.length?previous:first)
         })
         if (!ac.signal.aborted) { setFiles(found); setNotice('') }
       } catch (e) {
         if (ac.signal.aborted) return
-        if (e instanceof Error && e.message === 'expired') { disconnectDropbox(); setFiles([]); setToken(null); setNotice('Verbind Dropbox opnieuw.') }
+        if (e instanceof Error && e.message === 'unlinked') { setFiles([]); setOlder([]); setToken(null) }
         else setNotice('Dropbox is nu niet bereikbaar.')
       } finally { running = false }
     }
@@ -60,7 +83,6 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     document.addEventListener('visibilitychange', update)
     return () => { ac.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', update) }
   }, [token, reload])
-  const [older,setOlder]=useState<ExportFile[]>([])
   const [menu,setMenu]=useState('')
   const [lookup,setLookup]=useState('')
   const picker=useRef<HTMLDivElement>(null)
@@ -89,7 +111,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     if (!menuOpen || !token || !source || family===null) return
     const ac=new AbortController()
     setLookup('Versies zoeken…')
-    folderVersions(token,source,ac.signal).then(results=>{
+    const versions=supabase ? studio('versions',{id:source.id},ac.signal).then(r=>r.files) : folderVersions(token,source,ac.signal)
+    versions.then(results=>{
       if (ac.signal.aborted) return
       const matches=results.filter(f=>renderFamily(f.name)===family && f.id!==source.id)
       setOlder(previous=>Array.from(new Map([...previous,...matches].map(f=>[f.id,f])).values()))
@@ -268,10 +291,9 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         <span>{fallback.owners.map(id => allMembers.find(m => m.id === id)?.name || id).join(' · ') || 'Nog niet toegewezen'}</span></div>
       <small>Uit de planning · geen renderpreview</small>
     </div> : <div className={css.empty}><strong>Laatste exports</strong><p>{token ? 'Nog geen recente exports gevonden die eenduidig bij een planningitem horen.' : 'Hier verschijnen de nieuwste renders uit de projectmappen, met het team dat eraan werkt.'}</p></div>}
-    {(!token || notice) && <footer>
-      {token ? <button onClick={() => {setPreparedFor('');retry(n => n + 1)}}>Opnieuw</button>
-        : dropboxConfigured ? <button onClick={() => { void connectDropbox(viewer).catch(() => setNotice('Verbinden met Dropbox is niet gelukt.')) }}>Verbind Dropbox</button>
-        : <small>Automatische Dropbox-feed nog niet verbonden</small>}
+    {(notice || (admin && !token)) && <footer>
+      {notice && <button onClick={() => {setPreparedFor('');retry(n => n + 1)}}>Opnieuw</button>}
+      {admin && !token && <a href="/dropbox/stories">Dropbox koppelen voor de studio</a>}
     </footer>}{(notice || actionError) && <small role="status">{actionError || notice}</small>}
   </section>
 }

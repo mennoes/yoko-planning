@@ -1,17 +1,73 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import {useEffect,useRef,useState} from 'react'
 import Link from 'next/link'
-import { finishDropbox } from '@/lib/dropboxStoriesClient'
+import {connectDropbox,finishDropbox} from '@/lib/dropboxStoriesClient'
+import {studio} from '@/lib/studioClient'
 
-export default function StoriesCallback() {
-  const started = useRef(false)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (started.current) return
-    started.current = true
-    void finishDropbox().then(() => location.replace('/')).catch(() => setFailed(true))
-  }, [])
-  return <main style={{ padding: 32 }}><h1>Dropbox verbinden</h1>
-    <p>{failed ? 'De verbinding is niet gemaakt. Probeer het opnieuw vanaf Home.' : 'Je wordt teruggebracht naar de studio.'}</p>
-    <Link href="/">Terug naar Home</Link></main>
+export default function StoriesCallback(){
+  const started=useRef(false)
+  const [admin,setAdmin]=useState(false)
+  const [linked,setLinked]=useState(false)
+  const [ticket,setTicket]=useState('')
+  const [folders,setFolders]=useState<string[]>([])
+  const [selected,select]=useState<string[]>([])
+  const [busy,setBusy]=useState('Toegang controleren…')
+  const [error,setError]=useState('')
+  useEffect(()=>{
+    if(started.current)return
+    started.current=true
+    async function init(){
+      const callback=location.search.includes('code=') || location.search.includes('error=')
+      const code=callback?await finishDropbox():null
+      const status=await studio('status')
+      if(!status.admin){setError('Alleen een beheerder kan Dropbox koppelen.');return}
+      setAdmin(true);setLinked(status.connected);setFolders(status.folders??[])
+      if(code){
+        setBusy('Projecten en exportmappen zoeken…')
+        const result=await studio('prepare',code)
+        setFolders(result.folders);setTicket(result.ticket)
+        select(result.folders.filter(f=>status.folders?.includes(f)))
+      }
+    }
+    void init().catch(()=>setError('Koppelen niet gelukt. Open de instellingen opnieuw en probeer het nog eens.')).finally(()=>setBusy(''))
+  },[])
+  async function save(){
+    setBusy('Opslaan…');setError('')
+    try{
+      await studio('activate',{ticket,folders:selected})
+      location.replace('/')
+    }catch{setBusy('');setError('Niet opgeslagen. Probeer opnieuw of start de koppeling opnieuw.')}
+  }
+  async function disconnect(){
+    if(!confirm('Dropbox voor alle gebruikers van de planner ontkoppelen?'))return
+    setBusy('Ontkoppelen…')
+    try{await studio('disconnect');location.replace('/')}
+    catch{setError('Ontkoppelen mislukt.');setBusy('')}
+  }
+  const button={padding:'10px 14px',background:'var(--bg-hover)',border:'1px solid var(--border-light)',color:'inherit',cursor:'pointer',borderRadius:6}
+  return <main style={{maxWidth:760,margin:'32px auto',padding:'20px',lineHeight:1.55,overflowWrap:'anywhere'}}>
+    <Link href="/">← Home</Link>
+    <h1 style={{fontWeight:750,fontSize:26,marginBlock:16}}>Dropbox voor de studio</h1>
+    {busy && <p role="status">{busy}</p>}
+    {error && <p role="alert">{error} <a href="/dropbox/stories">Opnieuw</a></p>}
+    {admin && !busy && <>
+      <p>Iedereen met een plannerlogin, ook stagiairs, kan de huidige en toekomstige video’s en afbeeldingen rechtstreeks in de gekozen mappen bekijken. Submappen worden niet meegenomen.</p>
+      {ticket ? <>
+        <h2 style={{marginBlock:12,fontWeight:700}}>Welke exportmappen mag de studio zien?</h2>
+        {!folders.length && <p>Geen passende exportmappen gevonden. Er is niets gewijzigd.</p>}
+        {!!folders.length && <button style={button} onClick={()=>select(selected.length===folders.length?[]:folders)}>{selected.length===folders.length?'Selectie wissen':'Alles selecteren'}</button>}
+        {folders.map(f=><label key={f} style={{display:'flex',gap:12,paddingBlock:10,borderBottom:'1px solid var(--border-light)'}}>
+          <input type="checkbox" checked={selected.includes(f)} onChange={e=>select(e.target.checked?[...selected,f]:selected.filter(p=>p!==f))}/>{f}
+        </label>)}
+        <button style={{...button,marginTop:16,opacity:selected.length?1:.5}} disabled={!selected.length} onClick={save}>Deel {selected.length} {selected.length===1?'map':'mappen'} met de studio</button>
+      </> : <>
+        <p style={{marginBlock:16}}>Dropbox geeft de planner blijvende leestoegang om exports te vinden. Je kiest daarna de mappen. De planner kan niets wijzigen of verwijderen in Dropbox.</p>
+        {linked && <><strong>Gekoppelde mappen</strong>{folders.map(f=><p key={f}>{f}</p>)}</>}
+        <div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:18}}>
+          <button style={button} onClick={()=>void connectDropbox('studio').catch(()=>setError('Dropbox openen mislukt.'))}>{linked?'Opnieuw koppelen en mappen kiezen':'Dropbox koppelen voor de studio'}</button>
+          {linked && <button style={button} onClick={disconnect}>Ontkoppel studio</button>}
+        </div>
+      </>}
+    </>}
+  </main>
 }

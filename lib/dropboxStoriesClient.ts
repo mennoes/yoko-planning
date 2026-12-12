@@ -1,7 +1,6 @@
 import type { ExportFile } from './renderStories'
 
-// Each viewer reads their own Dropbox. No shared service account or public
-// share links. The short-lived access token stays in this tab only.
+// Personal previews are only used by the local, unauthenticated demo.
 const appKey = process.env.NEXT_PUBLIC_DROPBOX_STORIES_APP_KEY
 export const dropboxConfigured = Boolean(appKey)
 const authKey = 'yoko-render-auth'
@@ -22,7 +21,7 @@ export async function connectDropbox(viewer: string) {
   const challenge = encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
   sessionStorage.setItem(attemptKey, JSON.stringify({ viewer, verifier, state, at: Date.now() }))
   const params = new URLSearchParams({ client_id: appKey, response_type: 'code', state, redirect_uri: destination(),
-    code_challenge_method: 'S256', code_challenge: challenge, scope: 'files.metadata.read files.content.read', token_access_type: 'online' })
+    code_challenge_method: 'S256', code_challenge: challenge, scope: 'files.metadata.read files.content.read', token_access_type: 'offline', force_reapprove:'true' })
   location.assign('https://www.dropbox.com/oauth2/authorize?' + params)
 }
 export async function finishDropbox() {
@@ -31,12 +30,7 @@ export async function finishDropbox() {
   sessionStorage.removeItem(attemptKey)
   if (!appKey || !attempt || attempt.state !== params.get('state') || !params.get('code') || Date.now() - attempt.at > 600000) throw new Error('Geen geldige koppeling')
   history.replaceState(null, '', location.pathname)
-  const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', cache: 'no-store', body: new URLSearchParams({
-    client_id: appKey, code: params.get('code')!, code_verifier: attempt.verifier, grant_type: 'authorization_code', redirect_uri: destination(),
-  }) })
-  if (!r.ok) throw new Error('Koppelen mislukt')
-  const token = await r.json()
-  sessionStorage.setItem(authKey, JSON.stringify({ viewer: attempt.viewer, token: token.access_token, expires: Date.now() + token.expires_in * 1000 - 30000 }))
+  return {code:params.get('code')!,verifier:attempt.verifier as string}
 }
 async function rpc(token: string, method: string, body: unknown, signal: AbortSignal) {
   const res = await fetch('https://api.dropboxapi.com/2/files/' + method, { method: 'POST', signal, cache: 'no-store',
