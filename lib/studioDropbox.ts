@@ -6,7 +6,7 @@ import { exportStories, type ExportFile, type StudioProject } from './renderStor
 const bucket = 'studio-stories-private'
 const filename = 'connection.bin'
 const clientId = process.env.NEXT_PUBLIC_DROPBOX_STORIES_APP_KEY
-type Connection = { refresh:string; folders:string[]; revision:string; automaticSince?:number }
+type Connection = { refresh:string; folders:string[]; revision:string; automaticSince?:number; allDropbox?:boolean }
 type Pending = Connection & { actor:string; expires:number }
 function key(){
   const k=Buffer.from(process.env.STUDIO_STORIES_KEY?.trim() || '', 'hex')
@@ -137,8 +137,9 @@ export async function catalog(c:Connection){
 export function roots(c:Connection){
   return [...new Set(c.folders.filter(p=>p.split('/').length>=3).map(p=>'/'+p.split('/')[1]))].sort()
 }
-export function automatic(c:Connection,enabled:boolean):Connection{
-  return {...c, revision:randomBytes(16).toString('hex'), automaticSince:enabled?(c.automaticSince??Date.now()):undefined}
+export function automatic(c:Connection,enabled:boolean,allDropbox=false):Connection{
+  const since=allDropbox===!!c.allDropbox?c.automaticSince:undefined
+  return {...c, revision:randomBytes(16).toString('hex'), allDropbox:enabled && allDropbox, automaticSince:enabled?(since??Date.now()):undefined}
 }
 
 const excluded=/(?:^|[\s._/-])(?:priv[eé]|private|personal|vertrouwelijk|confidential|nda|internal|intern|archive|archief|oud|old|tests?|drafts?|concepten?|wip|proxies|proxy|cache|footage|assets|aangeleverd|raw|autosave)(?:$|[\s._/-])/i
@@ -146,8 +147,8 @@ function eligible(c:Connection,f:ExportFile){
   const dir=folderOf(f.path_display)
   return !!c.automaticSince && Date.parse(f.server_modified)>=Math.max(c.automaticSince,Date.now()-90*86400000)
     && allowed(f,[dir]) && !c.folders.includes(dir) && !excluded.test(f.path_display)
-    && roots(c).some(root=>dir.startsWith(root+'/'))
-    && /^\/[^/]+\/(?:[^/]+\/)+(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)(?:\/[^/]+)*$/i.test(dir)
+    && (c.allDropbox || roots(c).some(root=>dir.startsWith(root+'/')))
+    && /^\/[^/]+\/(?:[^/]+\/)*(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)(?:\/[^/]+)*$/i.test(dir)
 }
 async function scan(c:Connection){
   const token=await getAccess(c)

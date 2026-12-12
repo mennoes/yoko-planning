@@ -83,3 +83,10 @@ test('automatic projects: scoped opt-in, authenticated playback, move and revoca
   assert.deepEqual(await list(),[])
   assert.equal((await request('phone','stream',{id,proof})).status,404)
 })
+test('whole Dropbox allows new clients but still requires a matched export',async()=>{
+  const {request,folder,ticket}=app()
+  await request('admin','activate',{ticket,folders:[folder]})
+  await request('admin','automatic',{enabled:true,allDropbox:true})
+  const {files}=await (await request('phone','discover')).json()
+  assert.deepEqual(files.map(f=>f.id),['id:fresh','/Other/Nieuw avontuur/Exports'])
+})

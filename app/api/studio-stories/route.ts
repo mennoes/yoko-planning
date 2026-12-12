@@ -33,12 +33,12 @@ export async function POST(req:Request){
       return json({ok:true})
     }
     const c=await readConnection()
-    if(body.action==='status')return json({admin,connected:!!c,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
+    if(body.action==='status')return json({admin,connected:!!c,allDropbox:!!c?.allDropbox,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
     if(!c)return json({error:'unlinked'},409)
     if(body.action==='automatic'){
       if(!admin)return json({},403)
       if(typeof body.enabled!=='boolean')return json({},400)
-      await saveConnection(automatic(c,body.enabled))
+      await saveConnection(automatic(c,body.enabled,body.allDropbox===true))
       return json({ok:true})
     }
     if(body.action==='discover')return json({files:await discover(c)})

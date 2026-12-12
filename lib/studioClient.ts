@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import type { ExportFile } from './renderStories'
-type Result = {automatic:{ok:true};discover:{files:(ExportFile & {proof:string})[]};status:{automatic:boolean;roots?:string[];admin:boolean;connected:boolean;folders?:string[]};prepare:{folders:string[];ticket:string};activate:{ok:true};disconnect:{ok:true};feed:{files:ExportFile[]};versions:{files:ExportFile[]};stream:{link:string}}
+type Result = {automatic:{ok:true};discover:{files:(ExportFile & {proof:string})[]};status:{allDropbox:boolean;automatic:boolean;roots?:string[];admin:boolean;connected:boolean;folders?:string[]};prepare:{folders:string[];ticket:string};activate:{ok:true};disconnect:{ok:true};feed:{files:ExportFile[]};versions:{files:ExportFile[]};stream:{link:string}}
 export async function studio<K extends keyof Result>(action:K, args:Record<string,unknown>={},signal?:AbortSignal):Promise<Result[K]> {
   const token=(await supabase?.auth.getSession())?.data.session?.access_token
   if(!token)throw Error('login')

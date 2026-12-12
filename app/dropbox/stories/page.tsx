@@ -9,6 +9,7 @@ export default function StoriesCallback(){
   const [admin,setAdmin]=useState(false)
   const [linked,setLinked]=useState(false)
   const [automatic,setAutomatic]=useState(false)
+  const [allDropbox,setAllDropbox]=useState(true)
   const [roots,setRoots]=useState<string[]>([])
   const [ticket,setTicket]=useState('')
   const [folders,setFolders]=useState<string[]>([])
@@ -25,6 +26,7 @@ export default function StoriesCallback(){
       if(!status.admin){setError('Alleen een beheerder kan Dropbox koppelen.');return}
       setAdmin(true);setLinked(status.connected);setFolders(status.folders??[])
       setAutomatic(status.automatic);setRoots(status.roots??[])
+      if(status.automatic)setAllDropbox(status.allDropbox)
       if(code){
         setBusy('Projecten en exportmappen zoeken…')
         const result=await studio('prepare',code)
@@ -43,7 +45,7 @@ export default function StoriesCallback(){
   }
   async function toggle(){
     setBusy('Opslaan…')
-    try{await studio('automatic',{enabled:!automatic});setAutomatic(!automatic)}
+    try{await studio('automatic',{enabled:!automatic,allDropbox});setAutomatic(!automatic)}
     catch{setError('Niet opgeslagen.')}
     finally{setBusy('')}
   }
@@ -74,7 +76,8 @@ export default function StoriesCallback(){
         <p style={{marginBlock:16}}>Dropbox geeft de planner blijvende leestoegang om exports te vinden. Je kiest daarna de mappen. De planner kan niets wijzigen of verwijderen in Dropbox.</p>
         {linked && roots.length>0 && <section style={{marginBlock:20}}>
           <strong>Nieuwe projecten · {automatic?'automatisch':'handmatig'}</strong>
-          <p>Vanaf inschakeling ziet iedereen met een plannerlogin ook nieuwe media in Exports, Renders en Outputs (inclusief submappen) bij een unieke projectmatch onder: {roots.join(', ')}.</p>
+          <div><label><input type="checkbox" checked={allDropbox} disabled={automatic} onChange={e=>setAllDropbox(e.target.checked)}/> Hele gekoppelde Dropbox doorzoeken, ook nieuwe klanten</label></div>
+          <p>Vanaf inschakeling ziet iedereen met een plannerlogin ook nieuwe media in Exports, Renders en Outputs (inclusief submappen) bij een unieke projectmatch {allDropbox?'in de hele gekoppelde Dropbox':'onder: '+roots.join(', ')}.</p>
           <p>Home controleert bij openen en elke vijf minuten zolang je kijkt. Bewaar vertrouwelijk werk buiten deze mappen.</p>
           <button style={button} onClick={toggle}>Automatisch zoeken {automatic?'uitschakelen':'inschakelen'}</button>
         </section>}
