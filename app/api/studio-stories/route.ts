@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { accountAccessAdmin } from '@/lib/accountAccess'
-import { activate, catalog, folderOf, prepare, readConnection, saveConnection, temporaryLink } from '@/lib/studioDropbox'
+import { activate, automatic, discover, roots, verified, catalog, folderOf, prepare, readConnection, saveConnection, temporaryLink } from '@/lib/studioDropbox'
 import { renderFamily } from '@/lib/renderStories'
 
 export const runtime='nodejs'
@@ -33,13 +33,25 @@ export async function POST(req:Request){
       return json({ok:true})
     }
     const c=await readConnection()
-    if(body.action==='status')return json({admin,connected:!!c,folders:admin?c?.folders:undefined})
+    if(body.action==='status')return json({admin,connected:!!c,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
     if(!c)return json({error:'unlinked'},409)
+    if(body.action==='automatic'){
+      if(!admin)return json({},403)
+      if(typeof body.enabled!=='boolean')return json({},400)
+      await saveConnection(automatic(c,body.enabled))
+      return json({ok:true})
+    }
+    if(body.action==='discover')return json({files:await discover(c)})
+    if(body.action==='stream' && body.proof){
+      const file=verified(c,body.id,body.proof)
+      if(!file)return json({},404)
+      return json({link:await temporaryLink(c,file,req.signal)})
+    }
     const files=await catalog(c)
     if(body.action==='feed')return json({files:files.filter(f=>Date.parse(f.server_modified)>=Date.now()-90*86400000)})
     const file=files.find(f=>f.id===body.id)
     if(!file)return json({error:'missing'},404)
-    if(body.action==='stream')return json({link:await temporaryLink(c,file.id,req.signal)})
+    if(body.action==='stream')return json({link:await temporaryLink(c,file,req.signal)})
     if(body.action==='versions'){
       const family=renderFamily(file.name)
       return json({files:family===null?[]:files.filter(f=>folderOf(f.path_display)===folderOf(file.path_display) && renderFamily(f.name)===family)})

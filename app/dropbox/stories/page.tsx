@@ -8,6 +8,8 @@ export default function StoriesCallback(){
   const started=useRef(false)
   const [admin,setAdmin]=useState(false)
   const [linked,setLinked]=useState(false)
+  const [automatic,setAutomatic]=useState(false)
+  const [roots,setRoots]=useState<string[]>([])
   const [ticket,setTicket]=useState('')
   const [folders,setFolders]=useState<string[]>([])
   const [selected,select]=useState<string[]>([])
@@ -22,6 +24,7 @@ export default function StoriesCallback(){
       const status=await studio('status')
       if(!status.admin){setError('Alleen een beheerder kan Dropbox koppelen.');return}
       setAdmin(true);setLinked(status.connected);setFolders(status.folders??[])
+      setAutomatic(status.automatic);setRoots(status.roots??[])
       if(code){
         setBusy('Projecten en exportmappen zoeken…')
         const result=await studio('prepare',code)
@@ -38,6 +41,12 @@ export default function StoriesCallback(){
       location.replace('/')
     }catch{setBusy('');setError('Niet opgeslagen. Probeer opnieuw of start de koppeling opnieuw.')}
   }
+  async function toggle(){
+    setBusy('Opslaan…')
+    try{await studio('automatic',{enabled:!automatic});setAutomatic(!automatic)}
+    catch{setError('Niet opgeslagen.')}
+    finally{setBusy('')}
+  }
   async function disconnect(){
     if(!confirm('Dropbox voor alle gebruikers van de planner ontkoppelen?'))return
     setBusy('Ontkoppelen…')
@@ -53,6 +62,7 @@ export default function StoriesCallback(){
     {admin && !busy && <>
       <p>Iedereen met een plannerlogin, ook stagiairs, kan de huidige en toekomstige video’s en afbeeldingen rechtstreeks in de gekozen mappen bekijken. Submappen worden niet meegenomen.</p>
       {ticket ? <>
+        {automatic && <p>Na opnieuw koppelen moet je automatisch zoeken opnieuw aanzetten.</p>}
         <h2 style={{marginBlock:12,fontWeight:700}}>Welke exportmappen mag de studio zien?</h2>
         {!folders.length && <p>Geen passende exportmappen gevonden. Er is niets gewijzigd.</p>}
         {!!folders.length && <button style={button} onClick={()=>select(selected.length===folders.length?[]:folders)}>{selected.length===folders.length?'Selectie wissen':'Alles selecteren'}</button>}
@@ -62,6 +72,12 @@ export default function StoriesCallback(){
         <button style={{...button,marginTop:16,opacity:selected.length?1:.5}} disabled={!selected.length} onClick={save}>Deel {selected.length} {selected.length===1?'map':'mappen'} met de studio</button>
       </> : <>
         <p style={{marginBlock:16}}>Dropbox geeft de planner blijvende leestoegang om exports te vinden. Je kiest daarna de mappen. De planner kan niets wijzigen of verwijderen in Dropbox.</p>
+        {linked && roots.length>0 && <section style={{marginBlock:20}}>
+          <strong>Nieuwe projecten · {automatic?'automatisch':'handmatig'}</strong>
+          <p>Vanaf inschakeling ziet iedereen met een plannerlogin ook nieuwe media in Exports, Renders en Outputs (inclusief submappen) bij een unieke projectmatch onder: {roots.join(', ')}.</p>
+          <p>Home controleert bij openen en elke vijf minuten zolang je kijkt. Bewaar vertrouwelijk werk buiten deze mappen.</p>
+          <button style={button} onClick={toggle}>Automatisch zoeken {automatic?'uitschakelen':'inschakelen'}</button>
+        </section>}
         {linked && <><strong>Gekoppelde mappen</strong>{folders.map(f=><p key={f}>{f}</p>)}</>}
         <div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:18}}>
           <button style={button} onClick={()=>void connectDropbox('studio').catch(()=>setError('Dropbox openen mislukt.'))}>{linked?'Opnieuw koppelen en mappen kiezen':'Dropbox koppelen voor de studio'}</button>

@@ -22,7 +22,11 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const [applause, setApplause] = useState<string[]>([])
   const [sending, setSending] = useState(false)
   const [actionError, setActionError] = useState('')
-  const [files, setFiles] = useState<ExportFile[]>([])
+  const [manual, setFiles] = useState<ExportFile[]>([])
+  const [automatic,setAutomatic]=useState(false)
+  const [extra,setExtra]=useState<(ExportFile & {proof:string})[]>([])
+  const proofs=useRef(new Map<string,string>())
+  const files=useMemo(()=>automatic?[...manual,...extra]:manual,[manual,extra,automatic])
   const [older,setOlder]=useState<ExportFile[]>([])
   const [token, setToken] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
@@ -38,7 +42,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   },[])
   const [admin,setAdmin]=useState(false)
   const cache=useMemo(()=>token ? storyPreviewCache(async(key,signal)=>supabase
-    ? (await studio('stream',{id:key},signal)).link : streamUrl(token,key,signal)) : null,[token,reload])
+    ? (await studio('stream',{id:key,proof:proofs.current.get(key)},signal)).link : streamUrl(token,key,signal)) : null,[token,reload])
   useEffect(()=>()=>cache?.clear(),[cache])
   const start = useRef<{x: number; y: number} | null>(null)
   useEffect(() => {
@@ -50,6 +54,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         const status=await studio('status',{},ac.signal)
         if(ac.signal.aborted)return
         setAdmin(status.admin)
+        setAutomatic(status.automatic)
+        if(!status.automatic){setExtra([]);proofs.current.clear()}
         setToken(status.connected?'studio':null)
         if(!status.connected){setFiles([]);setOlder([])}
         setNotice('')
@@ -83,6 +89,26 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     document.addEventListener('visibilitychange', update)
     return () => { ac.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', update) }
   }, [token, reload])
+  useEffect(()=>{
+    if(!token || !automatic)return
+    const ac=new AbortController()
+    let running=false
+    async function update(){
+      if(document.hidden || running)return
+      running=true
+      try{
+        const result=await studio('discover',{},ac.signal)
+        if(ac.signal.aborted)return
+        proofs.current=new Map(result.files.map(f=>[f.id,f.proof]))
+        setExtra(result.files)
+      }catch{if(!ac.signal.aborted)setNotice('Nieuwe projectmappen niet gecontroleerd.')}
+      finally{running=false}
+    }
+    void update()
+    const timer=setInterval(update,300000)
+    document.addEventListener('visibilitychange',update)
+    return ()=>{ac.abort();clearInterval(timer);document.removeEventListener('visibilitychange',update)}
+  },[token,automatic,reload])
   const [menu,setMenu]=useState('')
   const [lookup,setLookup]=useState('')
   const picker=useRef<HTMLDivElement>(null)
@@ -109,6 +135,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   },[menuOpen])
   useEffect(()=>{
     if (!menuOpen || !token || !source || family===null) return
+    if(proofs.current.has(source.id)){setLookup('');return}
     const ac=new AbortController()
     setLookup('Versies zoeken…')
     const versions=supabase ? studio('versions',{id:source.id},ac.signal).then(r=>r.files) : folderVersions(token,source,ac.signal)

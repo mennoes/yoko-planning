@@ -40,7 +40,7 @@ export function projectPosts(stories: RenderStory[]) {
     return {key,renders}
   })
 }
-const words = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
+const words = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\bs(\d+)[\s._-]*e(\d+)\b/g,'s$1e$2').replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
 const generic = new Set('animatie animaties animation graphics ontwerp productie project projecten video videos casevideos edit versie final output export exports render renders voor van met een het the and studio'.split(' '))
 
 export function exportStories(files: ExportFile[], projects: StudioProject[]): RenderStory[] {
@@ -53,7 +53,9 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     const kind = /\.(mp4|mov|webm|m4v)$/i.test(file.name) ? 'video' : /\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ? 'image' : null
     if (!kind || !Number.isFinite(Date.parse(file.server_modified))) continue
     const tokens = new Set(words(parts.join(' ')))
+    const episodes = [...tokens].filter(t=>/^s\d+e\d+$/.test(t))
     const matches = index.map(({p, keys}) => ({ p, keys, hits: keys.filter(k => tokens.has(k)).length }))
+      .filter(({keys})=>!episodes.length || keys.every(k=>!/^s\d+e\d+$/.test(k) || episodes.every(e=>e===k)))
       .filter(({keys, hits}) => (hits >= 2 && hits / keys.length >= 2 / 3) ||
         (keys.length === 1 && hits === 1 && keys[0].length >= 5))
       .sort((a,b) => b.hits - a.hits)

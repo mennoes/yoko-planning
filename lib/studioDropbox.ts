@@ -6,7 +6,7 @@ import { exportStories, type ExportFile, type StudioProject } from './renderStor
 const bucket = 'studio-stories-private'
 const filename = 'connection.bin'
 const clientId = process.env.NEXT_PUBLIC_DROPBOX_STORIES_APP_KEY
-type Connection = { refresh:string; folders:string[]; revision:string }
+type Connection = { refresh:string; folders:string[]; revision:string; automaticSince?:number }
 type Pending = Connection & { actor:string; expires:number }
 function key(){
   const k=Buffer.from(process.env.STUDIO_STORIES_KEY?.trim() || '', 'hex')
@@ -134,12 +134,56 @@ export async function catalog(c:Connection){
   }
   return cached.files
 }
-export async function temporaryLink(c:Connection,id:string,signal:AbortSignal){
+export function roots(c:Connection){
+  return [...new Set(c.folders.filter(p=>p.split('/').length>=3).map(p=>'/'+p.split('/')[1]))].sort()
+}
+export function automatic(c:Connection,enabled:boolean):Connection{
+  return {...c, revision:randomBytes(16).toString('hex'), automaticSince:enabled?(c.automaticSince??Date.now()):undefined}
+}
+
+const excluded=/(?:^|[\s._/-])(?:priv[eé]|private|personal|vertrouwelijk|confidential|nda|internal|intern|archive|archief|oud|old|tests?|drafts?|concepten?|wip|proxies|proxy|cache|footage|assets|aangeleverd|raw|autosave)(?:$|[\s._/-])/i
+function eligible(c:Connection,f:ExportFile){
+  const dir=folderOf(f.path_display)
+  return !!c.automaticSince && Date.parse(f.server_modified)>=Math.max(c.automaticSince,Date.now()-90*86400000)
+    && allowed(f,[dir]) && !c.folders.includes(dir) && !excluded.test(f.path_display)
+    && roots(c).some(root=>dir.startsWith(root+'/'))
+    && /^\/[^/]+\/(?:[^/]+\/)+(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)(?:\/[^/]+)*$/i.test(dir)
+}
+async function scan(c:Connection){
+  const token=await getAccess(c)
+  const [files,projects]=await Promise.all([recentExports(token,AbortSignal.timeout(40000)),plannerProjects()])
+  const candidates=files.filter(f=>eligible(c,f))
+  // Require the project folder itself to match, not just a generic filename.
+  const folderMatches=new Map(exportStories(candidates.map(f=>({...f,name:'_.mp4',path_display:folderOf(f.path_display)+'/_.mp4'})),projects)
+    .map(s=>[s.fileId,s.itemId]))
+  const matches=new Set(exportStories(candidates,projects).filter(s=>folderMatches.get(s.fileId)===s.itemId).map(s=>s.fileId))
+  return candidates.filter(f=>matches.has(f.id)).map(f=>({...f,proof:seal({file:f,revision:c.revision,expires:Date.now()+3600000},'export')}))
+}
+let discovery:{revision:string;until:number;files:ReturnType<typeof scan>}|undefined
+export async function discover(c:Connection){
+  if(!c.automaticSince)return []
+  if(!discovery || discovery.revision!==c.revision || discovery.until<=Date.now()){
+    const files=scan(c)
+    discovery={revision:c.revision,until:Date.now()+240000,files}
+    files.catch(()=>{if(discovery?.files===files)discovery=undefined})
+  }
+  return discovery.files
+}
+export function verified(c:Connection,id:string,proof:string){
+  try{
+    const p=unseal<{file:ExportFile;revision:string;expires:number}>(proof,'export')
+    if(p.revision===c.revision && p.expires>Date.now() && p.file.id===id && eligible(c,p.file))return p.file
+  }catch{return undefined}
+}
+
+export async function temporaryLink(c:Connection,file:ExportFile,signal:AbortSignal){
+  const id=file.id
   const token=await getAccess(c)
   const r=await fetch('https://api.dropboxapi.com/2/files/get_temporary_link',{method:'POST',signal,cache:'no-store',
     headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({path:id})})
   if(!r.ok)throw Error('preview')
   const {metadata,link}=await r.json()
-  if(metadata?.id!==id || !allowed(metadata,c.folders) || !link)throw Error('moved')
+  if(metadata?.id!==id || metadata.path_display!==file.path_display || !link ||
+    !(allowed(metadata,c.folders) || (metadata.server_modified===file.server_modified && eligible(c,metadata))))throw Error('moved')
   return link as string
 }

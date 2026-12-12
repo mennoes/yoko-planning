@@ -9,16 +9,19 @@ function app(){
   const env={STUDIO_STORIES_KEY:crypto.randomBytes(32).toString('hex'),NEXT_PUBLIC_DROPBOX_STORIES_APP_KEY:'app'}
   const folder='/Studio/Project/Exports'
   const video={id:'id:one',path_display:folder+'/Clip v2.mp4',name:'Clip v2.mp4',server_modified:new Date().toISOString()}
+  const fresh={...video,id:'id:fresh',path_display:'/Studio/Nieuw avontuur/03 Exports/'+video.name,server_modified:new Date(Date.now()+5000).toISOString()}
   let stored, moved=false
   const db={
     auth:{getUser:async id=>({data:{user:id==='bad'?null:{id,app_metadata:{team_role:'team',accounts_access:true,accounts_admin:id==='admin'}}}})},
-    from:()=>({select(){return this},eq(){return this},maybeSingle(){return {data:{user_id:'ok'}}}}),
+    from:()=>({select(){return this},eq(){return this},is(){return this},order(){return this},
+      range(){return {data:[{id:'p',board_id:'b',name:'Nieuw avontuur'}]}},maybeSingle(){return {data:{user_id:'ok'}}}}),
     storage:{listBuckets:async()=>({data:[]}),createBucket:async()=>({}),from:()=>({
       upload:async(_,data)=>{stored=data;return {}},download:async()=>stored?{data:new Blob([stored])}:{error:true},
       remove:async()=>{stored=null;return {}}
     })}
   }
   const modules={'node:crypto':crypto,supabaseAdmin:{supabaseAdmin:db},dropboxStoriesClient:{
+    recentExports:async()=>[fresh,{...fresh,id:'old',server_modified:'2020-01-01'},...['/Other/Nieuw avontuur/Exports','/Studio/Nieuw avontuur/Archief/Exports','/Studio/Onbekend/Exports','/Studio/Nieuw avontuur/Private/Exports','/Studio/Nieuw avontuur/Bron'].map(path=>({...fresh,id:path,path_display:path+'/'+video.name}))],
     folderVersions:async()=>[video,{...video,id:'other',path_display:'/Private/Exports/'+video.name}]
   }}
   function load(name,file){
@@ -26,8 +29,8 @@ function app(){
     const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
     const exports={}
     runInNewContext(js,{exports,process:{env},Buffer,require:n=>modules[n.split('/').pop()],URLSearchParams,Response,AbortSignal,
-      fetch:async url=>Response.json(url.endsWith('/token')?{access_token:'access',expires_in:3600}:
-        {metadata:moved?{...video,path_display:'/Private/'+video.name}:video,link:'https://example.test/clip'})})
+      fetch:async (url,options)=>Response.json(url.endsWith('/token')?{access_token:'access',expires_in:3600}:
+        {metadata:moved?{...video,id:JSON.parse(options.body).path,path_display:'/Private/'+video.name}:JSON.parse(options.body).path===fresh.id?fresh:video,link:'https://example.test/clip'})})
     modules[name]=exports
     return exports
   }
@@ -61,4 +64,22 @@ test('admin consent is required; two planner logins can play only approved expor
   assert.notEqual((await request('phone','stream',{id:'id:one'})).status,200)
   assert.equal((await request('admin','disconnect')).status,200)
   assert.equal((await request('phone','feed')).status,409)
+})
+test('automatic projects: scoped opt-in, authenticated playback, move and revocation',async()=>{
+  const {request,folder,ticket,move}=app()
+  await request('admin','activate',{ticket,folders:[folder]})
+  const list=async()=> (await (await request('phone','discover')).json()).files
+  assert.deepEqual(await list(),[])
+  assert.equal((await request('phone','automatic',{enabled:true})).status,403)
+  assert.equal((await request('admin','automatic',{enabled:true})).status,200)
+  const files=await list()
+  assert.deepEqual(files.map(f=>f.id),['id:fresh'])
+  const {id,proof}=files[0]
+  assert.equal((await request('desktop','stream',{id,proof})).status,200)
+  assert.equal((await request('desktop','stream',{id:'other',proof})).status,404)
+  move()
+  assert.notEqual((await request('phone','stream',{id,proof})).status,200)
+  await request('admin','automatic',{enabled:false})
+  assert.deepEqual(await list(),[])
+  assert.equal((await request('phone','stream',{id,proof})).status,404)
 })
