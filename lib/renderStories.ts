@@ -45,6 +45,39 @@ export function latestExports(files:ExportFile[]){
   return [...byId.values()]
 }
 
+// A presentation key only, not a permission or a playback credential.
+// Avoid putting filenames, paths or private links in storage object names.
+export function videoKey(s:RenderStory){
+  const family=renderFamily(s.title)
+  const folder=s.fileId?s.link.slice(0,s.link.lastIndexOf('/')):s.subId
+  const identity=JSON.stringify([s.board,s.standalone?null:s.itemId,s.kind,folder,
+    family===null || s.kind!=='video'?s.key:family])
+  let a=2166136261,b=5381
+  for(let i=0;i<identity.length;i++){
+    const c=identity.charCodeAt(i)
+    a=Math.imul(a^c,16777619)
+    b=Math.imul(b,33)^c
+  }
+  return [a,b].map(n=>(n>>>0).toString(16).padStart(8,'0')).join('')
+}
+
+export function storyCarousel(stories:RenderStory[],hidden:Record<string,number>,now=Date.now()){
+  const versions=new Map<string,RenderStory[]>()
+  for(const s of stories){
+    const id=videoKey(s)
+    if(s.attached<=Math.max(hidden[id]??0,0) || s.attached<now-storyLifetime)continue
+    const group=versions.get(id)??[]
+    if(!group.some(v=>v.key===s.key))group.push(s)
+    versions.set(id,group)
+  }
+  const latest=Array.from(versions.values(),group=>{
+    group.sort((a,b)=>b.attached-a.attached ||
+      shortRenderLabel(b.title).localeCompare(shortRenderLabel(a.title),'en',{numeric:true}))
+    return group[0]
+  })
+  return {posts:projectPosts(latest,now),versions}
+}
+
 export function projectPosts(stories: RenderStory[], now=Date.now()) {
   const groups = new Map<string, { key: string; renders: RenderStory[]; seen: Set<string> }>()
   const recent = stories.filter(s=>s.attached>0 && s.attached>=now-storyLifetime)

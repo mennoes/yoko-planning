@@ -189,15 +189,32 @@ async function scanned(c:Connection){
 function marker(c:Connection,f:ExportFile,action:'review'|'show'|'skip'){
   return createHmac('sha256',key()).update(JSON.stringify([action,c.revision,f.id,f.rev,f.path_display,f.server_modified])).digest('hex')
 }
-async function decisions(c:Connection){
+async function markerNames(prefix:string){
   const names=new Set<string>()
   for(let offset=0;;offset+=500){
-    const {data,error}=await supabaseAdmin!.storage.from(bucket).list('reviews/'+c.revision,
+    const {data,error}=await supabaseAdmin!.storage.from(bucket).list(prefix,
       {limit:500,offset,sortBy:{column:'name',order:'asc'}})
     if(error)throw error
     for(const entry of data)names.add(entry.name)
     if(data.length<500)return names
   }
+}
+const decisions=(c:Connection)=>markerNames('reviews/'+c.revision)
+export async function hiddenVideos(){
+  const hidden:Record<string,number>={}
+  for(const name of await markerNames('hidden-videos')){
+    if(!/^[a-f0-9]{16}-\d{13}$/.test(name))continue
+    const [id,time]=name.split('-')
+    if(Number(time)>=Date.now()-storyLifetime)hidden[id]=Math.max(hidden[id]??0,Number(time))
+  }
+  return hidden
+}
+export async function hideVideo(id:string){
+  const until=Date.now()
+  const {error}=await supabaseAdmin!.storage.from(bucket).upload('hidden-videos/'+id+'-'+until,
+    Buffer.from('1'),{upsert:false,contentType:'application/octet-stream'})
+  if(error)throw error
+  return until
 }
 export async function discover(c:Connection){
   const {matched,unmatched}=await scanned(c)

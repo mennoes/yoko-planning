@@ -56,6 +56,27 @@ test('nieuwste revisie bepaalt de projectvolgorde en staat bovenaan de versies',
     assert.deepEqual(Array.from(posts[0].renders,r=>r.title),['v2.mp4','v1.mp4'])
   }
 })
+test('Hearst: 15 bestanden worden drie video’s met eigen versies, ook bij identieke datums',()=>{
+  const make=(folder,title,time)=>({...file,id:title,name:title,server_modified:time,
+    path_display:'/Explainer.nl/04 Hearst 3x casevideos/03 Exports/'+folder+'/'+title})
+  const batch=[make('Nat Geo','NatGeo x Google Pixel_V001.mp4','2026-12-11T07:22:20Z')]
+  for(let i=5;i<=11;i++){
+    batch.push(make('Cosmo','Cosmo - EXTRA Gum v'+String(i).padStart(2,'0')+'.mp4','2026-12-01T07:23:08Z'))
+    batch.push(make('ELLE','ELLE - Philips Lumea v'+String(i).padStart(2,'0')+'.mp4','2026-12-01T07:23:47Z'))
+  }
+  const stories=exports.exportStories(batch,[{...project,project:'Hearst – 3 casevideo’s'}])
+  const now=Date.parse('2026-12-12T12:00:00Z')
+  const {posts,versions}=exports.storyCarousel(stories,{},now)
+  assert.deepEqual(Array.from(posts[0].renders,r=>r.title),[batch[0].name,'ELLE - Philips Lumea v11.mp4','Cosmo - EXTRA Gum v11.mp4'])
+  const id=exports.videoKey(posts[0].renders[1])
+  assert.deepEqual(Array.from(versions.get(id),r=>exports.shortRenderLabel(r.title)),['v11','v10','v09','v08','v07','v06','v05'])
+  const hidden={[id]:now}
+  assert.equal(exports.storyCarousel(stories,hidden,now).posts[0].renders.length,2)
+  const next={...posts[0].renders[1],key:'new',fileId:'new',title:'ELLE - Philips Lumea v12.mp4',attached:now+1}
+  const after=exports.storyCarousel([...stories,next],hidden,now+1)
+  assert.equal(after.posts[0].renders[0],next)
+  assert.equal(after.versions.get(id).length,1)
+})
 test('recente echte export in geneste exportmap hoort bij het unieke planningitem',()=>{
   const [s]=exports.exportStories([file],[project])
   assert.equal(s.itemId,'a'); assert.equal(s.attached,Date.parse(file.server_modified)); assert.equal(s.title,'v01.mp4')

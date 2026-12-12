@@ -45,6 +45,8 @@
 .titleRow > * { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .titleRow { position:relative; }
 .titleRow .picker { overflow:visible; max-width:42%; }
+.hideVideo { flex:none; width:34px; height:34px; margin:-4px -5px -4px 0; border:0; background:none; color:var(--text-secondary); font-size:23px; cursor:pointer; }
+.hideVideo:hover,.hideVideo:focus-visible { color:var(--red,#e2445c); background:var(--bg-hover); }
 .file { display:block; position:relative; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 17px 2px 0; background:none; border:none; cursor:pointer; }
 .file::after { content:'▾'; position:absolute; right:1px; }
 .versions { position:absolute; right:0; top:calc(100% + 6px); z-index:2; width:min(340px,100%); max-height:190px; overflow:auto; background:var(--bg-card); border:1px solid var(--border-light); border-radius:8px; box-shadow:0 6px 20px #0004; padding:4px; white-space:normal; }

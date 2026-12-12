@@ -5,7 +5,7 @@ import { UserAvatar } from './UserAvatar'
 import { folderVersions, recentExports, renderToken, streamUrl } from '@/lib/dropboxStoriesClient'
 import { studio } from '@/lib/studioClient'
 import { supabase } from '@/lib/supabase'
-import { exportStories, projectPosts, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
+import { exportStories, storyCarousel, videoKey, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
 import { StoryPreview, StorySpinner } from './StoryPreview'
 import { addRenderComment, applaudPost, loadCommentsFor, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
@@ -19,6 +19,9 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const { allMembers } = useTeam()
   const router = useRouter()
   const [clipKey, selectClip] = useState('')
+  const [version,setVersion]=useState('')
+  const [hidden,setHidden]=useState<Record<string,number>>({})
+  const [hiding,setHiding]=useState(false)
   const [applause, setApplause] = useState<string[]>([])
   const [sending, setSending] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -59,6 +62,11 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         const status=await studio('status',{},ac.signal)
         if(ac.signal.aborted)return
         setAdmin(status.admin)
+        setHidden(prev=>{
+          const next={...prev}
+          for(const [id,time] of Object.entries(status.hidden))next[id]=Math.max(time,next[id]??0)
+          return next
+        })
         setAutomatic(status.automatic)
         if(!status.automatic){setExtra(null);proofs.current.clear()}
         setChecked(true)
@@ -125,14 +133,16 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const [menu,setMenu]=useState('')
   const [lookup,setLookup]=useState('')
   const picker=useRef<HTMLDivElement>(null)
-  const posts = useMemo(() => {
+  const {posts,versions} = useMemo(() => {
     const current=latestExports(token ? [...older,...files] : files)
-    return projectPosts([...exportStories(current, projects), ...linked])
-  }, [files, older, token, projects, linked])
+    return storyCarousel(supabase && !checked ? [] : [...exportStories(current, projects), ...linked],hidden)
+  }, [files, older, token, projects, linked,hidden,checked])
   const i = Math.max(0, posts.findIndex(s => s.key === selected))
   const post = posts[i]
   const n = Math.max(0, post?.renders.findIndex(r => r.key === clipKey) ?? 0)
-  const story = post?.renders[n]
+  const latest = post?.renders[n]
+  const options=latest?versions.get(videoKey(latest))??[]:[]
+  const story=options.find(r=>r.key===version)??latest
   // Keep the visible clip when later search pages (or a refresh) arrive.
   const postKey = post?.key
   const storyKey = story?.key
@@ -190,7 +200,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const fallback = !story && !loading && !notice ? working[j] : undefined
   const id = story?.fileId
   const strip=useRef<HTMLDivElement>(null)
-  const slides=useMemo(()=>posts.flatMap(p=>p.renders.map(render=>({render,project:p.key}))),[posts])
+  const slides=useMemo(()=>posts.flatMap(p=>p.renders.map(render=>({render:render===latest?story:render,project:p.key}))),[posts,latest,story])
   const position=slides.findIndex(s=>s.render.key===storyKey)
   const scrollTimer=useRef<number|undefined>(undefined)
   useLayoutEffect(()=>{
@@ -206,7 +216,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     const target=slides[index]
     if(!target || target.render.key===storyKey)return
     setActionError('');setMenu('')
-    select(target.project);selectClip(target.render.key)
+    setVersion('');select(target.project);selectClip(target.render.key)
   }
   const adjacent=slides[position+1]?.render
   const warm=allowWarm && preparedFor===storyKey
@@ -238,7 +248,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   },[activeKey,activeIndex,choices.length])
   function chooseProject(index:number){
     const target=choices[(index+choices.length)%choices.length]
-    if(target.key===activeKey && n===0)return
+    if(target.key===activeKey && n===0 && !version)return
+    setVersion('')
     setActionError('');setMenu('');selectClip('');select(target.key)
   }
   function projectArrow(delta:number){
@@ -250,11 +261,23 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     </button>
   }
   function moveClip(delta: number) {
+    setVersion('')
     if (post) {
       select(post.key)
       selectClip(post.renders[(n + delta + post.renders.length) % post.renders.length].key)
     }
     setActionError('')
+  }
+  async function removeVideo(){
+    if(!latest || hiding || !window.confirm('Weet je zeker dat je “'+latest.title+'” en alle eerdere versies voor iedereen uit Stories wilt halen? De bestanden blijven in Dropbox.'))return
+    const key=videoKey(latest)
+    setHiding(true);setActionError('')
+    try{
+      const {until}=await studio('hideVideo',{key})
+      setHidden(prev=>({...prev,[key]:until}))
+      setMenu('');setVersion('');selectClip('')
+    }catch{setActionError('Video niet verborgen. Probeer opnieuw.')}
+    finally{setHiding(false)}
   }
   function makeSocial() {
     if (!story) return
@@ -300,13 +323,15 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
             <button className={css.file} title={story.title} aria-label={'Versies: '+story.title} aria-expanded={menuOpen}
               onClick={()=>{setLookup('');setMenu(menuOpen?'':story.key)}}>{shortRenderLabel(story.title)}</button>
             {menuOpen && <div className={css.versions} role="group" aria-label="Versies en renders">
-              {post.renders.map((r,index)=>family!==null && renderFamily(r.title)!==family ? null : <button key={r.key} aria-current={index===n} onClick={()=>{
-                setMenu('');moveClip(index-n);picker.current?.querySelector('button')?.focus()
-              }}>{index===n?'✓ ':''}{r.title}</button>)}
+              {options.map(r=><button key={r.key} aria-current={r===story} onClick={()=>{
+                setMenu('');select(post.key);selectClip(latest.key);setVersion(r===latest?'':r.key);picker.current?.querySelector('button')?.focus()
+              }}>{r===story?'✓ ':''}{r.title}</button>)}
               {lookup && <small>{lookup}</small>}
               <a href={story.link} target="_blank" rel="noreferrer">Open in Dropbox ↗</a>
             </div>}
           </div>
+          {admin && token && story.kind==='video' && <button className={css.hideVideo} type="button" disabled={hiding}
+            aria-label="Video uit stories halen" title="Video uit stories halen" onClick={removeVideo}>×</button>}
         </div>
         <div className={css.meta}>
           {story.standalone ? <small>Losse export</small> : <>

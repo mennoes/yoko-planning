@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { accountAccessAdmin } from '@/lib/accountAccess'
-import { reviewExports } from '@/lib/studioDropbox'
+import { reviewExports, hiddenVideos, hideVideo } from '@/lib/studioDropbox'
 import { activate, playable, automatic, discover, roots, verified, catalog, folderOf, prepare, readConnection, saveConnection, temporaryLink } from '@/lib/studioDropbox'
 import { renderFamily, storyLifetime } from '@/lib/renderStories'
 
@@ -34,8 +34,13 @@ export async function POST(req:Request){
       return json({ok:true})
     }
     const c=await readConnection()
-    if(body.action==='status')return json({admin,connected:!!c,allDropbox:!!c?.allDropbox,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
+    if(body.action==='status')return json({admin,hidden:c?await hiddenVideos():{},connected:!!c,allDropbox:!!c?.allDropbox,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
     if(!c)return json({error:'unlinked'},409)
+    if(body.action==='hideVideo'){
+      if(!admin)return json({},403)
+      if(typeof body.key!=='string'|| !/^[a-f0-9]{16}$/.test(body.key))return json({},400)
+      return json({until:await hideVideo(body.key)})
+    }
     if(body.action==='review' || body.action==='decide'){
       if(!admin || !user.email_confirmed_at || user.email?.toLowerCase()!=='menno@studioyoko.nl')return json({},403)
       const decide=body.action==='decide'

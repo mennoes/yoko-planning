@@ -21,7 +21,7 @@ function app(){
       range(){return {data:[{id:'p',board_id:'b',name:'Nieuw avontuur'}]}},maybeSingle(){return {data:{user_id:'ok'}}}}),
     storage:{listBuckets:async()=>({data:[]}),createBucket:async()=>({}),from:()=>({
       list:async prefix=>({data:[...markers].filter(k=>k.startsWith(prefix+'/')).map(k=>({name:k.split('/').pop()}))}),
-      upload:async(path,data)=>{if(path.startsWith('reviews/'))markers.add(path);else stored=data;return {}},download:async()=>stored?{data:new Blob([stored])}:{error:true},
+      upload:async(path,data)=>{if(path==='connection.bin')stored=data;else markers.add(path);return {}},download:async()=>stored?{data:new Blob([stored])}:{error:true},
       remove:async()=>{stored=null;return {}}
     })}
   }
@@ -106,6 +106,18 @@ test('admin consent is required; two planner logins can play only approved expor
   assert.notEqual((await request('phone','stream',{id:'id:one'})).status,200)
   assert.equal((await request('admin','disconnect')).status,200)
   assert.equal((await request('phone','feed')).status,409)
+})
+test('only admins hide a video for all viewers, without removing Dropbox files',async()=>{
+  const {request,folder,ticket}=app()
+  await request('admin','activate',{ticket,folders:[folder]})
+  const key='0123456789abcdef'
+  assert.equal((await request('phone','hideVideo',{key})).status,403)
+  assert.equal((await request('admin','hideVideo',{key:'../other'})).status,400)
+  const {until}=await (await request('admin','hideVideo',{key})).json()
+  assert.ok(until)
+  const status=await (await request('phone','status')).json()
+  assert.equal(status.hidden[key],until)
+  assert.equal(status.connected,true)
 })
 test('automatic projects: scoped opt-in, authenticated playback, move and revocation',async()=>{
   const {request,folder,ticket,move}=app()
