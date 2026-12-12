@@ -34,7 +34,7 @@ import { pullCommentsAll, subscribeRemoteComments } from '@/lib/commentsStore'
 import { onAuthChange, isSyncing } from '@/lib/sync'
 import { syncGoogleNow } from '@/lib/googleClient'
 import { applySubitemRules } from '@/lib/subitemRules'
-import { applyAutoStatus, notifyOverdueItems } from '@/lib/autoStatus'
+import { applyAutoStatus, notifyOverdueItems, planningDay } from '@/lib/autoStatus'
 import { pullExtrasFromRemote, subscribeRemoteExtras } from '@/lib/teamExtras'
 
 function Inner({ children }: { children: ReactNode }) {
@@ -320,6 +320,7 @@ function Inner({ children }: { children: ReactNode }) {
     if (isDemoRoute) return
     let cancelled = false
     let lastSyncAt = 0
+    let checkedDay = planningDay()
     const MIN_VISIBILITY_INTERVAL_MS = 15 * 60 * 1000
     async function tick(reason: 'mount' | 'interval' | 'visibility' = 'interval') {
       if (cancelled) return
@@ -329,11 +330,12 @@ function Inner({ children }: { children: ReactNode }) {
       // Tab-terug-in-focus draaien we alleen 'n verse sync wanneer 't
       // langer dan 5 min geleden was — snel tab-switchen mag geen sync-
       // spam veroorzaken.
-      if (reason === 'visibility' && Date.now() - lastSyncAt < MIN_VISIBILITY_INTERVAL_MS) return
+      const day = planningDay()
+      if (day === checkedDay && reason === 'visibility' && Date.now() - lastSyncAt < MIN_VISIBILITY_INTERVAL_MS) return
       const syncing = await isSyncing()
-      if (!syncing) return
+      if (cancelled || (!syncing && day === checkedDay)) return
       lastSyncAt = Date.now()
-      await syncGoogleNow()
+      if (syncing) await syncGoogleNow()
       // Defensive force-pull — realtime can drop events, this guarantees the
       // local cache reflects whatever the sync just wrote.
       if (cancelled || !await pullBoardsFromRemote()) return
@@ -341,6 +343,7 @@ function Inner({ children }: { children: ReactNode }) {
       const successes = await Promise.all(ids.map(b => pullBoardFromRemote(b)))
       if (cancelled) return
       const confirmed = ids.filter((id, i) => successes[i] && boardHasWritableSnapshot(id))
+      if (confirmed.length === ids.length) checkedDay = day
       // Past geleerde nesting-regels toe: nieuwe Google-events die lijken op
       // een eerder handmatig genest item belanden direct onder dezelfde parent.
       if (confirmed.length === ids.length) {

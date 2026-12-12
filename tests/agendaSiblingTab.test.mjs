@@ -26,7 +26,8 @@ function page() {
     'next/navigation': { useParams: () => ({ slug: 'yoko' }) },
     '@/lib/useBoardTitle': { useBoardTitle: () => ({ title: 'Yoko' }) },
     '@/lib/boardsRegistry': { getBoardConfig: () => ({ name: 'Yoko' }), onBoardsRegistryUpdate: () => () => {} },
-    '@/lib/boardStore': { loadGroups: () => structuredClone(groups), saveGroups: (_, next) => { groups = structuredClone(next) } },
+    '@/lib/boardStore': { loadGroups: () => structuredClone(groups) },
+    '@/lib/autoStatus': { saveTimelineEdit: (_, next) => { groups = structuredClone(next) } },
     '@/components/BoardTable': { default: 'table' }, '@/lib/boardUndo': { revertBoardChange },
   }
   runInNewContext(code, { exports, window: win, require: name => modules[name] })

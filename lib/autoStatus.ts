@@ -3,11 +3,14 @@
 // een handmatige status (Done / Stuck / etc.) worden niet aangeraakt.
 
 import type { BoardGroup, BoardItem, SubItem } from './boards'
+import { itemDatums } from './itemDatums'
 import { loadGroups, saveGroups, pushBoardToRemote } from './boardStore'
 import { createNotification } from './notificationsStore'
 import { autoMoveDoneItems } from './doneAutoMove'
 import { isVrijTitle, loadCategoryOverrides } from './workloadCategory'
 
+const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' })
+export const planningDay = (now = new Date()) => dayFormat.format(now)
 const WORKING = 'Working on...'
 const DONE    = 'Done'
 // Vrij/vakantie-items mogen de dag erna automatisch naar Done. Google-
@@ -26,6 +29,43 @@ function isLive(start: string | null | undefined, end: string | null | undefined
 function needsAuto(status: string | undefined | null): boolean {
   const s = (status ?? '').trim()
   return s === '' || s === 'Not started'
+}
+
+function startsParent(item: BoardItem, today: string) {
+  if (!needsAuto(item.status)) return false
+  const dates = itemDatums(item)
+  if (dates.bron === 'subitems') {
+    if (!item.subitems?.some(s => s.status !== DONE && s.startDate)) return false
+  } else if (!item.startDate) return false
+  return isLive(dates.startDate, dates.endDate, today)
+}
+
+// Alleen de gewijzigde periodes meenemen in dezelfde opslagactie.
+// Een losse statuswijziging of opmerking mag geen andere items starten.
+export function startEditedTimelines(before: BoardGroup[], after: BoardGroup[], today = planningDay()) {
+  const previous = new Map(before.flatMap(g => g.items.map(i => [i.id, i] as const)))
+  const different = (a: { startDate?: string | null; endDate?: string | null }, b?: typeof a) =>
+    a.startDate !== b?.startDate || a.endDate !== b?.endDate
+  return after.map(group => ({ ...group, items: group.items.map(item => {
+    const old = previous.get(item.id)
+    if (old === item) return item
+    let result = item
+    if (item.subitems?.length && old?.subitems !== item.subitems) {
+      const byId = new Map(old?.subitems?.map(s => [s.id, s]))
+      const subs = item.subitems.map(s =>
+        different(s, byId.get(s.id)) && needsAuto(s.status) && isLive(s.startDate, s.endDate, today)
+          ? { ...s, status: WORKING } : s)
+      if (subs.some((s, i) => s !== item.subitems?.[i])) result = { ...item, subitems: subs }
+    }
+    if (startsParent(result, today) && (!old || different(itemDatums(result), itemDatums(old)))) {
+      return { ...result, status: WORKING }
+    }
+    return result
+  }) }))
+}
+
+export function saveTimelineEdit(board: string, groups: BoardGroup[]) {
+  saveGroups(board, startEditedTimelines(loadGroups(board, []), groups))
 }
 
 // Auto-Done — alleen voor Vrij/vakantie. Google-events worden door de
@@ -47,7 +87,7 @@ function shouldAutoDone(
 }
 
 export async function applyAutoStatus(boardIds: readonly string[]): Promise<{ changed: number }> {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = planningDay()
   let changed = 0
   const dirty = new Set<string>()
   // Category-overrides lokaal lezen zodat ook items waarvan de naam
@@ -94,7 +134,7 @@ export async function applyAutoStatus(boardIds: readonly string[]): Promise<{ ch
           mutated = { ...mutated, status: DONE }
           changed++
           boardChanged = true
-        } else if (needsAuto(mutated.status) && isLive(mutated.startDate, mutated.endDate, today)) {
+        } else if (startsParent(mutated, today)) {
           mutated = { ...mutated, status: WORKING }
           changed++
           boardChanged = true
