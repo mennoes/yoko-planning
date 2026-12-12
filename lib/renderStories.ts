@@ -45,6 +45,8 @@ export function projectPosts(stories: RenderStory[], now=Date.now()) {
   return [...groups.values()].slice(0,40).map(({key,renders})=>({key,renders}))
 }
 const words = (s:string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+  .replace(/([a-z])['’‘ʼ](?=[a-z])/g,'$1')
+  .replace(/\bcase[\s_-]*videos?\b/g,'casevideos')
   .replace(/[^a-z0-9]+/g,' ').replace(/\bs0*(\d+) *e0*(\d+)\b/g,'s$1e$2')
   .replace(/\bhey u\b/g,'heyu').trim().split(/\s+/)
 const episode = /^s\d+e\d+$/
@@ -52,7 +54,10 @@ const series = new Set(['uvnl','uvvl','heyu'])
 const generic = new Set('animatie animaties animation graphics ontwerp productie project projecten video videos casevideos edit versie final output export exports render renders voor van met een het the and studio'.split(' '))
 
 export function exportStories(files: ExportFile[], projects: StudioProject[]): RenderStory[] {
-  const index = projects.map(p => ({ p, keys: [...new Set(words(p.project).filter(w => w.length >= 3 && !generic.has(w)))] }))
+  const index = projects.map(p => {
+    const terms=words(p.project)
+    return { p, caseVideos:terms.includes('casevideos'), keys: [...new Set(terms.filter(w => w.length >= 3 && !generic.has(w)))] }
+  })
   const result: RenderStory[] = []
   for (const file of files) {
     const parts = file.path_display.split('/').filter(Boolean)
@@ -71,7 +76,9 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     const topic=(k:string)=>k.length>=3 && !generic.has(k) && !series.has(k) &&
       !episode.test(k) && !/^\d+$/.test(k) && !['aflevering','episode','over','hoe','wat','waarom'].includes(k)
     const folderTopic=[...nearest].filter(topic)
-    const matches=index.flatMap(({p,keys})=>{
+    const matches=index.flatMap(({p,keys,caseVideos})=>{
+      // When only a client name remains, require the same deliverable too.
+      if(keys.length===1 && caseVideos && !nearest.has('casevideos'))return []
       const code=keys.find(k=>episode.test(k))
       const show=keys.find(k=>series.has(k))
       if((show && family && show!==family) || (episodes.length && code!==episodes[0]))return []

@@ -9,7 +9,8 @@ function app(){
   const env={STUDIO_STORIES_KEY:crypto.randomBytes(32).toString('hex'),NEXT_PUBLIC_DROPBOX_STORIES_APP_KEY:'app'}
   const folder='/Studio/Project/Exports'
   const video={id:'id:one',path_display:folder+'/Clip v2.mp4',name:'Clip v2.mp4',server_modified:new Date().toISOString()}
-  const fresh={...video,id:'id:fresh',path_display:'/Studio/Nieuw avontuur/03 Exports/'+video.name,server_modified:new Date(Date.now()+5000).toISOString()}
+  // Already in Dropbox before automatic discovery was enabled.
+  const fresh={...video,id:'id:fresh',path_display:'/Studio/Nieuw avontuur/03 Exports/'+video.name,server_modified:new Date(Date.now()-86400000).toISOString()}
   let stored, moved=false
   const db={
     auth:{getUser:async id=>({data:{user:id==='bad'?null:{id,app_metadata:{team_role:'team',accounts_access:true,accounts_admin:id==='admin'}}}})},

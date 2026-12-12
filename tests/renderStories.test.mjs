@@ -27,6 +27,17 @@ test('korte versielabels verzinnen geen nummer voor 9x16 of een aflevering',()=>
   for(const [name,label] of [['Graphic v03.mp4','v03'],['PRE version-02.mp4','v02'],['cut versie 2.1.mp4','v2.1'],['PRE main 9x16 pre.mp4','PRE main 9x16 pre.mp4'],['S05 E10.mov','S05 E10.mov']])
     assert.equal(exports.shortRenderLabel(name),label)
 })
+test('Hearst: apostrof, aantallen en submappen, maar geen andere opdracht of dubbele match',()=>{
+  const name='NatGeo x Google Pixel_V001.mp4'
+  const path='/Explainer.nl/04 Hearst 3x casevideos/03 Exports/Nat Geo/'+name
+  const match=(folder,titles)=>exports.exportStories([{...file,name,path_display:folder}],titles.map((title,i)=>({...project,itemId:String(i),project:title})))
+  const titles=['Hearst – 3 casevideo’s',"Hearst – 3 casevideo's",'Hearst case-videos']
+  for(const title of titles){
+    assert.equal(match(path,[title,'Hearst campagne']).at(0)?.project,title)
+    assert.equal(match(path.replace('3x casevideos','campagne'),[title]).length,0)
+  }
+  assert.equal(match(path,titles).length,0)
+})
 test('recente echte export in geneste exportmap hoort bij het unieke planningitem',()=>{
   const [s]=exports.exportStories([file],[project])
   assert.equal(s.itemId,'a'); assert.equal(s.attached,Date.parse(file.server_modified)); assert.equal(s.title,'v01.mp4')

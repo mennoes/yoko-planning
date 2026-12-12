@@ -145,7 +145,8 @@ export function automatic(c:Connection,enabled:boolean,allDropbox=false):Connect
 const excluded=/(?:^|[\s._/-])(?:priv[eé]|private|personal|vertrouwelijk|confidential|nda|internal|intern|archive|archief|oud|old|tests?|drafts?|concepten?|wip|proxies|proxy|cache|footage|assets|aangeleverd|raw|autosave)(?:$|[\s._/-])/i
 function eligible(c:Connection,f:ExportFile){
   const dir=folderOf(f.path_display)
-  return !!c.automaticSince && Date.parse(f.server_modified)>=Math.max(c.automaticSince,Date.now()-storyLifetime)
+  // automaticSince records opt-in; newly discovered folders use the same rolling window as Home.
+  return !!c.automaticSince && Date.parse(f.server_modified)>=Date.now()-storyLifetime
     && allowed(f,[dir]) && !c.folders.includes(dir) && !excluded.test(f.path_display)
     && (c.allDropbox || roots(c).some(root=>dir.startsWith(root+'/')))
     && /^\/[^/]+\/(?:[^/]+\/)*(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)(?:\/[^/]+)*$/i.test(dir)
