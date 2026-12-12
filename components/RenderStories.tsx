@@ -202,7 +202,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const strip=useRef<HTMLDivElement>(null)
   const dragStart=useRef<number|null>(null)
   const dragged=useRef(false)
-  const slides=useMemo(()=>posts.flatMap(p=>p.renders.map(render=>({render:render===latest?story:render,project:p.key}))),[posts,latest,story])
+  const slides=useMemo(()=>posts.map(p=>({render:p===post?story:p.renders[0],project:p.key})),[posts,post,story])
   const position=slides.findIndex(s=>s.render.key===storyKey)
   // Edge copies let native scroll snap continue in both directions. Once
   // snapped, align with the real slide before the browser paints.
@@ -213,23 +213,25 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   useLayoutEffect(()=>{
     const row=strip.current
     if(!row)return
-    const align=()=>{row.scrollLeft=(row.children[slot] as HTMLElement)?.offsetLeft ?? 0}
+    const align=()=>{row.scrollTop=(row.children[slot] as HTMLElement)?.offsetTop ?? 0}
     align()
     const resize=new ResizeObserver(align)
     resize.observe(row)
     return ()=>{resize.disconnect();clearTimeout(scrollTimer.current)}
-  },[slot,storyKey])
+  },[slot,storyKey,loop])
   function slideTo(index:number){
     const target=slides[(index+slides.length)%slides.length]
     if(!target || target.render.key===storyKey)return
     setActionError('');setMenu('')
-    setVersion('');select(target.project);selectClip(target.render.key)
+    setVersion('');select(target.project);selectClip('')
   }
   const adjacent=frames[slot+1]?.render
+  const nextClip=post?.renders[n+1]
   const warm=allowWarm && preparedFor===storyKey
   useEffect(()=>{
     if(allowWarm && adjacent?.fileId)void cache?.get(adjacent.fileId,adjacent.attached).catch(()=>{})
-  },[allowWarm,adjacent,cache])
+    if(allowWarm && nextClip?.fileId)void cache?.get(nextClip.fileId,nextClip.attached).catch(()=>{})
+  },[allowWarm,adjacent,nextClip,cache])
   const dots = useRef<HTMLDivElement>(null)
   useEffect(()=>{
     const row = dots.current
@@ -260,8 +262,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     setVersion('')
     setActionError('');setMenu('');selectClip('');select(target.key)
   }
-  // The filmstrip moves one render at a time. Swipe the title or team row
-  // to jump a whole project, even in the middle of a long series.
+  // The vertical strip has one frame per project. The title and team row
+  // also support horizontal shortcuts without blocking page scrolling.
   const projectSwipe={
     onTouchStart(e:React.TouchEvent){
       const t=e.touches[0]
@@ -378,7 +380,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           onPointerDown={e=>{
             dragged.current=false
             if(!loop || e.pointerType!=='mouse' || e.button!==0 || (e.target as Element).closest('input,a,button:not(.'+css.play+')'))return
-            dragStart.current=e.clientX
+            dragStart.current=e.clientY
             ;(e.target as Element).setPointerCapture(e.pointerId)
           }}
           onDragStart={e=>{if(dragStart.current!==null)e.preventDefault()}}
@@ -386,22 +388,22 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           onPointerUp={e=>{
             const start=dragStart.current
             dragStart.current=null
-            if(start===null || Math.abs(start-e.clientX)<32)return
+            if(start===null || Math.abs(start-e.clientY)<32)return
             dragged.current=true
-            slideTo(position+(start>e.clientX?1:-1))
+            slideTo(position+(start>e.clientY?1:-1))
           }}
           onClickCapture={e=>{if(dragged.current && e.detail){e.stopPropagation();dragged.current=false}}}
           onScroll={e=>{
           const row=e.currentTarget
           clearTimeout(scrollTimer.current)
           scrollTimer.current=window.setTimeout(()=>{
-            const step=(row.children[1] as HTMLElement)?.offsetLeft
-            if(step)slideTo(Math.round(row.scrollLeft/step)-1)
+            const step=(row.children[1] as HTMLElement)?.offsetTop
+            if(step)slideTo(position+Math.sign(Math.round(row.scrollTop/step)-slot))
           },70)
         }} onKeyDown={e=>{
           if(e.target instanceof HTMLInputElement)return
-          if(e.key==='ArrowRight' || e.key==='ArrowLeft'){
-            e.preventDefault();slideTo(position+(e.key==='ArrowRight'?1:-1))
+          if(e.key==='ArrowDown' || e.key==='ArrowUp'){
+            e.preventDefault();slideTo(position+(e.key==='ArrowDown'?1:-1))
           }
         }}>
           {frames.map(({render},index)=>{
@@ -415,8 +417,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           })}
         </div>
         {loop && adjacent && <button className={css.peekNext} type="button" title={adjacent.project}
-          aria-label={'Volgende render: '+adjacent.project} onClick={()=>slideTo(position+1)}>
-          <span>Volgende</span>
+          aria-label={'Volgend project: '+adjacent.project} onClick={()=>slideTo(position+1)}>
+          <span>↓ {adjacent.project}</span>
         </button>}
         {post.renders.length > 1 && <div className={css.clipButtons}>
           {[-1,1].map(delta=><button key={delta} type="button"

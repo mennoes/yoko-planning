@@ -93,29 +93,29 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
     }
     await checkLayout()
     assert.match(await stories.locator('time').innerText(),/Export \d+/)
-    const peek=stories.getByRole('button',{name:/^Volgende render:/})
-    assert.ok((await peek.boundingBox()).width>=40)
+    const peek=stories.getByRole('button',{name:/^Volgend project: Poollicht/})
+    assert.ok((await peek.boundingBox()).y>=video.y+video.height-1)
     await peek.click()
-    assert.equal(await second.getAttribute('aria-current'),'true')
-    await stories.getByRole('button',{name:'Vorige video'}).click()
+    assert.equal(await pool.getAttribute('aria-current'),'true')
+    await rail.getByRole('button',{name:'Vorig project'}).click()
     await page.mouse.move(video.x+video.width/2,video.y+video.height/2)
     await page.mouse.down()
-    await page.mouse.move(video.x+video.width/2-100,video.y+video.height/2,{steps:5})
+    await page.mouse.move(video.x+video.width/2,video.y+video.height/2-100,{steps:5})
     await page.mouse.up()
-    assert.equal(await second.getAttribute('aria-current'),'true')
-    await stories.getByRole('button',{name:'Vorige video'}).click()
+    assert.equal(await pool.getAttribute('aria-current'),'true')
+    await rail.getByRole('button',{name:'Vorig project'}).click()
     await stories.getByRole('button',{name:'Pauzeren'}).hover()
-    await page.mouse.wheel(-600,0)
+    await page.mouse.wheel(0,-600)
     await stories.getByRole('button',{name:'Versies: pool.mp4'}).waitFor({timeout:3000})
     await page.waitForFunction(()=>{
       const card=document.querySelector('section[aria-label="Studio stories"]')
       return [...card.querySelectorAll('video[data-active=false]')].some(v=>{
-        const x=v.getBoundingClientRect().left
-        const right=card.getBoundingClientRect().right
-        return x>right-100 && x<=right-40 && v.readyState>=2 && v.paused && getComputedStyle(v).display!=='none'
+        const y=v.getBoundingClientRect().top
+        const top=card.querySelector('button[aria-label^="Volgend project:"]').getBoundingClientRect().top
+        return Math.abs(y-top)<2 && v.readyState>=2 && v.paused && getComputedStyle(v).display!=='none'
       })
     },null,{timeout:3500})
-    await page.mouse.wheel(600,0)
+    await page.mouse.wheel(0,600)
     await first.waitFor({timeout:3000})
     assert.ok(dot.y>=video.y+video.height-1)
     for (const name of ['Vorige video','Volgende video']) {
@@ -156,9 +156,9 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
     await stories.getByRole('button',{name:'Geluid aan'}).click()
     await stories.getByRole('button',{name:'Geluid uit'}).waitFor({timeout:2000})
     await stories.getByRole('button',{name:'Afspelen'}).hover()
-    await page.mouse.wheel(540,0)
-    await stories.getByRole('button',{name:'Versies: teaser-01.mp4'}).waitFor({timeout:3000})
-    await stories.getByRole('button',{name:'Vorige video'}).click()
+    await page.mouse.wheel(0,540)
+    await stories.getByRole('button',{name:'Versies: pool.mp4'}).waitFor({timeout:3000})
+    await page.mouse.wheel(0,540)
     await stories.getByRole('button',{name:'Versies: version-02.mp4'}).waitFor({timeout:3000})
     await stories.getByRole('button',{name:'Maak social'}).click()
     const composer=page.locator('form').filter({has:page.getByPlaceholder('Wat is het idee?')})
