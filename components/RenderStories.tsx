@@ -202,23 +202,28 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const strip=useRef<HTMLDivElement>(null)
   const slides=useMemo(()=>posts.flatMap(p=>p.renders.map(render=>({render:render===latest?story:render,project:p.key}))),[posts,latest,story])
   const position=slides.findIndex(s=>s.render.key===storyKey)
+  // Edge copies let native scroll snap continue in both directions. Once
+  // snapped, align with the real slide before the browser paints.
+  const loop=slides.length>1
+  const frames=loop ? [slides[slides.length-1],...slides,slides[0]] : slides
+  const slot=position+(loop?1:0)
   const scrollTimer=useRef<number|undefined>(undefined)
   useLayoutEffect(()=>{
     const row=strip.current
     if(!row)return
-    const align=()=>{row.scrollLeft=position*row.clientWidth}
+    const align=()=>{row.scrollLeft=(row.children[slot] as HTMLElement)?.offsetLeft ?? 0}
     align()
     const resize=new ResizeObserver(align)
     resize.observe(row)
     return ()=>{resize.disconnect();clearTimeout(scrollTimer.current)}
-  },[position,storyKey])
+  },[slot,storyKey])
   function slideTo(index:number){
-    const target=slides[index]
+    const target=slides[(index+slides.length)%slides.length]
     if(!target || target.render.key===storyKey)return
     setActionError('');setMenu('')
     setVersion('');select(target.project);selectClip(target.render.key)
   }
-  const adjacent=slides[position+1]?.render
+  const adjacent=frames[slot+1]?.render
   const warm=allowWarm && preparedFor===storyKey
   useEffect(()=>{
     if(allowWarm && adjacent?.fileId)void cache?.get(adjacent.fileId,adjacent.attached).catch(()=>{})
@@ -366,23 +371,25 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
 
     </header>
     {story ? <>
-      <div className={css.stage}>
+      <div className={css.stage} data-loop={loop}>
         <div className={css.strip} ref={strip} onScroll={e=>{
           const row=e.currentTarget
           clearTimeout(scrollTimer.current)
           scrollTimer.current=window.setTimeout(()=>{
-            if(row.clientWidth)slideTo(Math.round(row.scrollLeft/row.clientWidth))
-          },90)
+            const step=(row.children[1] as HTMLElement)?.offsetLeft
+            if(step)slideTo(Math.round(row.scrollLeft/step)-1)
+          },70)
         }} onKeyDown={e=>{
           if(e.target instanceof HTMLInputElement)return
           if(e.key==='ArrowRight' || e.key==='ArrowLeft'){
             e.preventDefault();slideTo(position+(e.key==='ArrowRight'?1:-1))
           }
         }}>
-          {slides.map(({render},index)=>{
-            const active=index===position
-            return <div key={JSON.stringify([render.key,render.attached,reload])} className={css.slide} aria-hidden={!active}>
-              {(active || (allowWarm && (index===position+1 || (warm && index===position-1)))) &&
+          {frames.map(({render},index)=>{
+            const active=index===slot
+            const copy=loop && (index===0 || index===frames.length-1)
+            return <div key={JSON.stringify([render.key,render.attached,reload,copy])} className={css.slide} aria-hidden={!active}>
+              {(active || (allowWarm && (index===slot+1 || (warm && index===slot-1)))) &&
                 <StoryPreview story={render} active={active} cache={cache} onReady={setPreparedFor}
                   onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}}/>}
             </div>
@@ -406,7 +413,12 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         </div>
       </div>}
       <div className={css.caption} aria-live="polite" {...projectSwipe}>
-        {names && <div className={css.people} title={names}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
+        <div className={css.credits}>
+          {names && <div className={css.people} title={names}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
+          {story.attached>0 && <time dateTime={new Date(story.attached).toISOString()}>
+            {id?'Export':'Gekoppeld'} {new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}
+          </time>}
+        </div>
         <div className={css.actions}>
           <button disabled={sending || applause.includes(viewer)} aria-label={'Applaus voor ' + story.project}
             title={applause.map(id=>allMembers.find(m=>m.id===id)?.name || id).join(', ') || 'Geef het team applaus'}

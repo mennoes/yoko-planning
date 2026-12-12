@@ -59,7 +59,7 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
     assert.ok(stage.x>=desktopSummary.x+desktopSummary.width)
     assert.ok(title.y+title.height<=stage.y)
     await stories.getByText('Team: Menno').waitFor()
-    await page.waitForFunction(()=>{const v=document.querySelector('section[aria-label="Studio stories"] video');return v?.muted && v.videoWidth && v.currentTime>0})
+    await page.waitForFunction(()=>{const v=document.querySelector('section[aria-label="Studio stories"] video:not([hidden])');return v?.muted && v.videoWidth && v.currentTime>0})
     finishSearch() // playback must already be running without the PNG results
     const rail=stories.getByRole('group',{name:'Projecten'})
     const pool=rail.getByRole('button',{name:'Bekijk project: Poollicht'})
@@ -87,11 +87,18 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
       const bounds=await stories.boundingBox()
       const dots=await first.locator('..').boundingBox()
       assert.ok(Math.abs((dots.x+dots.width/2)-(bounds.x+bounds.width/2))<2)
-      const team=await stories.getByText('Team: Menno').boundingBox()
+      const team=await stories.locator('time').locator('..').boundingBox()
       const social=await stories.getByRole('button',{name:'Maak social'}).boundingBox()
       assert.ok(team.x+team.width<=social.x && Math.abs(team.y+team.height/2-social.y-social.height/2)<2)
     }
     await checkLayout()
+    assert.match(await stories.locator('time').innerText(),/Export \d+/)
+    assert.ok(video.width<(await stories.boundingBox()).width-12)
+    await stories.getByRole('button',{name:'Pauzeren'}).hover()
+    await page.mouse.wheel(-600,0)
+    await stories.getByRole('button',{name:'Versies: pool.mp4'}).waitFor({timeout:3000})
+    await page.mouse.wheel(600,0)
+    await first.waitFor({timeout:3000})
     assert.ok(dot.y>=video.y+video.height-1)
     for (const name of ['Vorige video','Volgende video']) {
       const arrow=await stories.getByRole('button',{name}).boundingBox()
