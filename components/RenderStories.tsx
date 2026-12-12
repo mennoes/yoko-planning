@@ -9,6 +9,7 @@ import { StoryPreview } from './StoryPreview'
 import { addRenderComment, applaudPost, loadCommentsFor, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
 import { useRouter } from 'next/navigation'
 import css from './renderStories.module.css'
+import { getBoardConfig } from '@/lib/boardsRegistry'
 import { renderFamily } from '@/lib/renderStories'
 
 export function RenderStories({ linked, projects, viewer, open }: { linked: RenderStory[]; projects: StudioProject[]; viewer: string
@@ -178,27 +179,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   }
   const names = story?.owners.map(id => allMembers.find(m => m.id === id)?.name || id).join(' · ')
   return <section className={css.card} aria-label="Studio stories" aria-roledescription="carrousel">
-    <header><h2>Studio stories</h2>{(story || fallback) && <div className={css.nav}>
-      {(post ? posts.length : working.length) > 1 && <button aria-label="Vorig project" onClick={() => move(-1)}>‹</button>}
-      <span>Project {(post ? i : j) + 1} / {post ? posts.length : working.length}</span>
-      {(post ? posts.length : working.length) > 1 && <button aria-label="Volgend project" onClick={() => move(1)}>›</button>}
-    </div>}</header>
-    {story ? <>
-      <div className={css.stage} onTouchStart={e => { start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
-        onTouchEnd={e => { const p = start.current; start.current = null; if (!p) return
-          const dx = e.changedTouches[0].clientX - p.x, dy = e.changedTouches[0].clientY - p.y
-          if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) moveClip(dx < 0 ? 1 : -1) }}>
-        {previews.map(render=>
-          <StoryPreview key={JSON.stringify([render.key,render.attached,reload])} story={render} active={render.key===story.key}
-            cache={cache} onReady={setPreparedFor} onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}} />)}
-        {post.renders.length > 1 && <div ref={dots} className={css.dots} role="group" aria-label="Renders"
-          onTouchStart={e=>e.stopPropagation()} onTouchEnd={e=>e.stopPropagation()}>
-          {post.renders.map((render,index)=><button key={render.key} type="button"
-            aria-label={`Render ${index+1} van ${post.renders.length}`} aria-current={index===n}
-            title={render.title} onClick={()=>moveClip(index-n)} />)}
-        </div>}
-      </div>
-      <div className={css.caption} aria-live="polite">
+    <header>
+      {story ? <div className={css.heading} aria-live="polite">
         <div className={css.titleRow}>
           <button className={css.project} title={story.project} onClick={() => open(story)}>{story.project} ↗</button>
           <div className={css.picker} ref={picker} onKeyDown={e=>{
@@ -215,8 +197,37 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
             </div>}
           </div>
         </div>
-        <div className={css.clipNav}><small>{story.done ? 'Afgerond' : 'In de planning'}{story.attached > 0 ? ' · ' + (id ? 'Export ' : 'Gekoppeld ') + new Date(story.attached).toLocaleDateString('nl-NL', {day:'numeric', month:'short'}) : ''}</small>
+        <div className={css.meta}>
+          <button className={css.status} data-status={story.status?.startsWith('Working on')?'Working on':story.status}
+            title="Open item om de status te wijzigen" onClick={()=>open(story)}>
+            {story.status?.startsWith('Working on')?'Working on':story.status || (story.done?'Done':'Geen status')}
+          </button>
+          <small>{getBoardConfig(story.board)?.name || story.board}</small>
+          {story.attached>0 && <small>{id?'Export':'Gekoppeld'} {new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}</small>}
         </div>
+      </div> : <h2>Studio stories</h2>}
+      {(story || fallback) && <div className={css.nav}>
+      {(post ? posts.length : working.length) > 1 && <button aria-label="Vorig project" onClick={() => move(-1)}>‹</button>}
+      <span>Project {(post ? i : j) + 1} / {post ? posts.length : working.length}</span>
+      {(post ? posts.length : working.length) > 1 && <button aria-label="Volgend project" onClick={() => move(1)}>›</button>}
+    </div>}
+    </header>
+    {story ? <>
+      <div className={css.stage} onTouchStart={e => { start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
+        onTouchEnd={e => { const p = start.current; start.current = null; if (!p) return
+          const dx = e.changedTouches[0].clientX - p.x, dy = e.changedTouches[0].clientY - p.y
+          if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) moveClip(dx < 0 ? 1 : -1) }}>
+        {previews.map(render=>
+          <StoryPreview key={JSON.stringify([render.key,render.attached,reload])} story={render} active={render.key===story.key}
+            cache={cache} onReady={setPreparedFor} onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}} />)}
+        {post.renders.length > 1 && <div ref={dots} className={css.dots} role="group" aria-label="Renders"
+          onTouchStart={e=>e.stopPropagation()} onTouchEnd={e=>e.stopPropagation()}>
+          {post.renders.map((render,index)=><button key={render.key} type="button"
+            aria-label={`Render ${index+1} van ${post.renders.length}`} aria-current={index===n}
+            title={render.title} onClick={()=>moveClip(index-n)} />)}
+        </div>}
+      </div>
+      <div className={css.caption} aria-live="polite">
         {names && <div className={css.people}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
         <div className={css.actions}>
           <button disabled={sending || applause.includes(viewer)} aria-label={'Applaus voor ' + story.project}

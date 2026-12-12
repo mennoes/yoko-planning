@@ -9,6 +9,7 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
     const board=boardFixture()
     board[0].items[0].name='Marineland Documentaire'
     board[0].items[1].name='Poollicht'
+    board[0].items[1].status='Done'
     const page=await openPage(b,{board})
     // Generate a tiny real video locally: no customer media or Dropbox keys in CI.
     const clip = Buffer.from(await page.evaluate(async () => {
@@ -39,7 +40,7 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
       if(!isSearch) requests.push(request.postDataJSON().path)
       if(isSearch && request.postDataJSON().query==='png') await pendingImages
       const files=['version-02.mp4','version-01.mp4'].map((name,i)=>({metadata:{metadata:{'.tag':'file',id:'id:'+i,name,path_display:'/Marineland Documentaire/03 Exports/'+name,server_modified:new Date(Date.now()-i*86400000).toISOString()}}}))
-      files.push({metadata:{metadata:{'.tag':'file',id:'id:pool',name:'pool.mp4',path_display:'/Poollicht/Exports/pool.mp4',server_modified:new Date(Date.now()-2*86400000).toISOString()}}})
+      files.push({metadata:{metadata:{'.tag':'file',id:'id:pool',name:'pool.mp4',path_display:'/Poollicht/Exports/pool.mp4',server_modified:new Date(Date.now()-65*86400000).toISOString()}}})
       return route.fulfill({json:isSearch?{matches:request.postDataJSON().query==='mp4'?files:[],has_more:false}:{link:BASE_URL+'/__test-preview/'+encodeURIComponent(request.postDataJSON().path)}})
     })
     await page.route('**/__test-preview/**',r=>r.fulfill(/%3A(0|old)$/.test(r.request().url())
@@ -51,6 +52,9 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
     const pos=await stories.getByRole('button',{name:'Versies: version-02.mp4'}).boundingBox()
     const title=await stories.getByRole('button',{name:'Marineland Documentaire ↗',exact:true}).boundingBox()
     assert.ok(pos.x >= title.x+title.width && pos.y < title.y+title.height)
+    await stories.locator('header').getByRole('button',{name:'Working on'}).waitFor({timeout:4000})
+    const stage=await stories.locator('video:not([hidden])').boundingBox()
+    assert.ok(title.y+title.height<=stage.y)
     await stories.getByText('Team: Menno').waitFor()
     await page.waitForFunction(()=>{const v=document.querySelector('section[aria-label="Studio stories"] video');return v?.muted && v.videoWidth && v.currentTime>0})
     finishSearch() // playback must already be running without the PNG results
@@ -64,6 +68,7 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
     await stories.getByRole('link',{name:'Bekijk de export in Dropbox'}).waitFor()
     await stories.getByRole('button',{name:'Volgend project'}).click()
     await stories.getByRole('button',{name:'Versies: pool.mp4'}).waitFor()
+    await stories.locator('header').getByRole('button',{name:'Done'}).waitFor({timeout:4000})
     assert.equal(await stories.getByRole('group',{name:'Renders'}).count(),0)
     await stories.getByRole('button',{name:'Vorig project'}).click()
     const first=stories.getByRole('button',{name:'Render 1 van 2'})

@@ -47,22 +47,24 @@ async function rpc(token: string, method: string, body: unknown, signal: AbortSi
 export async function recentExports(token: string, signal: AbortSignal, firstVideos?: (files:ExportFile[])=>void): Promise<ExportFile[]> {
   // Search actual files by recency, not modification dates of their parent
   // folders (which would miss a fresh version deep in a long-running project).
+  const cutoff = Date.now() - 90 * 86400000
   const batches = await Promise.all(['mp4','mov','png','jpg','webm','jpeg','webp','m4v'].map(async ext => {
     const files: ExportFile[] = []
     let response = await rpc(token, 'search_v2', { query: ext, options: { filename_only: true, file_extensions: [ext],
       order_by: 'last_modified_time', max_results: 100 } }, signal)
-    for (let page = 0; page < 3; page++) {
+    const pages = ['mp4','mov','webm','m4v'].includes(ext) ? 6 : 3
+    for (let page = 0; page < pages; page++) {
       for (const m of response.matches || []) {
         const f = m.metadata?.metadata
         if (f?.['.tag'] === 'file' && f.path_display && f.server_modified) files.push({
           id: f.id, name: f.name, path_display: f.path_display, server_modified: f.server_modified,
         })
       }
-      if (ext==='mp4' && page===0 && !signal.aborted) firstVideos?.(files.filter(f=>Date.parse(f.server_modified)>=Date.now()-30*86400000))
-      if (!response.has_more || !response.cursor || page === 2 || (files.length && Date.parse(files[files.length - 1].server_modified) < Date.now() - 30 * 86400000)) break
+      if (ext==='mp4' && page===0 && !signal.aborted) firstVideos?.(files.filter(f=>Date.parse(f.server_modified)>=cutoff))
+      if (!response.has_more || !response.cursor || page === pages-1 || (files.length && Date.parse(files[files.length - 1].server_modified) < cutoff)) break
       response = await rpc(token, 'search/continue_v2', { cursor: response.cursor }, signal)
     }
-    return files.filter(f => Date.parse(f.server_modified) >= Date.now() - 30 * 86400000)
+    return files.filter(f => Date.parse(f.server_modified) >= cutoff)
   }))
   return batches.flat()
 }

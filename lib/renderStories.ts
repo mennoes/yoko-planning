@@ -2,7 +2,7 @@ import type { BoardGroup } from './boards'
 
 export type RenderStory = {
   key: string; board: string; itemId: string; subId?: string; project: string; title: string
-  owners: string[]; done: boolean; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string
+  owners: string[]; done: boolean; status?: string; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string
 }
 
 export type ExportFile = { id: string; name: string; path_display: string; server_modified: string }
@@ -17,7 +17,7 @@ export function renderFamily(name:string) {
   const stem=name.replace(/\.[a-z0-9]+$/i,'')
   return versionPattern.test(stem) ? stem.replace(versionPattern,' ').toLowerCase().replace(/[\s._-]+/g,' ').trim() : null
 }
-export type StudioProject = { board: string; itemId: string; project: string; owners: string[]; done: boolean; start?: string | null; end?: string | null }
+export type StudioProject = { status?: string; board: string; itemId: string; project: string; owners: string[]; done: boolean; start?: string | null; end?: string | null }
 
 export function projectPosts(stories: RenderStory[]) {
   const groups = new Map<string, { key: string; renders: RenderStory[]; seen: Set<string> }>()
@@ -32,7 +32,7 @@ export function projectPosts(stories: RenderStory[]) {
   }
   // Keep the post ordered by its latest export, but lead with a browser-friendly
   // video when the newest file is a master MOV that may only decode as audio.
-  return [...groups.values()].slice(0,15).map(({key,renders}) => {
+  return [...groups.values()].slice(0,40).map(({key,renders}) => {
     if (/\.mov$/i.test(renders[0].title)) {
       const playable = renders.findIndex(r => /\.(mp4|webm|m4v)$/i.test(r.title))
       if (playable > 0) renders.unshift(...renders.splice(playable,1))
@@ -93,7 +93,7 @@ export function collectRenderStories(board: string, groups: BoardGroup[]): Rende
         result.push({ key: JSON.stringify([board, item.id, row.id, link.id]), board, itemId: item.id,
           subId: row === item ? undefined : row.id, project: item.name, title: link.label?.trim() || media.filename,
           owners: (row.ownerIds?.length ? row.ownerIds : item.ownerIds).filter(id => id && id !== 'unassigned'),
-          done: row.status === 'Done', attached: stamp ? parseInt(stamp, 36) : 0,
+          status: row.status, done: row.status === 'Done', attached: stamp ? parseInt(stamp, 36) : 0,
           kind: media.kind, link: link.url, preview: media.preview })
       }
     }

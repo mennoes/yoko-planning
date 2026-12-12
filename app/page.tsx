@@ -417,7 +417,7 @@ export default function HomePage() {
         linked.push(...collectRenderStories(name, groups))
         projectList.push(...groupsToProjects(name, groups))
         for (const g of groups) for (const item of g.items) {
-          if (item.source !== 'google' && !item.meetLink && !isVrijTitle(item.name) && !/meeting|doorlopend/i.test(g.name)) projects.push({ board: name, itemId: item.id, project: item.name, start: item.startDate, end: item.endDate,
+          if (item.source !== 'google' && !item.meetLink && !isVrijTitle(item.name) && !/meeting|doorlopend/i.test(g.name)) projects.push({ board: name, status: item.status, itemId: item.id, project: item.name, start: item.startDate, end: item.endDate,
             owners: [...new Set([...(item.ownerIds ?? []), ...(item.subitems ?? []).flatMap(s => s.ownerIds ?? [])])].filter(id => id && id !== 'unassigned'), done: item.status === 'Done' })
           if (!item.deadline) continue
           const dl = new Date(item.deadline as string).getTime()
