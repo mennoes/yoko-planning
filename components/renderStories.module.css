@@ -20,11 +20,13 @@
 .stage { position:relative; }
 .stage a { color:inherit; }
 .clipNav { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 12px 4px 16px; border-bottom:1px solid var(--border-light); }
-.count,.clipButtons { display:flex; align-items:center; gap:6px; flex:none; }
+.count { display:flex; align-items:center; gap:6px; flex:none; }
 .count { font-size:14px; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .clipNav button { height:42px; border:0; color:inherit; background:none; padding:0; display:grid; place-items:center; cursor:pointer; }
-.clipButtons button { width:42px; border-radius:50%; background:var(--bg-hover); }
-.clipButtons button:hover,.clipButtons button:active { background:var(--accent); color:#131619; }
+.clipButtons { position:absolute; inset-inline:4px; top:50%; transform:translateY(-50%); display:flex; justify-content:space-between; pointer-events:none; }
+.clipButtons button { pointer-events:auto; display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; border-radius:50%; background:none; color:#16171a; cursor:pointer; }
+.clipButtons svg { padding:5px; box-sizing:content-box; border-radius:50%; background:#ffffffcf; box-shadow:0 1px 5px #0004; }
+.clipButtons button:is(:hover,:active,:focus-visible) svg { background:white; }
 .dots { display:flex; min-width:0; overflow-x:auto; scrollbar-width:none; position:relative; }
 .dots button { flex:0 0 24px; }
 .dots button::before { content:''; width:7px; height:7px; border-radius:6px; background:currentColor; opacity:.35; }

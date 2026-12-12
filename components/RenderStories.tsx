@@ -369,6 +369,15 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
             </div>
           })}
         </div>
+        {post.renders.length > 1 && <div className={css.clipButtons}>
+          {[-1,1].map(delta=><button key={delta} type="button"
+            aria-label={delta<0?'Vorige video':'Volgende video'} onClick={()=>moveClip(delta)}>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{transform:delta<0?'rotate(180deg)':undefined}}>
+              <path d="M9 5l7 7-7 7"/>
+            </svg>
+          </button>)}
+        </div>}
       </div>
       {post.renders.length > 1 && <div className={css.clipNav} role="group" aria-label="Renders">
         <span className={css.count} aria-live="polite" aria-atomic="true">
@@ -383,15 +392,6 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           {post.renders.map((render,index)=><button key={render.key} type="button"
             aria-label={`Render ${index+1} van ${post.renders.length}`} aria-current={index===n}
             title={render.title} onClick={()=>moveClip(index-n)} />)}
-        </div>
-        <div className={css.clipButtons}>
-          {[-1,1].map(delta=><button key={delta} type="button"
-            aria-label={delta<0?'Vorige video':'Volgende video'} onClick={()=>moveClip(delta)}>
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{transform:delta<0?'rotate(180deg)':undefined}}>
-              <path d="M4 12h16M13 5l7 7-7 7"/>
-            </svg>
-          </button>)}
         </div>
       </div>}
       <div className={css.caption} aria-live="polite">
