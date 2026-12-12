@@ -211,13 +211,35 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     const current = row?.querySelector<HTMLButtonElement>('[aria-current="true"]')
     if (row && current) row.scrollLeft = current.offsetLeft + (current.offsetWidth-row.clientWidth)/2
   },[storyKey,post?.renders.length])
-  function move(delta: number) {
-    setActionError(''); selectClip('')
-    if (posts.length > 1) select(posts[(i + delta + posts.length) % posts.length].key)
-    else if (fallback && working.length > 1) {
-      const p = working[(j + delta + working.length) % working.length]
-      select(JSON.stringify([p.board,p.itemId]))
+  const projectRail=useRef<HTMLDivElement>(null)
+  const choices=posts.length ? posts.map(p=>({key:p.key,name:p.renders[0].project}))
+    : working.map(p=>({key:JSON.stringify([p.board,p.itemId]),name:p.project}))
+  const activeIndex=post ? i : j
+  const activeKey=choices[activeIndex]?.key
+  useLayoutEffect(()=>{
+    const rail=projectRail.current
+    if(!rail)return
+    const reveal=()=>{
+      const current=rail.querySelector<HTMLButtonElement>('[aria-current="true"]')
+      if(current)rail.scrollLeft=current.offsetLeft+(current.offsetWidth-rail.clientWidth)/2
     }
+    reveal()
+    const observer=new ResizeObserver(reveal)
+    observer.observe(rail)
+    return ()=>observer.disconnect()
+  },[activeKey,activeIndex,choices.length])
+  function chooseProject(index:number){
+    const target=choices[(index+choices.length)%choices.length]
+    if(target.key===activeKey)return
+    setActionError('');setMenu('');selectClip('');select(target.key)
+  }
+  function projectArrow(delta:number){
+    return <button aria-label={delta<0?'Vorig project':'Volgend project'} onClick={()=>chooseProject(activeIndex+delta)}>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+        strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={delta<0?'M10 3L5 8l5 5':'M6 3l5 5-5 5'}/>
+      </svg>
+    </button>
   }
   function moveClip(delta: number) {
     if (post) {
@@ -241,6 +263,19 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   }
   const names = story?.owners.map(id => allMembers.find(m => m.id === id)?.name || id).join(' · ')
   return <section className={css.card} aria-label="Studio stories" aria-roledescription="carrousel">
+    {choices.length>1 && <div className={css.nav} role="group" aria-label="Projecten">
+      {projectArrow(-1)}
+      <div className={css.rail} ref={projectRail}>
+        {choices.map(({key,name},index)=>{
+          const label=name.match(/S\d+\s*E\d+\s*\((.+)\)$/i)?.[1] || name
+          return <button key={key} aria-label={'Bekijk project: '+name} title={name}
+            aria-current={index===activeIndex} onClick={()=>chooseProject(index)}>
+            {label}
+          </button>
+        })}
+      </div>
+      {projectArrow(1)}
+    </div>}
     <header>
       {story ? <div className={css.heading} aria-live="polite">
         <div className={css.titleRow}>
@@ -268,11 +303,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           {story.attached>0 && <small>{id?'Export':'Gekoppeld'} {new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}</small>}
         </div>
       </div> : <h2>Studio stories</h2>}
-      {(story || fallback) && <div className={css.nav}>
-      {(post ? posts.length : working.length) > 1 && <button aria-label="Vorig project" onClick={() => move(-1)}>‹</button>}
-      <span>Project {(post ? i : j) + 1} / {post ? posts.length : working.length}</span>
-      {(post ? posts.length : working.length) > 1 && <button aria-label="Volgend project" onClick={() => move(1)}>›</button>}
-    </div>}
+
     </header>
     {story ? <>
       <div className={css.stage}>
