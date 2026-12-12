@@ -1565,10 +1565,12 @@ export default function HomePage() {
     <div style={{ maxWidth: 1680, marginInline:'auto', padding: isMobile ? '16px 16px 60px' : '40px clamp(20px, 2.5vw, 44px) 100px' }}>
 
       {isMobile && <HomePullRefresh />}
+      <div className={storyCss.hero}>
+      <div className={storyCss.stack}>
       {/* ── Greeting ── */}
       <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 12,
         paddingLeft: isMobile ? 56 : 0,
-        marginBottom: showSummary ? (isMobile ? 14 : 22) : (isMobile ? 18 : 40) }}>
+        marginBottom: isMobile ? 0 : showSummary ? 6 : 24 }}>
         {memberId && (
           <UserAvatar memberId={memberId} size={isMobile ? 34 : 60}
             onClick={e => showMember(memberId, e)} />
@@ -1616,8 +1618,6 @@ export default function HomePage() {
       </div>
 
       {/* ── Yellow week summary card ── */}
-      <div className={storyCss.hero}>
-      <div className={storyCss.stack}>
       {showSummary && (
         <details data-testid="week-summary" className={storyCss.welcome} onToggle={event=>{
           const card=event.currentTarget

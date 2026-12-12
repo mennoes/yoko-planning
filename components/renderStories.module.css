@@ -54,6 +54,10 @@
 .stage { display:grid; grid-template:minmax(0,1fr)/minmax(0,1fr); place-items:center; aspect-ratio:16/9; overflow:hidden; background:#111316; color:#eee;  }
 .stage { position:relative; }
 .feed,.pending { height:calc(56.25cqw + 254px); }
+@media (min-width:769px) {
+  /* Use the height alongside the greeting for more of the next post. */
+  .hero .feed,.hero .pending { height:calc(56.25cqw + 342px); }
+}
 .feed { overflow-y:auto; scrollbar-width:thin; }
 .feed article + article { border-top:8px solid var(--bg-primary,#141518); }
 .pending { position:relative; display:grid; place-items:center; }
