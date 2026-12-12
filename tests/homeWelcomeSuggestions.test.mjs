@@ -41,7 +41,7 @@ test('personal message follows working days and looks ahead after the workweek',
   assert.match(home, /lookupDaysOff\(memberId, memberNameForSchedule\)/)
   assert.match(home, /isWorkWeekFinished\(new Date\(\), \[\.\.\.personalDaysOff\]\)/)
   assert.match(home, /Je werkweek zit erop/)
-  assert.match(home, /<summary>Bekijk je week<\/summary>[\s\S]*?<details>\s*<summary>Volgende week<\/summary>/)
+  assert.match(home, /<summary>\s*<span className=\{storyCss.weekPreview\}>[\s\S]*?Deze week[\s\S]*?\{preview \|\|[\s\S]*?<\/summary>[\s\S]*?<details>\s*<summary>Volgende week<\/summary>/)
   assert.match(home, /const welcomeStart = getWeekStart\(new Date\(\)\)/)
   assert.match(home, /memberContributions\(allProjects, memberId, welcomeStart,/)
   assert.match(home, /const nextWeekProjects = groupProjects\(myNextContribs\)/)
