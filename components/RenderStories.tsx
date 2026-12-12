@@ -200,30 +200,58 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const fallback = !story && !loading && !notice ? working[j] : undefined
   const id = story?.fileId
   const strip=useRef<HTMLDivElement>(null)
-  const dragStart=useRef<number|null>(null)
+  const dragStart=useRef<{y:number;top:number}|null>(null)
   const dragged=useRef(false)
   const slides=useMemo(()=>posts.map(p=>({render:p===post?story:p.renders[0],project:p.key})),[posts,post,story])
-  const position=slides.findIndex(s=>s.render.key===storyKey)
-  // Edge copies let native scroll snap continue in both directions. Once
-  // snapped, align with the real slide before the browser paints.
+  // Keep the incoming player mounted across the wrap, even with two projects.
+  const [turn,setTurn]=useState(0)
   const loop=slides.length>1
-  const frames=loop ? [slides[slides.length-1],...slides,slides[0]] : slides
-  const slot=position+(loop?1:0)
-  const scrollTimer=useRef<number|undefined>(undefined)
+  const frames=loop ? [-1,0,1].map(d=>slides[(i+d+slides.length)%slides.length]) : slides
+  const slot=loop?1:0
   useLayoutEffect(()=>{
     const row=strip.current
-    if(!row)return
-    const align=()=>{row.scrollTop=(row.children[slot] as HTMLElement)?.offsetTop ?? 0}
-    align()
-    const resize=new ResizeObserver(align)
-    resize.observe(row)
-    return ()=>{resize.disconnect();clearTimeout(scrollTimer.current)}
-  },[slot,storyKey,loop])
-  function slideTo(index:number){
-    const target=slides[(index+slides.length)%slides.length]
-    if(!target || target.render.key===storyKey)return
-    setActionError('');setMenu('')
-    setVersion('');select(target.project);selectClip('')
+    if(!row || !loop)return
+    const center=()=> (row.children[1] as HTMLElement).offsetTop
+    row.style.scrollSnapType=''
+    row.scrollTop=center()
+    let timer:number|undefined
+    let touching=false
+    function settle(){
+      if(!row || touching || dragStart.current)return
+      const step=center()
+      if(!step)return
+      const delta=Math.sign(Math.round(row.scrollTop/step)-1)
+      row.style.scrollSnapType=''
+      if(!delta)return
+      setTurn(t=>t+delta)
+      setActionError('');setMenu('');setVersion('');selectClip('')
+      select(slides[(i+delta+slides.length)%slides.length].project)
+    }
+    const later=()=>{clearTimeout(timer);timer=window.setTimeout(settle,160)}
+    const start=()=>{touching=true}
+    const end=()=>{touching=false;later()}
+    row.addEventListener('scrollend',settle)
+    if(!('onscrollend' in window)){
+      row.addEventListener('scroll',later)
+      row.addEventListener('touchstart',start)
+      row.addEventListener('touchend',end)
+      row.addEventListener('touchcancel',end)
+    }
+    return ()=>{
+      clearTimeout(timer)
+      row.removeEventListener('scrollend',settle)
+      row.removeEventListener('scroll',later)
+      row.removeEventListener('touchstart',start)
+      row.removeEventListener('touchend',end)
+      row.removeEventListener('touchcancel',end)
+    }
+  },[i,loop,slides])
+  function glide(delta:number){
+    const row=strip.current
+    if(!row || !loop)return
+    const top=(row.children[1+delta] as HTMLElement).offsetTop
+    row.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+    if(Math.abs(row.scrollTop-top)<1)row.dispatchEvent(new Event('scrollend'))
   }
   const adjacent=frames[slot+1]?.render
   const nextClip=post?.renders[n+1]
@@ -380,36 +408,38 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           onPointerDown={e=>{
             dragged.current=false
             if(!loop || e.pointerType!=='mouse' || e.button!==0 || (e.target as Element).closest('input,a,button:not(.'+css.play+')'))return
-            dragStart.current=e.clientY
+            dragStart.current={y:e.clientY,top:e.currentTarget.scrollTop}
             ;(e.target as Element).setPointerCapture(e.pointerId)
           }}
           onDragStart={e=>{if(dragStart.current!==null)e.preventDefault()}}
-          onPointerCancel={()=>{dragStart.current=null}}
+          onPointerMove={e=>{
+            const start=dragStart.current
+            if(!start || e.pointerType!=='mouse' || Math.abs(start.y-e.clientY)<4 && !dragged.current)return
+            dragged.current=true
+            e.currentTarget.style.scrollSnapType='none'
+            e.currentTarget.scrollTop=start.top+start.y-e.clientY
+          }}
+          onPointerCancel={e=>{
+            if(!dragStart.current)return
+            dragStart.current=null
+            glide(0)
+          }}
           onPointerUp={e=>{
             const start=dragStart.current
             dragStart.current=null
-            if(start===null || Math.abs(start-e.clientY)<32)return
-            dragged.current=true
-            slideTo(position+(start>e.clientY?1:-1))
+            if(!start || !dragged.current)return
+            glide(Math.abs(start.y-e.clientY)<32?0:Math.sign(start.y-e.clientY))
           }}
           onClickCapture={e=>{if(dragged.current && e.detail){e.stopPropagation();dragged.current=false}}}
-          onScroll={e=>{
-          const row=e.currentTarget
-          clearTimeout(scrollTimer.current)
-          scrollTimer.current=window.setTimeout(()=>{
-            const step=(row.children[1] as HTMLElement)?.offsetTop
-            if(step)slideTo(position+Math.sign(Math.round(row.scrollTop/step)-slot))
-          },70)
-        }} onKeyDown={e=>{
+          onKeyDown={e=>{
           if(e.target instanceof HTMLInputElement)return
           if(e.key==='ArrowDown' || e.key==='ArrowUp'){
-            e.preventDefault();slideTo(position+(e.key==='ArrowDown'?1:-1))
+            e.preventDefault();glide(e.key==='ArrowDown'?1:-1)
           }
         }}>
           {frames.map(({render},index)=>{
             const active=index===slot
-            const copy=loop && (index===0 || index===frames.length-1)
-            return <div key={JSON.stringify([render.key,render.attached,reload,copy])} className={css.slide} aria-hidden={!active}>
+            return <div key={JSON.stringify([render.key,render.attached,reload,turn+index])} className={css.slide} aria-hidden={!active}>
               {(active || (allowWarm && (index===slot+1 || (warm && index===slot-1)))) &&
                 <StoryPreview story={render} active={active} peek={index===slot+1 && warm} cache={cache} onReady={setPreparedFor}
                   onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}}/>}
@@ -417,7 +447,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           })}
         </div>
         {loop && adjacent && <button className={css.peekNext} type="button" title={adjacent.project}
-          aria-label={'Volgend project: '+adjacent.project} onClick={()=>slideTo(position+1)}>
+          aria-label={'Volgend project: '+adjacent.project} onClick={()=>glide(1)}>
           <span>↓ {adjacent.project}</span>
         </button>}
         {post.renders.length > 1 && <div className={css.clipButtons}>
