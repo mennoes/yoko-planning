@@ -2,10 +2,18 @@ import type { BoardGroup } from './boards'
 
 export type RenderStory = {
   key: string; board: string; itemId: string; subId?: string; project: string; title: string
-  owners: string[]; done: boolean; status?: string; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string
+  owners: string[]; done: boolean; status?: string; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string; widescreen?: boolean
 }
 
-export type ExportFile = { id: string; name: string; path_display: string; server_modified: string }
+export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; dimensions?: {width:number; height:number} }
+
+// The nearest explicit format wins: a filename overrides its parent folder.
+function widescreen(path:string, dimensions?:ExportFile['dimensions']){
+  if(dimensions && dimensions.width>0 && dimensions.height>0)
+    return dimensions.width*9===dimensions.height*16
+  const match=Array.from(path.matchAll(/(?:^|[^\d])(\d{1,5})\s*[x×:]\s*(\d{1,5})(?!\d)/gi)).pop()
+  return match ? Number(match[1])>0 && Number(match[1])*9===Number(match[2])*16 : undefined
+}
 // Do not mistake aspect ratios (9x16), episode numbers or carousel positions
 // for versions. Without an explicit version, use the actual filename.
 const versionPattern = /(?:^|[\s._(-])v(?:ersion|ersie)?[\s._-]*(\d+(?:\.\d+)*)(?=$|[\s._)-])/i
@@ -30,13 +38,15 @@ export function projectPosts(stories: RenderStory[]) {
     group.seen.add(file)
     groups.set(key, group)
   }
-  // Keep the post ordered by its latest export, but lead with a browser-friendly
-  // video when the newest file is a master MOV that may only decode as audio.
+  // Promote just the opening render. Project order and the rest stay chronological.
   return [...groups.values()].slice(0,40).map(({key,renders}) => {
-    if (/\.mov$/i.test(renders[0].title)) {
-      const playable = renders.findIndex(r => /\.(mp4|webm|m4v)$/i.test(r.title))
-      if (playable > 0) renders.unshift(...renders.splice(playable,1))
-    }
+    const wide=renders.filter(r=>r.widescreen)
+    const options=wide.length ? wide : renders
+    const first=options[0]
+    const lead=/\.mov$/i.test(first.title)
+      ? options.find(r=>/\.(mp4|webm|m4v)$/i.test(r.title)) ?? first
+      : first
+    if(lead!==renders[0])renders.unshift(...renders.splice(renders.indexOf(lead),1))
     return {key,renders}
   })
 }
@@ -60,7 +70,7 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
         (keys.length === 1 && hits === 1 && keys[0].length >= 5))
       .sort((a,b) => b.hits - a.hits)
     if (!matches.length || matches[0].hits === matches[1]?.hits) continue
-    result.push({ ...matches[0].p, key: file.id, fileId: file.id, title: file.name, kind, preview: '',
+    result.push({ ...matches[0].p, key: file.id, fileId: file.id, title: file.name, kind, preview: '', widescreen:widescreen(file.path_display,file.dimensions),
       attached: Date.parse(file.server_modified), link: 'https://www.dropbox.com/home' + parts.map(s => '/' + encodeURIComponent(s)).join('') })
   }
   return result
@@ -96,7 +106,8 @@ export function collectRenderStories(board: string, groups: BoardGroup[]): Rende
           subId: row === item ? undefined : row.id, project: item.name, title: link.label?.trim() || media.filename,
           owners: (row.ownerIds?.length ? row.ownerIds : item.ownerIds).filter(id => id && id !== 'unassigned'),
           status: row.status, done: row.status === 'Done', attached: stamp ? parseInt(stamp, 36) : 0,
-          kind: media.kind, link: link.url, preview: media.preview })
+          kind: media.kind, link: link.url, preview: media.preview,
+          widescreen:widescreen(media.filename) ?? widescreen(link.label ?? '') })
       }
     }
   }

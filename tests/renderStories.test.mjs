@@ -8,6 +8,21 @@ const exports = {}
 runInNewContext(js,{exports,URL})
 const project = {project:'Documentaire: Dolfijnen Marineland', board:'studio', itemId:'a',owners:['m'],done:false}
 const file = {id:'id:test',path_display:'/Documentaire/04 Marineland/03 Exports/client/v01.mp4',name:'v01.mp4',server_modified:'2026-12-10T12:23:44Z'}
+test('16:9 opent eerst binnen het nieuwste project, zonder versies kwijt te raken',()=>{
+  const make=(name,attached,dimensions)=>{
+    const [story]=exports.exportStories([{...file,id:name,name,dimensions,path_display:file.path_display.replace('v01.mp4',name)}],[project])
+    return {...story,attached}
+  }
+  for(const name of ['16x9 v2.mp4','16:9 v2.mp4','1920×1080.mp4','16x9/cut.mp4','cut.mp4']){
+    const wide=make(name,2,name==='cut.mp4'?{width:3840,height:2160}:undefined)
+    const portrait=make('16x9/9x16.mp4',5)
+    const other={...portrait,itemId:'other',attached:4}
+    const posts=exports.projectPosts([portrait,other,wide,make('16x9 v1.mp4',1),make('16x9.mov',3)])
+    assert.equal(posts[0].renders[0],wide)
+    assert.equal(posts[0].renders[1],portrait)
+    assert.equal(posts[0].renders.length,4)
+  }
+})
 test('korte versielabels verzinnen geen nummer voor 9x16 of een aflevering',()=>{
   for(const [name,label] of [['Graphic v03.mp4','v03'],['PRE version-02.mp4','v02'],['cut versie 2.1.mp4','v2.1'],['PRE main 9x16 pre.mp4','PRE main 9x16 pre.mp4'],['S05 E10.mov','S05 E10.mov']])
     assert.equal(exports.shortRenderLabel(name),label)
