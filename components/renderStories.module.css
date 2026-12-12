@@ -1,5 +1,13 @@
 .hero { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.06fr); align-items:start; gap:clamp(14px,1.5vw,24px); margin-bottom:20px; }
 .stack { display:grid; min-width:0; align-content:start; gap:16px; }
+.weekCards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)); gap:14px; }
+.weekCards:empty { display:none; }
+@container (max-width:365px) {
+  .loadHeader .loadWeek { order:1; width:100%; justify-content:space-between; }
+}
+@container (max-width:260px) {
+  .loadBar { display:none; }
+}
 .hero > :only-child { grid-column:1/-1; }
 .welcome { background:var(--yellow); color:#1a1a1a; border-radius:14px; padding-inline:clamp(16px,1.5vw,24px); }
 .welcome summary { display:flex; align-items:center; justify-content:space-between; min-height:52px; font-size:16px; font-weight:750; cursor:pointer; list-style:none; }

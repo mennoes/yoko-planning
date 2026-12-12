@@ -1479,8 +1479,8 @@ export default function HomePage() {
       </div>
     ),
     overload: (
-      <div style={card}>
-        <div style={cardHeader}>
+      <div style={{ ...card, containerType: 'inline-size' }}>
+        <div className={storyCss.loadHeader} style={{ ...cardHeader, flexWrap: 'wrap', gap: 8 }}>
           {/* Krappe kop: titel, weekkeuze, percentage. Het losse
               datumbereik stond ernaast te breken over drie regels en het
               aantal uren stond er dubbelop naast het percentage — die
@@ -1489,7 +1489,7 @@ export default function HomePage() {
             <IconAlert size={isMobile ? 17 : 15} />
             Overbelast
           </h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', flexShrink: 0 }}>
+          <div className={storyCss.loadWeek} style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', flexShrink: 0 }}>
             <button onClick={() => setWeekOffset(o => o - 1)} title="Vorige week"
               style={{ background: 'none', border: '1px solid var(--border-light)', borderRadius: 6, color: 'var(--text-secondary)', cursor: 'pointer', width: 24, height: 24, padding: 0, fontSize: 13, fontWeight: 700, lineHeight: 1 }}>‹</button>
             {/* Deze week in woorden, elke andere week als datumbereik —
@@ -1516,7 +1516,7 @@ export default function HomePage() {
               <Link href={`/profile/${o.member.id}`} style={{ flex: 1, fontSize: 13, color: 'var(--text-primary)', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {o.member.name}
               </Link>
-              <div style={{ flex: 1, height: 5, background: 'var(--border)', borderRadius: 3, overflow: 'hidden' }}>
+              <div className={storyCss.loadBar} style={{ flex: 1, height: 5, background: 'var(--border)', borderRadius: 3, overflow: 'hidden' }}>
                 <div style={{ height: '100%', width: `${Math.min(o.pct, 100)}%`, background: '#C4453A' }} />
               </div>
               <span style={{ fontSize: 11, fontWeight: 700, color: '#C4453A', background: 'rgba(196,69,58,0.15)', padding: '2px 8px', borderRadius: 6, whiteSpace: 'nowrap' }}>
@@ -1708,7 +1708,11 @@ export default function HomePage() {
       </div>
       <div className={storyCss.stack}>
       {storyCard}
-      {!isMobile && (['deadlines','overload','team'] as SectionId[]).filter(id=>sectionOrder.includes(id)).map(id=><div key={id}>{sections[id]}</div>)}
+      {!isMobile && <div className={storyCss.weekCards}>
+        {sectionOrder.includes('deadlines') && sections.deadlines}
+        {sectionOrder.includes('overload') && sections.overload}
+      </div>}
+      {!isMobile && sectionOrder.includes('team') && sections.team}
       </div>
       </div>
       {isMobile && (
