@@ -9,7 +9,8 @@ test('Home refreshes on release only after a deliberate downward pull at the top
     const page=await openPage(browser,{mobile:true})
     await page.goto(BASE_URL,{waitUntil:'networkidle'})
     const main=page.locator('main')
-    await page.getByRole('button',{name:'Home vernieuwen'}).waitFor()
+    await main.locator('h1').first().waitFor()
+    assert.equal(await page.getByRole('button',{name:'Home vernieuwen'}).count(),0)
     const cdp=await page.context().newCDPSession(page)
     const touch=(type,x,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:x===undefined?[]:[{x,y}]})
     async function drag(dx,dy){

@@ -17,7 +17,7 @@ import { useTeamGroups } from '@/components/useTeamGroups'
 import { TeamTodayCard } from '@/components/TeamTodayCard'
 import { useMemberPopup } from '@/components/MemberPopup'
 import { useIsMobile } from '@/lib/useIsMobile'
-import { IconCheckList, IconHourglass, IconUsers, IconClock, IconAlert, IconRefresh } from '@/components/Icon'
+import { IconCheckList, IconHourglass, IconUsers, IconClock, IconAlert } from '@/components/Icon'
 import { UserAvatar } from '@/components/UserAvatar'
 import { VacationButton } from '@/components/VacationButton'
 import {
@@ -1543,14 +1543,6 @@ export default function HomePage() {
             {new Date().toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' })}
           </p>
         </div>
-        <button type="button" aria-label="Home vernieuwen" title="Home vernieuwen"
-          onClick={() => window.location.reload()}
-          style={{ width: isMobile ? 44 : 36, height: isMobile ? 44 : 36,
-            display: 'inline-grid', placeItems: 'center', flexShrink: 0, borderRadius: 8,
-            border: '1px solid var(--border)', background: 'var(--bg-card)',
-            color: 'var(--text-secondary)', cursor: 'pointer' }}>
-          <IconRefresh size={17} />
-        </button>
         {!isMobile && <div style={{ position: 'relative', flexShrink: 0 }}>
           <button onClick={() => setHomeMenuOpen(o => !o)}
             title="Meer acties" aria-label="Meer acties"
