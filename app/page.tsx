@@ -5,6 +5,7 @@ import { onCommentsUpdate } from '@/lib/commentsStore'
 
 import { useState, useEffect } from 'react'
 import { RenderStories } from '@/components/RenderStories'
+import { HomePullRefresh } from '@/components/HomePullRefresh'
 import storyCss from '@/components/renderStories.module.css'
 import { collectRenderStories, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import dynamic from 'next/dynamic'
@@ -1519,6 +1520,7 @@ export default function HomePage() {
   return (
     <div style={{ maxWidth: 1680, marginInline:'auto', padding: isMobile ? '16px 16px 60px' : '40px clamp(20px, 2.5vw, 44px) 100px' }}>
 
+      {isMobile && <HomePullRefresh />}
       {/* ── Greeting ── */}
       <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 12,
         paddingLeft: isMobile ? 56 : 0,
