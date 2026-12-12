@@ -297,15 +297,31 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
             </div>
           })}
         </div>
-        {position>0 && <button className={css.prev} aria-label="Vorige video" onClick={()=>slideTo(position-1)}>‹</button>}
-        {position+1<slides.length && <button className={css.next} aria-label="Volgende video" onClick={()=>slideTo(position+1)}>›</button>}
-        {post.renders.length > 1 && <div ref={dots} className={css.dots} role="group" aria-label="Renders"
-          onTouchStart={e=>e.stopPropagation()} onTouchEnd={e=>e.stopPropagation()}>
+      </div>
+      {post.renders.length > 1 && <div className={css.clipNav} role="group" aria-label="Renders">
+        <span className={css.count} aria-live="polite" aria-atomic="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            <rect x="2" y="7" width="17" height="13" rx="2"/>
+            <path d="M6 4h14a2 2 0 0 1 2 2v10" strokeLinecap="round"/>
+            <path d="M9 10.5v6l5-3z" fill="currentColor" stroke="none"/>
+          </svg>
+          {post.renders.every(r=>r.kind==='video')?'Video':'Render'} {n+1} van {post.renders.length}
+        </span>
+        <div ref={dots} className={css.dots}>
           {post.renders.map((render,index)=><button key={render.key} type="button"
             aria-label={`Render ${index+1} van ${post.renders.length}`} aria-current={index===n}
             title={render.title} onClick={()=>moveClip(index-n)} />)}
-        </div>}
-      </div>
+        </div>
+        <div className={css.clipButtons}>
+          {[-1,1].map(delta=><button key={delta} type="button"
+            aria-label={delta<0?'Vorige video':'Volgende video'} onClick={()=>moveClip(delta)}>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{transform:delta<0?'rotate(180deg)':undefined}}>
+              <path d="M4 12h16M13 5l7 7-7 7"/>
+            </svg>
+          </button>)}
+        </div>
+      </div>}
       <div className={css.caption} aria-live="polite">
         {names && <div className={css.people}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
         <div className={css.actions}>
