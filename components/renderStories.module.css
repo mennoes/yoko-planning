@@ -33,12 +33,16 @@
 .card header span,.card small,.file,.people { color:var(--text-secondary); font-size:12px; }
 .stage { display:grid; grid-template:minmax(0,1fr)/minmax(0,1fr); place-items:center; aspect-ratio:16/9; overflow:hidden; background:#111316; color:#eee;  }
 .stage { position:relative; }
-.stage[data-loop=true] { --peek:clamp(16px,3cqw,26px); }
-.stage[data-loop=true] .strip { gap:4px; }
+.stage[data-loop=true] { --peek:clamp(46px,10cqw,84px); aspect-ratio:auto; width:100%; height:calc((100cqw - var(--peek)) * .5625); }
+.stage[data-loop=true] .strip { gap:6px; }
+.peekNext { position:absolute; inset:0 0 0 auto; width:calc(var(--peek) - 6px); border:0; padding:0; display:grid; place-items:center; background:#0003; color:white; cursor:pointer; }
+.peekNext span { writing-mode:vertical-rl; font-size:12px; font-weight:650; letter-spacing:.04em; text-shadow:0 1px 5px #000; }
+.peekNext:hover,.peekNext:focus-visible { background:#0006; }
+.peekNext:focus-visible { outline:2px solid white; outline-offset:-3px; }
 .stage[data-loop=true] .slide { flex-basis:calc(100% - var(--peek)); }
 .stage[data-loop=true] .clipButtons { right:calc(var(--peek) + 4px); }
 .slide[aria-hidden=true] { pointer-events:none; background:#282c32; }
-.slide[aria-hidden=true] :is(video,img) { object-fit:cover; opacity:.72; }
+.slide[aria-hidden=true] :is(video,img) { object-fit:cover; opacity:.86; }
 .stage a { color:inherit; }
 .clipNav { display:flex; justify-content:center; padding-inline:12px; border-bottom:1px solid var(--border-light); }
 .clipNav button { height:42px; border:0; color:inherit; background:none; padding:0; display:grid; place-items:center; cursor:pointer; }
@@ -55,7 +59,6 @@
 .stage video,.stage img { display:block; width:100%; height:100%; min-height:0; object-fit:contain; }
 .strip { width:100%; height:100%; display:flex; overflow:auto hidden; scroll-snap-type:x mandatory; scrollbar-width:none; overscroll-behavior-x:contain; }
 .slide { position:relative; flex:0 0 100%; min-width:0; display:grid; grid-template:minmax(0,1fr)/minmax(0,1fr); place-items:center; scroll-snap-align:start; scroll-snap-stop:always; background:#090a0b; }
-.slide video[hidden] { display:block; }
 .play,.tools button { position:absolute; border:0; padding:0; background:none; color:white; cursor:pointer; display:grid; place-items:center; text-shadow:0 1px 4px #000; }
 .play { inset:0; width:100%; height:100%; }
 .play span { background:#0006; border-radius:50%; width:32px; height:32px; display:grid; place-items:center; font-size:12px; }

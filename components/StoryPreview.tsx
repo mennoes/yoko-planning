@@ -8,7 +8,8 @@ export function StorySpinner(){
   return <span className={css.loading} role="status" aria-label="Studio stories laden"/>
 }
 
-export function StoryPreview({story,active,cache,onReady,onEnd}:{
+export function StoryPreview({story,active,peek,cache,onReady,onEnd}:{
+  peek?:boolean;
   story: RenderStory; active:boolean; cache:ReturnType<typeof storyPreviewCache>|null;
   onReady:(key:string)=>void; onEnd:()=>void
 }) {
@@ -19,6 +20,7 @@ export function StoryPreview({story,active,cache,onReady,onEnd}:{
   const [muted,setMuted]=useState(true)
   const [progress,setProgress]=useState(0)
   const video = useRef<HTMLVideoElement>(null)
+  const previewed = useRef(false)
   const image = useRef<HTMLImageElement>(null)
   const file = story.fileId
   useEffect(()=>{
@@ -30,10 +32,18 @@ export function StoryPreview({story,active,cache,onReady,onEnd}:{
   const src = file ? url : story.preview
   useEffect(()=>{
     const el=video.current
-    if (!active) { if(el) {el.pause(); if(el.readyState && el.currentTime) el.currentTime=0}; return }
+    if (!active) {
+      if(el){
+        el.pause()
+        previewed.current=!!peek
+        if(el.readyState)el.currentTime=peek && Number.isFinite(el.duration)?Math.min(.25,el.duration/2):0
+      }
+      return
+    }
+    if(el && previewed.current){el.currentTime=0;previewed.current=false}
     if (failed || (image.current?.complete && image.current.naturalWidth) || (el && el.readyState>=2)) onReady(story.key)
     if (el && src && !failed) void el.play().catch(()=>setPaused(true))
-  },[active,src,story.key,onReady,failed])
+  },[active,peek,src,story.key,onReady,failed])
   if (failed) return active ? <a href={story.link} rel="noreferrer" target="_blank">Bekijk de export in Dropbox ↗</a> : null
   const spinner=active && !ready && <StorySpinner />
   if (!src) return spinner
@@ -46,10 +56,13 @@ export function StoryPreview({story,active,cache,onReady,onEnd}:{
     else el.pause()
   }
   return <>
-    <video ref={video} hidden={!active} src={src} muted={muted} playsInline autoPlay={active} preload={active?'auto':'metadata'}
+    <video ref={video} data-active={active} src={src} muted={muted} playsInline autoPlay={active} preload={active?'auto':'metadata'}
       onPlay={()=>setPaused(false)} onPause={()=>setPaused(true)}
       onTimeUpdate={({currentTarget:v})=>setProgress(v.duration?v.currentTime/v.duration:0)}
-      onLoadedMetadata={e=>{if (!e.currentTarget.videoWidth) fail(true)}}
+      onLoadedMetadata={e=>{
+        if (!e.currentTarget.videoWidth) fail(true)
+        else if(peek && Number.isFinite(e.currentTarget.duration))e.currentTarget.currentTime=Math.min(.25,e.currentTarget.duration/2)
+      }}
       onLoadedData={loaded} onPlaying={loaded} onEnded={()=>{if(active)onEnd()}} onError={()=>fail(true)} />
     {spinner}
     {active && <>

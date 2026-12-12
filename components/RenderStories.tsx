@@ -200,6 +200,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const fallback = !story && !loading && !notice ? working[j] : undefined
   const id = story?.fileId
   const strip=useRef<HTMLDivElement>(null)
+  const dragStart=useRef<number|null>(null)
+  const dragged=useRef(false)
   const slides=useMemo(()=>posts.flatMap(p=>p.renders.map(render=>({render:render===latest?story:render,project:p.key}))),[posts,latest,story])
   const position=slides.findIndex(s=>s.render.key===storyKey)
   // Edge copies let native scroll snap continue in both directions. Once
@@ -372,7 +374,24 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     </header>
     {story ? <>
       <div className={css.stage} data-loop={loop}>
-        <div className={css.strip} ref={strip} onScroll={e=>{
+        <div className={css.strip} ref={strip}
+          onPointerDown={e=>{
+            dragged.current=false
+            if(!loop || e.pointerType!=='mouse' || e.button!==0 || (e.target as Element).closest('input,a,button:not(.'+css.play+')'))return
+            dragStart.current=e.clientX
+            ;(e.target as Element).setPointerCapture(e.pointerId)
+          }}
+          onDragStart={e=>{if(dragStart.current!==null)e.preventDefault()}}
+          onPointerCancel={()=>{dragStart.current=null}}
+          onPointerUp={e=>{
+            const start=dragStart.current
+            dragStart.current=null
+            if(start===null || Math.abs(start-e.clientX)<32)return
+            dragged.current=true
+            slideTo(position+(start>e.clientX?1:-1))
+          }}
+          onClickCapture={e=>{if(dragged.current && e.detail){e.stopPropagation();dragged.current=false}}}
+          onScroll={e=>{
           const row=e.currentTarget
           clearTimeout(scrollTimer.current)
           scrollTimer.current=window.setTimeout(()=>{
@@ -390,11 +409,15 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
             const copy=loop && (index===0 || index===frames.length-1)
             return <div key={JSON.stringify([render.key,render.attached,reload,copy])} className={css.slide} aria-hidden={!active}>
               {(active || (allowWarm && (index===slot+1 || (warm && index===slot-1)))) &&
-                <StoryPreview story={render} active={active} cache={cache} onReady={setPreparedFor}
+                <StoryPreview story={render} active={active} peek={index===slot+1 && warm} cache={cache} onReady={setPreparedFor}
                   onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}}/>}
             </div>
           })}
         </div>
+        {loop && adjacent && <button className={css.peekNext} type="button" title={adjacent.project}
+          aria-label={'Volgende render: '+adjacent.project} onClick={()=>slideTo(position+1)}>
+          <span>Volgende</span>
+        </button>}
         {post.renders.length > 1 && <div className={css.clipButtons}>
           {[-1,1].map(delta=><button key={delta} type="button"
             aria-label={delta<0?'Vorige video':'Volgende video'} onClick={()=>moveClip(delta)}>
