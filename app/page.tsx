@@ -359,6 +359,14 @@ export default function HomePage() {
   const [categoryOverrides, setCategoryOverrides] = useState<Record<string, Category>>({})
 
   const memberId = profile?.memberId ?? ''
+  const usageKey = 'yoko:week-person:' + memberId
+  const [weekPicks, setWeekPicks] = useState<Record<string, number>>({})
+  useEffect(() => {
+    try {
+      const counts = JSON.parse(localStorage.getItem(usageKey) || '{}')
+      setWeekPicks(counts && typeof counts === 'object' ? counts : {})
+    } catch { setWeekPicks({}) }
+  }, [usageKey])
 
   useEffect(() => {
     const refresh = () => setIdeas(loadIdeas())
@@ -807,12 +815,28 @@ export default function HomePage() {
   // Wie toont de To do's-kaart, en uit wie kun je kiezen? De lijst volgt
   // dezelfde roster als de rest van Home, met jezelf bovenaan.
   const shownWeekMemberId = viewMemberId || memberId
+  function chooseWeekPerson(id: string) {
+    if (memberId && id !== memberId && id !== shownWeekMemberId) {
+      const counts = { ...weekPicks, [id]: (weekPicks[id] || 0) + 1 }
+      setWeekPicks(counts)
+      try { localStorage.setItem(usageKey, JSON.stringify(counts)) } catch { /* Alleen deze sessie. */ }
+    }
+    setViewMemberId(id === memberId ? '' : id)
+    setWeekPersonOpen(false)
+  }
   const weekPeopleOptions = (() => {
     const options = allMembersForHome
       .filter(m => m.id !== 'unassigned')
       .map(m => ({ id: m.id, name: m.name }))
     const mine = options.filter(m => m.id === memberId)
-    const others = options.filter(m => m.id !== memberId).sort((a, b) => a.name.localeCompare(b.name))
+    const assignments = new Map<string, number>()
+    if (weekPersonOpen) for (const project of allProjects) {
+      for (const id of project.ownerIds ?? []) assignments.set(id, (assignments.get(id) ?? 0) + 1)
+    }
+    const others = options.filter(m => m.id !== memberId).sort((a, b) =>
+      (weekPicks[b.id] ?? 0) - (weekPicks[a.id] ?? 0) ||
+      (!weekPicks[a.id] && (assignments.get(b.id) ?? 0) - (assignments.get(a.id) ?? 0)) ||
+      a.name.localeCompare(b.name, 'nl'))
     return [...mine, ...others]
   })()
   const shownWeekName = weekPeopleOptions.find(m => m.id === shownWeekMemberId)?.name ?? 'je collega'
@@ -1250,7 +1274,7 @@ export default function HomePage() {
                     background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, boxShadow: '0 10px 30px rgba(0,0,0,0.3)', padding: 4 }}>
                     {weekPeopleOptions.map(person => (
                       <button key={person.id}
-                        onClick={() => { setViewMemberId(person.id === memberId ? '' : person.id); setWeekPersonOpen(false) }}
+                        onClick={() => chooseWeekPerson(person.id)}
                         style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
                           padding: '7px 9px', borderRadius: 7, border: 'none', cursor: 'pointer',
                           background: person.id === shownWeekMemberId ? 'var(--accent-light)' : 'transparent',
