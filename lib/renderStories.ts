@@ -7,6 +7,28 @@ export type RenderStory = {
 
 export type ExportFile = { id: string; name: string; path_display: string; server_modified: string }
 export type StudioProject = { board: string; itemId: string; project: string; owners: string[]; done: boolean; start?: string | null; end?: string | null }
+
+export function projectPosts(stories: RenderStory[]) {
+  const groups = new Map<string, { key: string; renders: RenderStory[]; seen: Set<string> }>()
+  for (const story of [...stories].sort((a,b) => b.attached - a.attached || a.key.localeCompare(b.key))) {
+    const key = JSON.stringify([story.board, story.itemId])
+    const group = groups.get(key) ?? { key, renders: [], seen: new Set<string>() }
+    const file = story.fileId || story.preview
+    if (group.seen.has(file)) continue
+    group.renders.push(story)
+    group.seen.add(file)
+    groups.set(key, group)
+  }
+  // Keep the post ordered by its latest export, but lead with a browser-friendly
+  // video when the newest file is a master MOV that may only decode as audio.
+  return [...groups.values()].slice(0,15).map(({key,renders}) => {
+    if (/\.mov$/i.test(renders[0].title)) {
+      const playable = renders.findIndex(r => /\.(mp4|webm|m4v)$/i.test(r.title))
+      if (playable > 0) renders.unshift(...renders.splice(playable,1))
+    }
+    return {key,renders}
+  })
+}
 const words = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
 const generic = new Set('animatie animaties animation graphics ontwerp productie project projecten video videos casevideos edit versie final output export exports render renders voor van met een het the and studio'.split(' '))
 

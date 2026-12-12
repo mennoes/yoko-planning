@@ -8,6 +8,7 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
   try {
     const board=boardFixture()
     board[0].items[0].name='Marineland Documentaire'
+    board[0].items[1].name='Poollicht'
     const page=await openPage(b,{board})
     // Generate a tiny real video locally: no customer media or Dropbox keys in CI.
     const clip = Buffer.from(await page.evaluate(async () => {
@@ -31,6 +32,7 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
       const isSearch=request.url().endsWith('/search_v2')
       if(!isSearch) streams++
       const files=['version-02.mp4','version-01.mp4'].map((name,i)=>({metadata:{metadata:{'.tag':'file',id:'id:'+i,name,path_display:'/Marineland Documentaire/03 Exports/'+name,server_modified:new Date(Date.now()-i*86400000).toISOString()}}}))
+      files.push({metadata:{metadata:{'.tag':'file',id:'id:pool',name:'pool.mp4',path_display:'/Poollicht/Exports/pool.mp4',server_modified:new Date(Date.now()-2*86400000).toISOString()}}})
       return route.fulfill({json:isSearch?{matches:request.postDataJSON().query==='mp4'?files:[],has_more:false}:{link:BASE_URL+'/__test-preview/'+encodeURIComponent(request.postDataJSON().path)}})
     })
     await page.route('**/__test-preview/**',r=>r.fulfill(r.request().url().endsWith('%3A0')
@@ -39,15 +41,31 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
     const stories=page.getByRole('region',{name:'Studio stories'})
     await stories.getByRole('link',{name:'version-02.mp4'}).waitFor()
     await stories.getByText('Team: Menno').waitFor()
-    await stories.locator('video').evaluate(async el=>{el.muted=true;await el.play()})
-    await page.waitForFunction(()=>document.querySelector('section[aria-label="Studio stories"] video')?.currentTime>0)
-    await stories.getByRole('button',{name:'Volgende story'}).click()
+    await page.waitForFunction(()=>{const v=document.querySelector('section[aria-label="Studio stories"] video');return v?.muted && v.videoWidth && v.currentTime>0})
+    await stories.getByText('Project 1 / 2').waitFor()
+    await stories.getByRole('link',{name:'version-01.mp4'}).waitFor()
+    await stories.getByRole('button',{name:'Applaus voor Marineland Documentaire'}).click()
+    assert.ok(await stories.getByRole('button',{name:'Applaus voor Marineland Documentaire'}).isDisabled())
     await stories.getByRole('link',{name:'version-01.mp4'}).waitFor()
     await stories.getByRole('link',{name:'Bekijk de export in Dropbox'}).waitFor()
+    await stories.getByRole('button',{name:'Volgend project'}).click()
+    await stories.getByText('Render 1 van 1').waitFor()
+    await stories.getByRole('link',{name:'pool.mp4'}).waitFor()
+    await stories.getByRole('button',{name:'Vorig project'}).click()
+    await stories.getByText('Render 1 van 2').waitFor()
+    await stories.getByRole('button',{name:'Volgende render'}).click()
+    await stories.getByRole('button',{name:'Vorige render'}).click()
+    await stories.getByRole('link',{name:'version-02.mp4'}).waitFor()
+    await stories.getByRole('button',{name:'Maak social'}).click()
+    const composer=page.locator('form').filter({has:page.getByPlaceholder('Wat is het idee?')})
+    await composer.waitFor()
+    assert.match(await composer.locator('textarea').inputValue(),/version-02\.mp4/)
+    assert.equal(await composer.getByPlaceholder('Wat is het idee?').inputValue(),'Social: Marineland Documentaire')
+    await page.goBack()
     assert.ok(streams>=2)
     await page.setViewportSize({width:390,height:844})
     assert.ok(await stories.evaluate(el=>el.getBoundingClientRect().right<=window.innerWidth))
-    await stories.getByRole('button',{name:'Marineland Documentaire'}).click()
+    await stories.getByRole('button',{name:'Marineland Documentaire ↗',exact:true}).click()
     await page.getByTestId('item-detail-summary').waitFor()
   }finally{await b.close()}
 })

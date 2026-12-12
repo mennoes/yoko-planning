@@ -3,12 +3,19 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useTeam } from './TeamContext'
 import { UserAvatar } from './UserAvatar'
 import { connectDropbox, disconnectDropbox, dropboxConfigured, recentExports, renderToken, streamUrl } from '@/lib/dropboxStoriesClient'
-import { exportStories, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
+import { exportStories, projectPosts, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
+import { applaudPost, loadCommentsFor, onCommentsUpdate } from '@/lib/commentsStore'
+import { useRouter } from 'next/navigation'
 import css from './renderStories.module.css'
 
 export function RenderStories({ linked, projects, viewer, open }: { linked: RenderStory[]; projects: StudioProject[]; viewer: string
   open: (s: {board: string; itemId: string; subId?: string}) => void }) {
   const { allMembers } = useTeam()
+  const router = useRouter()
+  const [clipKey, selectClip] = useState('')
+  const [applause, setApplause] = useState<string[]>([])
+  const [sending, setSending] = useState(false)
+  const [actionError, setActionError] = useState('')
   const [files, setFiles] = useState<ExportFile[]>([])
   const [token, setToken] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
@@ -39,24 +46,24 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     document.addEventListener('visibilitychange', update)
     return () => { ac.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', update) }
   }, [token, reload])
-  const stories = useMemo(() => {
-    const ordered = [...exportStories(files, projects), ...linked].sort((a,b) => Number(!!b.fileId) - Number(!!a.fileId) || b.attached - a.attached)
-    const seen = new Set<string>()
-    return ordered.filter(s => {
-      const key = s.fileId ?? s.preview
-      if (seen.has(key)) return false
-      seen.add(key); return true
-    }).slice(0, 15)
-  }, [files, projects, linked])
-  const i = Math.max(0, stories.findIndex(s => s.key === selected))
+  const posts = useMemo(() => projectPosts([...exportStories(files, projects), ...linked]), [files, projects, linked])
+  const i = Math.max(0, posts.findIndex(s => s.key === selected))
+  const post = posts[i]
+  const n = Math.max(0, post?.renders.findIndex(r => r.key === clipKey) ?? 0)
+  const story = post?.renders[n]
+  const context = post ? 'studio-story:' + post.key : ''
+  useEffect(() => {
+    const refresh = () => setApplause(loadCommentsFor(context).flatMap(c => c.thread[0]?.authorId || []))
+    refresh()
+    return onCommentsUpdate(refresh)
+  }, [context])
   const today = new Date().toLocaleDateString('sv-SE')
   const from = new Date(Date.now() - 7 * 86400000).toLocaleDateString('sv-SE')
   const working = useMemo(() => projects.filter(p => p.done ? p.end && p.end >= from && p.end <= today
     : p.start && p.start <= today && p.end && p.end >= today)
     .sort((a,b) => Number(a.done) - Number(b.done) || (b.start ?? '').localeCompare(a.start ?? '')).slice(0,8), [projects, today, from])
   const j = Math.max(0, working.findIndex(p => JSON.stringify([p.board,p.itemId]) === selected))
-  const fallback = !stories.length ? working[j] : undefined
-  const story = stories[i]
+  const fallback = !posts.length ? working[j] : undefined
   const id = story?.fileId
   useEffect(() => {
     if (!id || !token) return
@@ -66,31 +73,71 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     return () => ac.abort()
   }, [id, token, reload])
   function move(delta: number) {
-    if (stories.length > 1) select(stories[(i + delta + stories.length) % stories.length].key)
+    setActionError(''); selectClip('')
+    if (posts.length > 1) select(posts[(i + delta + posts.length) % posts.length].key)
     else if (fallback && working.length > 1) {
       const p = working[(j + delta + working.length) % working.length]
       select(JSON.stringify([p.board,p.itemId]))
     }
   }
+  function moveClip(delta: number) {
+    if (post) selectClip(post.renders[(n + delta + post.renders.length) % post.renders.length].key)
+    setActionError('')
+  }
+  function makeSocial() {
+    if (!story) return
+    try {
+      const projectLink = new URL('/projects/' + encodeURIComponent(story.board), location.origin)
+      projectLink.searchParams.set('focus',story.itemId)
+      // Private home links retain each viewer's Dropbox permissions. Never
+      // persist a temporary playback URL or copy a shared-link access token.
+      const fileLink = story.fileId && story.link.startsWith('https://www.dropbox.com/home/') ? '\n' + story.link : ''
+      sessionStorage.setItem('yoko-social-draft',JSON.stringify({title:'Social: ' + story.project,
+        body:story.title + fileLink + '\nProject: ' + projectLink.href}))
+      router.push('/ideas#maak-social')
+    } catch { setActionError('Het concept kon niet worden geopend. Probeer het opnieuw.') }
+  }
   const src = story && (id ? media?.key === id && media.src : story.preview)
   const names = story?.owners.map(id => allMembers.find(m => m.id === id)?.name || id).join(' · ')
   return <section className={css.card} aria-label="Studio stories" aria-roledescription="carrousel">
-    <header><h2>Studio stories</h2>{(story || fallback) && <span>{(story ? i : j) + 1} / {story ? stories.length : working.length}</span>}</header>
+    <header><h2>Studio stories</h2>{(story || fallback) && <div className={css.nav}>
+      {(post ? posts.length : working.length) > 1 && <button aria-label="Vorig project" onClick={() => move(-1)}>‹</button>}
+      <span>Project {(post ? i : j) + 1} / {post ? posts.length : working.length}</span>
+      {(post ? posts.length : working.length) > 1 && <button aria-label="Volgend project" onClick={() => move(1)}>›</button>}
+    </div>}</header>
     {story ? <>
       <div className={css.stage} onTouchStart={e => { start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
         onTouchEnd={e => { const p = start.current; start.current = null; if (!p) return
           const dx = e.changedTouches[0].clientX - p.x, dy = e.changedTouches[0].clientY - p.y
-          if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) move(dx < 0 ? 1 : -1) }}>
+          if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) moveClip(dx < 0 ? 1 : -1) }}>
         {broken === story.key ? <a href={story.link} rel="noreferrer" target="_blank">Bekijk de export in Dropbox ↗</a>
-          : src ? story.kind === 'video' ? <video key={story.key} src={src} controls playsInline preload="metadata" onError={() => setBroken(story.key)} />
+          : src ? story.kind === 'video' ? <video key={story.key} src={src} controls autoPlay muted playsInline
+              onLoadedMetadata={e => { if (!e.currentTarget.videoWidth) setBroken(story.key) }}
+              onEnded={() => { if (n + 1 < post.renders.length) moveClip(1) }} onError={() => setBroken(story.key)} />
             : <img key={story.key} src={src} alt={story.title} onError={() => setBroken(story.key)} />
           : <span>Preview laden…</span>}
       </div>
       <div className={css.caption} aria-live="polite">
+        <div className={css.clipNav}><span>Render {n+1} van {post.renders.length}</span>
+          {post.renders.length > 1 && <div className={css.nav}>
+            <button aria-label="Vorige render" onClick={() => moveClip(-1)}>←</button>
+            <button aria-label="Volgende render" onClick={() => moveClip(1)}>→</button>
+          </div>}
+        </div>
         <small>{story.done ? 'Afgerond' : 'In de planning'}{story.attached > 0 ? ' · ' + (id ? 'Export ' : 'Gekoppeld ') + new Date(story.attached).toLocaleDateString('nl-NL', {day:'numeric', month:'short'}) : ''}</small>
         <button className={css.project} onClick={() => open(story)}>{story.project} ↗</button>
         <a className={css.file} href={story.link} target="_blank" rel="noreferrer">{story.title}</a>
         {names && <div className={css.people}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
+        <div className={css.actions}>
+          <button disabled={sending || applause.includes(viewer)} aria-label={'Applaus voor ' + story.project}
+            title={applause.map(id=>allMembers.find(m=>m.id===id)?.name || id).join(', ') || 'Geef het team applaus'}
+            onClick={async () => { setSending(true); setActionError('')
+              try { await applaudPost(context,viewer,allMembers.find(m=>m.id===viewer)?.name || viewer) }
+              catch { setActionError('Je applaus is niet opgeslagen. Probeer het opnieuw.') }
+              finally { setSending(false) }
+            }}>👏 {applause.length || 'Applaus'}</button>
+          <button onClick={makeSocial}>Maak social ↗</button>
+        </div>
       </div>
     </> : fallback ? <div className={css.projectStory}>
       <small>{fallback.done ? 'Recent afgerond' : 'Nu in productie'} · {fallback.board}</small>
@@ -103,7 +150,6 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       {token ? <button onClick={() => { setBroken(null); retry(n => n + 1) }}>Ververs</button>
         : dropboxConfigured ? <button onClick={() => { void connectDropbox(viewer).catch(() => setNotice('Verbinden met Dropbox is niet gelukt.')) }}>Verbind Dropbox</button>
         : <small>Automatische Dropbox-feed nog niet verbonden</small>}
-      {(stories.length > 1 || (fallback && working.length > 1)) && <div className={css.nav}><button aria-label="Vorige story" onClick={() => move(-1)}>←</button><button aria-label="Volgende story" onClick={() => move(1)}>→</button></div>}
-    </footer>{notice && <small role="status">{notice}</small>}
+    </footer>{(notice || actionError) && <small role="status">{actionError || notice}</small>}
   </section>
 }

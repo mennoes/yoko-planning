@@ -1515,8 +1515,9 @@ export default function HomePage() {
     ),
   }
 
+  const storyCard = memberId && <RenderStories key={memberId} viewer={memberId} {...studioFeed} open={s => setHomeDetail({ boardId: s.board, parentItemId: s.itemId, subitemId: s.subId })} />
   return (
-    <div style={{ maxWidth: 1160, padding: isMobile ? '16px 16px 60px' : '48px 40px 100px' }}>
+    <div style={{ maxWidth: 1680, marginInline:'auto', padding: isMobile ? '16px 16px 60px' : '40px clamp(20px, 2.5vw, 44px) 100px' }}>
 
       {/* ── Greeting ── */}
       <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 12,
@@ -1578,6 +1579,7 @@ export default function HomePage() {
 
       {/* ── Yellow week summary card ── */}
       <div className={storyCss.hero}>
+      <div className={storyCss.stack}>
       {showSummary && (
         <div style={{
           background: 'var(--yellow)',
@@ -1671,10 +1673,14 @@ export default function HomePage() {
         </div>
       )}
 
-      {memberId && <RenderStories key={memberId} viewer={memberId} {...studioFeed} open={s => setHomeDetail({ boardId: s.board, parentItemId: s.itemId, subitemId: s.subId })} />}
+      {!isMobile && (['werkdruk','paginas'] as SectionId[]).filter(id=>sectionOrder.includes(id)).map(id=><div key={id}>{sections[id]}</div>)}
       </div>
-
-      {isMobile ? (
+      <div className={storyCss.stack}>
+      {!isMobile && storyCard}
+      {!isMobile && (['team','deadlines','overload'] as SectionId[]).filter(id=>sectionOrder.includes(id)).map(id=><div key={id}>{sections[id]}</div>)}
+      </div>
+      </div>
+      {isMobile && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {sectionOrder.filter(id => id !== 'taken').map((id, i, visible) => (
             <div key={id}>
@@ -1687,24 +1693,10 @@ export default function HomePage() {
                 </div>
               )}
               {sections[id]}
+              {id === 'werkdruk' && <div style={{marginTop:14}}>{storyCard}</div>}
             </div>
           ))}
-        </div>
-      ) : (
-        // Masonry-style two-column flow on desktop. Each card sizes to its
-        // own content; the browser fills the left column first, then balances
-        // into the right. Single column on mobile.
-        <div style={{
-          columnCount: isMobile ? 1 : 2,
-          columnGap: 18,
-        }}>
-          {(['werkdruk','team','deadlines','overload','paginas'] as SectionId[])
-            .filter(id => sectionOrder.includes(id))
-            .map(id => (
-              <div key={id} style={{ breakInside: 'avoid', marginBottom: 18 }}>
-                {sections[id]}
-              </div>
-            ))}
+          {!sectionOrder.includes('werkdruk') && storyCard}
         </div>
       )}
 

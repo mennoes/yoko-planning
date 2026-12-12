@@ -116,6 +116,22 @@ export function saveComment(c: CommentThread): void {
   pushCommentRemote(c).catch(() => {})
 }
 
+// One independent acknowledgement per account and project. A concurrent click
+// never rewrites another colleague's reaction or the project's board row.
+export async function applaudPost(contextId: string, memberId: string, name: string) {
+  const account = supabase ? await getCurrentUserId() : memberId
+  if (!account) throw new Error('Niet ingelogd')
+  const id = JSON.stringify([contextId, account])
+  const createdAt = new Date().toISOString()
+  const comment: CommentThread = {id, contextId, createdAt, resolved:false, quote:'',
+    thread:[{id, author:name, authorId:memberId, body:'👏', createdAt}]}
+  if (supabase) {
+    const {error} = await supabase.from('comments').insert({id, context_kind:'board_item', context_id:contextId, author_id:account, thread:comment.thread})
+    if (error && error.code !== '23505') throw error
+  }
+  cacheComment(comment)
+}
+
 /** Cache a server-confirmed comment without writing it back to the server. */
 export function cacheComment(c: CommentThread): void {
   const all = loadAllComments()
