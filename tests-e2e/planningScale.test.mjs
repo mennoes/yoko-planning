@@ -57,10 +57,24 @@ test('schaal direct scrollen, slepen en na herladen behouden', { skip: await rea
     const anchor = (await grid.evaluate(el => el.scrollLeft)) / colWidth
     const box = await width.boundingBox()
     await page.mouse.move(box.x + 5, box.y + 10)
+    // Sample every DOM commit, before the next scroll event can mask a stale clip.
+    await grid.evaluate(el => {
+      window.scaleDrift = 0
+      window.scaleObserver = new MutationObserver(() => {
+        const clip = parseFloat(el.style.getPropertyValue('--planner-scroll-left'))
+        window.scaleDrift = Math.max(window.scaleDrift, Math.abs(el.scrollLeft - clip))
+      })
+      window.scaleObserver.observe(el, { subtree: true, attributes: true, attributeFilter: ['style'] })
+    })
     await page.mouse.down()
     await page.mouse.move(box.x + 22, box.y + 10, {steps: 12})
     await page.waitForFunction(() => document.querySelector('input[aria-label="Kolombreedte"]').value === '117')
     assert.ok((await col.boundingBox()).width > colWidth)
+    const drift = await page.evaluate(() => {
+      window.scaleObserver.disconnect()
+      return window.scaleDrift
+    })
+    assert.ok(drift <= 1, 'timeline clip drift while dragging: ' + drift)
     await page.mouse.up()
     await page.waitForFunction(() => localStorage.getItem('planning-colW-zoom') === '117')
     const newWidth = (await col.boundingBox()).width

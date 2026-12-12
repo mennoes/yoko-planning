@@ -5721,6 +5721,14 @@ export default function PlanningPage() {
   }, [projects, zoom, hiddenIds, ownerExcludesTick, hiddenAgendas])
 
   // Compute view constants
+  // Breedte van de namenkolom is instelbaar: lange namen en de extra
+  // knoppen (sleepgreep, capaciteit, sorteerpijltjes) passen anders niet.
+  // Sleep de rand in de kopregel; de keuze is persoonlijk, dus localStorage.
+  // Mobiel stond de namenkolom op 70px: net te smal voor een naam naast
+  // het avatar. Verslepen kan daar niet (geen muis), dus een ruimere
+  // vaste maat. Desktop blijft instelbaar via de greep in de kopregel.
+  const nameW       = isMobile ? 104 : nameColW
+  const namePad     = isMobile ? 6   : NAME_PAD
   const { cs, or, hh, av } = vc(viewSize)
   const baseColW = zoom === 'dag' ? ZOOM_COL_W.dag : zoom === 'maand' ? ZOOM_COL_W.maand : (viewSize === 'large' ? 130 : 104)
   const colW = Math.round(baseColW * (colWZoom / 100))
@@ -5832,9 +5840,15 @@ export default function PlanningPage() {
 
   // Pixel widths change during a swipe; the dates and workload do not.
   const dateCols = useMemo(() => buildCols(zoom, baseFrom, baseColW), [zoom, baseFrom, baseColW])
-  const cols = useMemo(() => colW === baseColW ? dateCols : dateCols.map(c => ({
-    ...c, widthPx: c.widthPx === baseColW ? colW : weekendColWidth(colW),
-  })), [dateCols, colW, baseColW])
+  const scaledColumns = useCallback((width: number) => width === baseColW ? dateCols : dateCols.map(c => ({
+    ...c, widthPx: c.widthPx === baseColW ? width : weekendColWidth(width),
+  })), [dateCols, baseColW])
+  const cols = useMemo(() => scaledColumns(colW), [scaledColumns, colW])
+  function anchorLeft(columns: Col[], colIdx: number) {
+    const index = Math.floor(colIdx)
+    const start = columns.slice(0, index).reduce((sum, c) => sum + c.widthPx, 0)
+    return start + (colIdx - index) * (columns[index]?.widthPx ?? 0)
+  }
   const swipeAnchor = useRef<number | null>(null)
 
   function anchoredColWZoom(updater: (z: number) => number, preview = false) {
@@ -5864,7 +5878,20 @@ export default function PlanningPage() {
       swipeAnchor.current = null
       setLiveColZoom(null)
     }
-    const applyZoom = preview ? setLiveColZoom : setColWZoom
+    // Pack the bars against the new viewport in the same render as the
+    // columns. Waiting for the scroll event uses the previous frame's dates.
+    const applyZoom = (level: number) => {
+      const anchor = pendingAnchorRef.current
+      if (el && anchor && 'colIdx' in anchor) {
+        const next = scaledColumns(Math.round(baseColW * (level / 100)))
+        const width = el.clientWidth
+        const maxLeft = Math.max(0, nameW + namePad + next.reduce((sum,c) => sum + c.widthPx, 0) - width)
+        const start = Math.min(maxLeft, Math.round(anchorLeft(next, anchor.colIdx)))
+        setVisibleGridRange({ start, end: start + width })
+      }
+      if (preview) setLiveColZoom(level)
+      else setColWZoom(level)
+    }
     // GEEN auto-switch tussen zoom-niveaus meer. De slider clampt binnen
     // het huidige niveau — voor niveau-switch gebruikt de user het
     // dropdown-menu. Voorheen kroop de zoom stiekem van Overzicht naar
@@ -5909,10 +5936,11 @@ export default function PlanningPage() {
       const marker = el.querySelector<HTMLElement>('[data-today-marker]')
       if (marker) el.scrollLeft = marker.offsetLeft - anchor.todayScreenX
     } else {
-      const index = Math.floor(anchor.colIdx)
-      const start = cols.slice(0, index).reduce((sum, c) => sum + c.widthPx, 0)
-      el.scrollLeft = start + (anchor.colIdx - index) * (cols[index]?.widthPx ?? 0)
+      el.scrollLeft = anchorLeft(cols, anchor.colIdx)
     }
+    // Clip and pin titles before paint, including when the browser clamps
+    // scrollLeft at the end of the grid.
+    el.style.setProperty('--planner-scroll-left', `${el.scrollLeft}px`)
   }, [cols])
   const weekMonths = useMemo(() => zoom === 'week' ? weekMonthBands(cols) : [], [cols, zoom])
 
@@ -6453,14 +6481,6 @@ export default function PlanningPage() {
     pushUndo(boardUndo(boardName, groupsBefore), `'${cloneName}' gedupliceerd`)
   }
 
-  // Breedte van de namenkolom is instelbaar: lange namen en de extra
-  // knoppen (sleepgreep, capaciteit, sorteerpijltjes) passen anders niet.
-  // Sleep de rand in de kopregel; de keuze is persoonlijk, dus localStorage.
-  // Mobiel stond de namenkolom op 70px: net te smal voor een naam naast
-  // het avatar. Verslepen kan daar niet (geen muis), dus een ruimere
-  // vaste maat. Desktop blijft instelbaar via de greep in de kopregel.
-  const nameW       = isMobile ? 104 : nameColW
-  const namePad     = isMobile ? 6   : NAME_PAD
   const totalWidth  = nameW + namePad + cols.reduce((s, c) => s + c.widthPx, 0)
   const monthGroups = zoom === 'dag' ? getMonthGroupsFromCols(cols) : null
   const stickyBg    = 'var(--bg-base)'
@@ -6565,7 +6585,7 @@ export default function PlanningPage() {
   )
 
   return (
-    <div className={liveRowZoom !== null ? scaleStyle.resizingRows : undefined} style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <div className={liveRowZoom !== null || liveColZoom !== null ? scaleStyle.resizingRows : undefined} style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
 
       {hoursSelection && <WorkloadBreakdown key={`${hoursSelection.member.id}:${hoursSelection.col.key}`}
         member={hoursSelection.member} col={hoursSelection.col} anchor={hoursSelection.anchor}
