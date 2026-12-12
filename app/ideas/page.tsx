@@ -14,6 +14,7 @@ import {
 import styles from './ideas.module.css'
 
 const CATEGORIES: Array<{ value: IdeaCategory; label: string; short: string }> = [
+  { value: 'Socials', label: 'Socials', short: 'Idee voor een social' },
   { value: 'inspiratie', label: 'Inspiratie', short: 'Iets om te onthouden' },
   { value: 'tussendoor', label: 'Als je tijd hebt', short: 'Lekker tussendoor' },
   { value: 'experiment', label: 'Experiment', short: 'Gewoon eens proberen' },
@@ -232,6 +233,18 @@ export default function IdeasPage() {
   const [saving, setSaving] = useState(false)
   const boardRef = useRef<HTMLDivElement>(null)
   const canvasViewRef = useRef<CanvasView>(DEFAULT_VIEW)
+
+  useEffect(() => {
+    if (location.hash !== '#maak-social') return
+    try {
+      const raw = sessionStorage.getItem('yoko-social-draft')
+      if (!raw) return
+      const draft = JSON.parse(raw)
+      if (typeof draft.title !== 'string' || typeof draft.body !== 'string') return
+      setTitle(draft.title.slice(0,120)); setBody(draft.body); setCategory('Socials'); setComposerOpen(true)
+      sessionStorage.removeItem('yoko-social-draft')
+    } catch { /* The ordinary idea composer remains available. */ }
+  }, [])
 
   function persistCanvasView(next: CanvasView) {
     canvasViewRef.current = next

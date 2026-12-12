@@ -22,3 +22,15 @@ test('gekoppelde previews accepteren alleen Dropbox-bestanden en behouden de toe
   const m=exports.dropboxRender('https://www.dropbox.com/scl/fi/abc/test.mov?rlkey=x&dl=0')
   assert.equal(m.kind,'video'); assert.match(m.preview,/rlkey=x&raw=1/)
 })
+
+test('bundelt voor de limiet, niet op titel, en behoudt ook MOV naast de afspeelbare MP4',()=>{
+  const [base] = exports.exportStories([file],[project])
+  const renders = Array.from({length:18},(_,i)=>({...base, key:'v'+i,fileId:'id:'+i,title:'v'+i+'.mp4',attached:i}))
+  const master = {...base,key:'master',fileId:'id:master',title:'master.mov',attached:24}
+  const posts = exports.projectPosts([...renders,master,renders[0],{...renders[0],board:'ander'}])
+  assert.equal(posts.length,2)
+  assert.equal(posts[0].renders.length,19)
+  assert.equal(posts[0].renders[0].title,'v17.mp4')
+  assert.equal(posts[0].renders[1].title,'master.mov')
+  assert.equal(posts[1].renders[0].board,'ander')
+})
