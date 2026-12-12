@@ -101,12 +101,22 @@ export function activate(actor:string,ticket:string,selection:string[]):Connecti
   return {refresh:p.refresh,folders:[...new Set(selection)],revision:p.revision}
 }
 
-let access:{revision:string;token:string;until:number}|undefined
+let access:{revision:string;token:Promise<string>;until:number}|undefined
 async function getAccess(c:Connection):Promise<string>{
   if(access?.revision===c.revision && access.until>Date.now())return access.token
-  const t=await oauth({grant_type:'refresh_token',refresh_token:c.refresh})
-  access={revision:c.revision,token:t.access_token,until:Date.now()+1000*(t.expires_in-120)}
-  return access.token
+  const token=oauth({grant_type:'refresh_token',refresh_token:c.refresh}).then(t=>{
+    if(access?.token===token)access.until=Date.now()+1000*(t.expires_in-120)
+    return t.access_token as string
+  })
+  access={revision:c.revision,token,until:Date.now()+30000}
+  token.catch(()=>{if(access?.token===token)access=undefined})
+  return token
+}
+
+// Start the private Dropbox handshake while the approved list is loading.
+// No file request or temporary URL is issued until playback is authorized.
+export function preparePlayback(c:Connection){
+  void getAccess(c).catch(()=>{}) // A failed warmup must not block Home.
 }
 let cached:{revision:string;until:number;files:Promise<ExportFile[]>}|undefined
 async function selectedFiles(c:Connection,token:string,signal:AbortSignal){

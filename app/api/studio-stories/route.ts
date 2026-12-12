@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { accountAccessAdmin } from '@/lib/accountAccess'
-import { reviewExports, hiddenVideos, hideVideo } from '@/lib/studioDropbox'
+import { reviewExports, hiddenVideos, hideVideo, preparePlayback } from '@/lib/studioDropbox'
 import { activate, playable, automatic, discover, roots, verified, catalog, folderOf, prepare, readConnection, saveConnection, temporaryLink } from '@/lib/studioDropbox'
 import { renderFamily, storyLifetime } from '@/lib/renderStories'
 
@@ -12,13 +12,17 @@ export async function POST(req:Request){
   if(!auth?.startsWith('Bearer ') || !supabaseAdmin)return json({error:'login'},401)
   const {data:{user},error}=await supabaseAdmin.auth.getUser(auth.slice(7))
   if(error || !user || user.is_anonymous)return json({error:'login'},401)
-  const profile=await supabaseAdmin.from('profiles').select('user_id').eq('user_id',user.id).maybeSingle()
-  if(profile.error || !profile.data)return json({error:'profile'},403)
   const admin=accountAccessAdmin(user.app_metadata)
   const body=await req.json().catch(()=>null)
   if(!body || typeof body.action!=='string')return json({error:'request'},400)
   try {
-    if(body.action==='prepare' || body.action==='activate' || body.action==='disconnect'){
+    const setup=body.action==='prepare' || body.action==='activate' || body.action==='disconnect'
+    const [profile,c]=await Promise.all([
+      supabaseAdmin.from('profiles').select('user_id').eq('user_id',user.id).maybeSingle(),
+      setup ? null : readConnection(),
+    ])
+    if(profile.error || !profile.data)return json({error:'profile'},403)
+    if(setup){
       if(!admin)return json({error:'admin'},403)
       if(body.action==='prepare'){
         if(typeof body.code!=='string' || typeof body.verifier!=='string')return json({},400)
@@ -33,9 +37,9 @@ export async function POST(req:Request){
       }
       return json({ok:true})
     }
-    const c=await readConnection()
     if(body.action==='status')return json({admin,hidden:c?await hiddenVideos():{},connected:!!c,allDropbox:!!c?.allDropbox,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
     if(!c)return json({error:'unlinked'},409)
+    if(body.action==='feed')preparePlayback(c)
     if(body.action==='hideVideo'){
       if(!admin)return json({},403)
       if(typeof body.key!=='string'|| !/^[a-f0-9]{16}$/.test(body.key))return json({},400)

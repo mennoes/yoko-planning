@@ -266,9 +266,10 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const nextClip=post?.renders[n+1]
   const warm=allowWarm && preparedFor===storyKey
   useEffect(()=>{
-    if(allowWarm && adjacent?.fileId)void cache?.get(adjacent.fileId,adjacent.attached).catch(()=>{})
-    if(allowWarm && nextClip?.fileId)void cache?.get(nextClip.fileId,nextClip.attached).catch(()=>{})
-  },[allowWarm,adjacent,nextClip,cache])
+    // Let the visible player get its first frame before competing for bandwidth.
+    if(warm && adjacent?.fileId)void cache?.get(adjacent.fileId,adjacent.attached).catch(()=>{})
+    if(warm && nextClip?.fileId)void cache?.get(nextClip.fileId,nextClip.attached).catch(()=>{})
+  },[warm,adjacent,nextClip,cache])
   const dots = useRef<HTMLDivElement>(null)
   useEffect(()=>{
     const row = dots.current
@@ -450,7 +451,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
             const active=index===slot
             const clips=active && warm && nextClip?.kind==='video' ? [render,nextClip] : [render]
             return <div key={JSON.stringify([project,reload,turn+index-slot])} className={css.slide} aria-hidden={!active}>
-              {(active || (allowWarm && (index===slot+1 || (warm && index===slot-1)))) && clips.map((clip,k)=>
+              {(active || warm) && clips.map((clip,k)=>
                 <StoryPreview key={JSON.stringify([clip.key,clip.attached])} story={clip} active={active && k===0}
                   standby={k>0} peek={warm && (index===slot+1 || k>0)} cache={cache} onReady={setPreparedFor}
                   onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}}/>)}
