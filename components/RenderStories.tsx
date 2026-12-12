@@ -87,11 +87,26 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const nextProject = posts[(i+1)%posts.length]?.renders[0]
   const adjacent = post?.renders.length > 1 ? post.renders[(n+1)%post.renders.length] : nextProject
   const warm = allowWarm && preparedFor === story?.key
-  const nextId = nextProject?.fileId
-  const nextRevision = nextProject?.attached
+  const adjacentId = adjacent?.fileId
+  const adjacentRevision = adjacent?.attached
+  // Resolve the link in parallel with the current video, but defer media until its first frame.
   useEffect(() => {
-    if (warm && nextId && nextId !== id) void cache?.get(nextId,nextRevision).catch(()=>{})
-  }, [warm,nextId,nextRevision,id,cache])
+    if (allowWarm && adjacentId && adjacentId !== id) void cache?.get(adjacentId,adjacentRevision).catch(()=>{})
+  }, [allowWarm,adjacentId,adjacentRevision,id,cache])
+  const previews = story ? [story] : []
+  if (warm && adjacent && adjacent.key !== story.key) {
+    previews.push(adjacent)
+    // A MOV master may not decode in the browser. Prepare the following cut as well.
+    const extra = /\.mov$/i.test(adjacent.title) && post.renders.length > 2
+      ? post.renders[(n+2)%post.renders.length] : nextProject
+    if (extra?.fileId && extra.key !== story.key && extra.key !== adjacent.key) previews.push(extra)
+  }
+  const dots = useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    const row = dots.current
+    const current = row?.querySelector<HTMLButtonElement>('[aria-current="true"]')
+    if (row && current) row.scrollLeft = current.offsetLeft + (current.offsetWidth-row.clientWidth)/2
+  },[storyKey,post?.renders.length])
   function move(delta: number) {
     setActionError(''); selectClip('')
     if (posts.length > 1) select(posts[(i + delta + posts.length) % posts.length].key)
@@ -129,9 +144,15 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         onTouchEnd={e => { const p = start.current; start.current = null; if (!p) return
           const dx = e.changedTouches[0].clientX - p.x, dy = e.changedTouches[0].clientY - p.y
           if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) moveClip(dx < 0 ? 1 : -1) }}>
-        {(warm && adjacent && adjacent.key !== story.key ? [story,adjacent] : [story]).map(render=>
+        {previews.map(render=>
           <StoryPreview key={JSON.stringify([render.key,render.attached,reload])} story={render} active={render.key===story.key}
             cache={cache} onReady={setPreparedFor} onEnd={()=>{if(n+1<post.renders.length)moveClip(1)}} />)}
+        {post.renders.length > 1 && <div ref={dots} className={css.dots} role="group" aria-label="Renders"
+          onTouchStart={e=>e.stopPropagation()} onTouchEnd={e=>e.stopPropagation()}>
+          {post.renders.map((render,index)=><button key={render.key} type="button"
+            aria-label={`Render ${index+1} van ${post.renders.length}`} aria-current={index===n}
+            title={render.title} onClick={()=>moveClip(index-n)} />)}
+        </div>}
       </div>
       <div className={css.caption} aria-live="polite">
         <div className={css.titleRow}>
@@ -139,12 +160,6 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           <a className={css.file} href={story.link} title={story.title} aria-label={story.title} target="_blank" rel="noreferrer">{shortRenderLabel(story.title)}</a>
         </div>
         <div className={css.clipNav}><small>{story.done ? 'Afgerond' : 'In de planning'}{story.attached > 0 ? ' · ' + (id ? 'Export ' : 'Gekoppeld ') + new Date(story.attached).toLocaleDateString('nl-NL', {day:'numeric', month:'short'}) : ''}</small>
-          <div className={css.nav}><span>Render {n+1} van {post.renders.length}</span>
-          {post.renders.length > 1 && <div className={css.nav}>
-            <button aria-label="Vorige render" onClick={() => moveClip(-1)}>←</button>
-            <button aria-label="Volgende render" onClick={() => moveClip(1)}>→</button>
-          </div>}
-          </div>
         </div>
         {names && <div className={css.people}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
         <div className={css.actions}>

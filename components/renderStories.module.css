@@ -6,7 +6,14 @@
 .card h2 { margin:0; font-size:18px; letter-spacing:-.03em; }
 .card header span,.card small,.file,.people { color:var(--text-secondary); font-size:12px; }
 .stage { display:grid; grid-template:minmax(0,1fr)/minmax(0,1fr); place-items:center; aspect-ratio:16/9; overflow:hidden; background:#111316; color:#eee; touch-action:pan-y; }
+.stage { position:relative; }
 .stage a { color:inherit; }
+.dots { position:absolute; top:6px; left:50%; transform:translateX(-50%); display:flex; max-width:90%; overflow-x:auto; scrollbar-width:none; border-radius:20px; background:rgb(0 0 0 / 38%); padding-inline:4px; touch-action:pan-x; }
+.dots button { flex:0 0 24px; height:30px; border:0; background:none; padding:0; display:grid; place-items:center; cursor:pointer; }
+.dots button::before { content:''; width:7px; height:7px; border-radius:50%; background:rgb(255 255 255 / 55%); }
+.dots button[aria-current=true]::before { background:white; transform:scale(1.4); }
+.dots button:hover::before { background:white; }
+.dots button:focus-visible { outline:2px solid white; outline-offset:-3px; }
 .stage video,.stage img { display:block; width:100%; height:100%; min-height:0; object-fit:contain; }
 .stage [hidden] { display:none; }
 .titleRow { display:flex; align-items:baseline; gap:10px; min-width:0; }
