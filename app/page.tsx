@@ -67,7 +67,7 @@ function projectDoneFor(project: Project, memberId: string, legacy?: ReadonlySet
 }
 
 type SectionId = 'taken' | 'werkdruk' | 'team' | 'deadlines' | 'overload' | 'paginas'
-const DEFAULT_SECTION_ORDER: SectionId[] = ['werkdruk', 'team', 'deadlines', 'overload', 'paginas']
+const DEFAULT_SECTION_ORDER: SectionId[] = ['werkdruk', 'deadlines', 'overload', 'team', 'paginas']
 
 type RemoteProfile = {
   member_id:       string | null
@@ -1684,7 +1684,7 @@ export default function HomePage() {
       </div>
       <div className={storyCss.stack}>
       {storyCard}
-      {!isMobile && (['team','deadlines','overload'] as SectionId[]).filter(id=>sectionOrder.includes(id)).map(id=><div key={id}>{sections[id]}</div>)}
+      {!isMobile && (['deadlines','overload','team'] as SectionId[]).filter(id=>sectionOrder.includes(id)).map(id=><div key={id}>{sections[id]}</div>)}
       </div>
       </div>
       {isMobile && (
