@@ -1,6 +1,7 @@
 // Per mounted viewer/session. Never persist temporary Dropbox URLs.
-export function storyPreviewCache(resolve: (id: string, signal: AbortSignal) => Promise<string>) {
-  const entries = new Map<string,{url:Promise<string>; until:number; controller:AbortController}>()
+type Playback = {link:string;original?:string}
+export function storyPreviewCache(resolve: (id: string, signal: AbortSignal) => Promise<Playback>) {
+  const entries = new Map<string,{url:Promise<Playback>; until:number; controller:AbortController}>()
   return {
     get(id:string, revision?:number) {
       const key = JSON.stringify([id,revision])

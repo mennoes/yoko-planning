@@ -16,10 +16,12 @@ test('three daily Amsterdam checks, including both daylight-saving changes',()=>
   ])assert.equal(nextStoryRefresh(Date.parse(now)),Date.parse(next))
 })
 
-function app(){
+function app(proxySize=0){
   const env={STUDIO_STORIES_KEY:crypto.randomBytes(32).toString('hex'),NEXT_PUBLIC_DROPBOX_STORIES_APP_KEY:'app'}
   const folder='/Studio/Project/Exports'
-  const video={id:'id:one',path_display:folder+'/Clip v2.mp4',name:'Clip v2.mp4',server_modified:new Date(Date.now()-10000).toISOString()}
+  if(proxySize)env.STORY_WORKER_SHA256='c'.repeat(64)
+  const video={id:'id:one',path_display:folder+'/Clip v2.mp4',name:'Clip v2.mp4',server_modified:new Date(Date.now()-10000).toISOString(),
+    ...(proxySize?{content_hash:'a'.repeat(64),size:1000,rev:'sourceRev'}:{})}
   // Already in Dropbox before automatic discovery was enabled.
   const fresh={...video,id:'id:fresh',path_display:'/Studio/Nieuw avontuur/03 Exports/'+video.name,server_modified:new Date(Date.now()-86400000).toISOString()}
   let stored, checkpoint, moved=false, listings=0
@@ -52,6 +54,8 @@ function app(){
     const exports={}
     runInNewContext(js,{exports,process:{env},Buffer,Error,require:n=>modules[n.split('/').pop()],URLSearchParams,Response,AbortSignal,
       fetch:async (url,options)=>Response.json(url.endsWith('/token')?{access_token:'access',expires_in:3600}:
+        JSON.parse(options.body).path==='/Yoko Stories Proxies/'+'a'.repeat(64)+'.mp4'?
+          {metadata:{path_display:JSON.parse(options.body).path,size:proxySize},link:'https://example.test/proxy'}:
         {metadata:moved?{...video,id:JSON.parse(options.body).path,path_display:'/Private/'+video.name}:JSON.parse(options.body).path===loose.id?{...loose,rev:replacement?'b':'a'}:JSON.parse(options.body).path===fresh.id?fresh:video,link:'https://example.test/clip'})})
     modules[name]=exports
     return exports
@@ -68,6 +72,17 @@ function app(){
   return {changes,advance:()=>slot++,listings:()=>listings,checkpoint:()=>checkpoint,restart:()=>load('studioDropbox','lib/studioDropbox.ts'),
     request,folder,ticket:server.seal(pending,'pending'),stored:()=>stored,move:()=>{moved=true},replace:()=>{replacement=true},incoming:()=>{newUpload=true}}
 }
+test('only smaller proxies of accessible sources are served, with original fallback',async()=>{
+  for(const size of [100,1200]){
+    const a=app(size)
+    await a.request('admin','activate',{ticket:a.ticket,folders:[a.folder]})
+    const result=await (await a.request('phone','stream',{id:'id:one'})).json()
+    assert.equal(result.link,size===100?'https://example.test/proxy':'https://example.test/clip')
+    if(size===100)assert.equal(result.original,'https://example.test/clip')
+    a.move()
+    assert.notEqual((await a.request('phone','stream',{id:'id:one'})).status,200)
+  }
+})
 test('a Dropbox update is not a new render: old and undated videos never enter review',async()=>{
   const a=app()
   await a.request('admin','activate',{ticket:a.ticket,folders:[a.folder]})

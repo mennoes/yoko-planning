@@ -18,6 +18,21 @@ import { latestExports, renderFamily } from '@/lib/renderStories'
 export function RenderStories({ linked, projects, viewer, open }: { linked: RenderStory[]; projects: StudioProject[]; viewer: string
   open: (s: {board: string; itemId: string; subId?: string}) => void }) {
   const { allMembers } = useTeam()
+  const preference='yoko-stories-view:'+viewer
+  const [collapsed,setCollapsed]=useState(false)
+  const [large,setLarge]=useState(false)
+  useEffect(()=>{
+    try {
+      const saved=localStorage.getItem(preference)
+      setCollapsed(saved?.startsWith('closed:') ?? false)
+      setLarge(saved?.endsWith(':large') ?? false)
+    } catch { /* private browsing */ }
+  },[preference])
+  function resize(closed:boolean,tall:boolean){
+    setCollapsed(closed)
+    setLarge(tall)
+    try { localStorage.setItem(preference,(closed?'closed':'open')+':'+(tall?'large':'compact')) } catch {}
+  }
   const [hidden,setHidden]=useState<Record<string,number>>({})
   const [manual, setFiles] = useState<ExportFile[] | null>(null)
   const [checked,setChecked]=useState(false)
@@ -45,17 +60,17 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const [admin,setAdmin]=useState(false)
   const manualProofs=useRef(new Map<string,string>())
   const cache=useMemo(()=>token ? storyPreviewCache(async(key,signal)=>{
-    if(!supabase)return streamUrl(token,key,signal)
+    if(!supabase)return {link:await streamUrl(token,key,signal)}
     const automatic=proofs.current.has(key)
     const proof=proofs.current.get(key)??manualProofs.current.get(key)
-    try{return (await studio('stream',{id:key,proof},signal)).link}
+    try{return await studio('stream',{id:key,proof},signal)}
     catch(error){
       if(!(error instanceof Error) || error.message!=='missing' || !proof || signal.aborted)throw error
       // Playback proofs last one hour. Re-authorize from the shared snapshot.
       const {files}=await studio(automatic?'discover':'feed',{},signal)
       const fresh=files.find(f=>f.id===key)
       if(!fresh)throw error
-      return (await studio('stream',{id:key,proof:fresh.proof},signal)).link
+      return studio('stream',{id:key,proof:fresh.proof},signal)
     }
   }) : null,[token,reload])
   useEffect(()=>()=>cache?.clear(),[cache])
@@ -149,12 +164,12 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   // Playback follows the viewport. Never reposition the feed to select a project.
   useEffect(()=>{
     const row=feed.current
-    if(!row)return
+    if(!row || collapsed)return
     let frame=0
     const stages=Array.from(row.querySelectorAll<HTMLElement>('.'+css.stage))
     const measure=()=>{
       frame=0
-      const center=row.getBoundingClientRect().top+row.clientHeight/2
+      const center=row.getBoundingClientRect().top+Math.min(row.clientHeight/2,row.clientWidth*.28125+122)
       let nearest=0, distance=Infinity
       stages.forEach((stage,index)=>{
         const rect=stage.getBoundingClientRect()
@@ -165,18 +180,26 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     }
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure)}
     const observer=new ResizeObserver(schedule)
+    observer.observe(row)
     for(const article of row.children)observer.observe(article)
     row.addEventListener('scroll',schedule,{passive:true})
     schedule()
     return ()=>{observer.disconnect();row.removeEventListener('scroll',schedule);cancelAnimationFrame(frame)}
-  },[posts])
+  },[posts,collapsed])
   const warm=allowWarm && !!preparedFor
   const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:setPreparedFor,reload,versions}
-  if(loading)return <section className={css.card} aria-label="Studio stories" aria-busy="true">
-    <div className={css.pending}><StorySpinner /></div>
-  </section>
-  return <section className={css.card} aria-label="Studio stories">
-    {posts.length ? <div ref={feed} className={css.feed} tabIndex={0}
+  return <section className={css.card} aria-label="Studio stories" data-large={large}>
+    <div className={css.viewBar}>
+      <button aria-expanded={!collapsed} onClick={()=>resize(!collapsed,large)}>
+        <span aria-hidden>{collapsed?'▸':'▾'}</span> Stories
+      </button>
+      {!collapsed && <button className={css.sizeButton} onClick={()=>resize(false,!large)}>
+        <span aria-hidden>↕</span> {large?'Compacter':'Hoger'}
+      </button>}
+    </div>
+    <div hidden={collapsed}>
+    {loading ? <div className={css.pending} aria-busy="true"><StorySpinner /></div> :
+    posts.length ? <div ref={feed} className={css.feed} tabIndex={0}
           onPointerDown={e=>{
             dragged.current=false
             const target=e.target as Element
@@ -195,7 +218,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           onPointerUp={()=>{dragStart.current=null}}
           onClickCapture={e=>{if(dragged.current && e.detail){e.stopPropagation();dragged.current=false}}}>
       {posts.map((post,index)=><StoryPost key={post.key} {...shared} post={post}
-        active={index===i} nearby={warm && Math.abs(index-i)===1} />)}
+        active={!collapsed && index===i} nearby={!collapsed && warm && Math.abs(index-i)===1} />)}
     </div> : !notice && working.length ? <div className={css.feed}>
       {working.map(fallback=><div key={JSON.stringify([fallback.board,fallback.itemId])} className={css.projectStory}>
       <small>{fallback.done ? 'Recent afgerond' : 'Nu in productie'} · {fallback.board}</small>
@@ -209,6 +232,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       {notice && <button onClick={() => {setStatusError(false);setFeedError(false);setScanError(false);setPreparedFor('');retry(n => n + 1)}}>Opnieuw</button>}
       {admin && !token && <a href="/dropbox/stories">Dropbox koppelen voor de studio</a>}
     </footer>}{notice && <small role="status">{notice}</small>}
+    </div>
   </section>
 }
 

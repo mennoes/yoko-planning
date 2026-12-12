@@ -15,6 +15,13 @@ export function StoryPreview({story,active,peek,standby,cache,onReady,onEnd}:{
   onReady:(key:string)=>void; onEnd:()=>void
 }) {
   const [url,setUrl] = useState('')
+  const fallback=useRef<string | undefined>(undefined)
+  function playbackError(){
+    if(!fallback.current){fail(true);return}
+    setReady(false)
+    setUrl(fallback.current)
+    fallback.current=undefined
+  }
   const [failed,fail] = useState(false)
   const [ready,setReady]=useState(false)
   const [paused,setPaused]=useState(true)
@@ -26,7 +33,7 @@ export function StoryPreview({story,active,peek,standby,cache,onReady,onEnd}:{
   useEffect(()=>{
     if (!file || !cache) return
     let live=true
-    cache.get(file,story.attached).then(src=>{if(live)setUrl(src)},()=>{if(live)fail(true)})
+    cache.get(file,story.attached).then(src=>{if(live){fallback.current=src.original;setUrl(src.link)}},()=>{if(live)fail(true)})
     return ()=>{live=false}
   },[cache,file,story.attached])
   const src = file ? url : story.preview
@@ -54,15 +61,15 @@ export function StoryPreview({story,active,peek,standby,cache,onReady,onEnd}:{
     else el.pause()
   }
   return <>
-    <video ref={video} data-active={active} hidden={standby} style={standby?{display:'none'}:undefined}
+    <video key={src} ref={video} data-active={active} hidden={standby} style={standby?{display:'none'}:undefined}
       src={src} muted={muted} playsInline autoPlay={active} preload={active?'auto':'metadata'}
       onPlay={()=>setPaused(false)} onPause={()=>setPaused(true)}
       onTimeUpdate={({currentTarget:v})=>setProgress(v.duration?v.currentTime/v.duration:0)}
       onLoadedMetadata={e=>{
-        if (!e.currentTarget.videoWidth) fail(true)
+        if (!e.currentTarget.videoWidth) playbackError()
         else if(peek)e.currentTarget.currentTime=.001
       }}
-      onLoadedData={loaded} onPlaying={loaded} onEnded={()=>{if(active)onEnd()}} onError={()=>fail(true)} />
+      onLoadedData={loaded} onPlaying={loaded} onEnded={()=>{if(active)onEnd()}} onError={playbackError} />
     {spinner}
     {active && <>
       <button className={css.play} aria-label={paused?'Afspelen':'Pauzeren'} onClick={toggle}>

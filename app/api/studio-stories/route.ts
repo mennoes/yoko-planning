@@ -62,14 +62,14 @@ export async function POST(req:Request){
     if(body.action==='stream' && body.proof){
       const file=verified(c,body.id,body.proof)
       if(!file)return json({},404)
-      return json({link:await temporaryLink(c,file,req.signal)})
+      return json(await temporaryLink(c,file,req.signal))
     }
     const cutoff=Date.now()-storyLifetime
     const files=(await catalog(c)).filter(f=>Date.parse(f.server_modified)>=cutoff)
     if(body.action==='feed')return json({files:files.map(f=>playable(c,f))})
     const file=files.find(f=>f.id===body.id)
     if(!file)return json({error:'missing'},404)
-    if(body.action==='stream')return json({link:await temporaryLink(c,file,req.signal)})
+    if(body.action==='stream')return json(await temporaryLink(c,file,req.signal))
     if(body.action==='versions'){
       const family=renderFamily(file.name)
       return json({files:family===null?[]:files.filter(f=>folderOf(f.path_display)===folderOf(file.path_display) && renderFamily(f.name)===family)})

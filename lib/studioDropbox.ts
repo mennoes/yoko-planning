@@ -3,7 +3,7 @@ import { supabaseAdmin } from './supabaseAdmin'
 import { readMovieDate } from './renderDate'
 import { nextStoryRefresh } from './storySchedule'
 import { folderVersions, recentExports, latestCursor, changesSince, type DropboxChange } from './dropboxStoriesClient'
-import { storyLifetime, exportStories, type ExportFile, type StudioProject } from './renderStories'
+import { storyLifetime, exportStories, storyCarousel, type ExportFile, type StudioProject } from './renderStories'
 
 const bucket = 'studio-stories-private'
 const filename = 'connection.bin'
@@ -356,6 +356,29 @@ export function verified(c:Connection,id:string,proof:string){
   }catch{return undefined}
 }
 
+// No originals, temporary links, or credentials in the Mac's work queue.
+export async function proxyJobs(c:Connection,signal:AbortSignal){
+  const [manual,extra,projects,hidden]=await Promise.all([catalog(c),discover(c),plannerProjects(),hiddenVideos()])
+  const files=[...manual,...extra]
+  const {posts}=storyCarousel(exportStories(files,projects),hidden)
+  const sources=posts.flatMap(p=>p.renders).filter(r=>r.kind==='video')
+    .map(r=>files.find(f=>f.id===r.fileId)).filter((f):f is ExportFile=>!!f?.rev && /\.(mp4|m4v)$/i.test(f.name))
+  const token=await getAccess(c)
+  const jobs:{path:string;hash:string;expires:number}[]=[]
+  for(let i=0;i<sources.length;i+=5){
+    await Promise.all(sources.slice(i,i+5).map(async file=>{
+      const response=await fetch('https://api.dropboxapi.com/2/files/get_metadata',{method:'POST',signal,cache:'no-store',
+        headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({path:file.id})})
+      if(!response.ok)return
+      const m=await response.json()
+      if(m.id!==file.id || m.rev!==file.rev || m.path_display!==file.path_display || !/^[a-f0-9]{64}$/.test(m.content_hash))return
+      const expires=Date.parse(file.renderedAt || file.server_modified)+storyLifetime
+      if(expires>Date.now())jobs.push({path:file.path_display,hash:m.content_hash,expires})
+    }))
+  }
+  return jobs.sort((a,b)=>b.expires-a.expires)
+}
+
 export async function temporaryLink(c:Connection,file:ExportFile,signal:AbortSignal){
   const id=file.id
   const token=await getAccess(c)
@@ -367,5 +390,19 @@ export async function temporaryLink(c:Connection,file:ExportFile,signal:AbortSig
     (file.rev && metadata.rev!==file.rev) ||
     (file.standalone && (!file.rev || metadata.rev!==file.rev || !eligible(c,metadata))) ||
     !(allowed(metadata,c.folders) || (metadata.server_modified===file.server_modified && eligible(c,metadata))))throw Error('moved')
-  return link as string
+  // Always validate the live original first, including its rev and folder.
+  if(process.env.STORY_WORKER_SHA256 && /\.(mp4|m4v)$/i.test(file.name) && /^[a-f0-9]{64}$/.test(metadata.content_hash)){
+    const path='/Yoko Stories Proxies/'+metadata.content_hash+'.mp4'
+    try {
+      const preview=await fetch('https://api.dropboxapi.com/2/files/get_temporary_link',{method:'POST',
+        signal:AbortSignal.any([signal,AbortSignal.timeout(1200)]),cache:'no-store',
+        headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({path})})
+      if(preview.ok){
+        const result=await preview.json()
+        if(result.metadata?.path_display===path && result.link && result.metadata.size>0 && result.metadata.size<metadata.size)
+          return {link:result.link as string,original:link as string}
+      }
+    } catch { /* Offline Mac, missing proxy or delayed sync: use source. */ }
+  }
+  return {link:link as string}
 }

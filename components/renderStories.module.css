@@ -53,10 +53,18 @@
 .card header span,.card small,.file,.people { color:var(--text-secondary); font-size:12px; }
 .stage { display:grid; grid-template:minmax(0,1fr)/minmax(0,1fr); place-items:center; aspect-ratio:16/9; overflow:hidden; background:#111316; color:#eee;  }
 .stage { position:relative; }
-.feed,.pending { height:calc(56.25cqw + 254px); }
+.viewBar { display:flex; align-items:center; justify-content:space-between; }
+.viewBar button { display:flex; align-items:center; gap:8px; padding:0 14px; min-height:42px; background:none; border:none; color:inherit; font:inherit; font-size:15px; font-weight:700; cursor:pointer; }
+.viewBar button:first-child { flex:1; }
+.viewBar .sizeButton { font-size:14px; font-weight:500; color:var(--text-secondary); }
+.viewBar button:hover { background:var(--bg-hover); }
+.feed,.pending { height:calc(56.25cqw + 106px); }
+.card[data-large=true] :is(.feed,.pending) { height:max(calc(56.25cqw + 218px),72svh); }
 @media (min-width:769px) {
   /* Use the height alongside the greeting for more of the next post. */
-  .hero .feed,.hero .pending { height:calc(56.25cqw + 342px); }
+  .hero .feed,.hero .pending { height:calc(56.25cqw + 300px); }
+  .viewBar .sizeButton { display:none; }
+  .hero .card[data-large=true] :is(.feed,.pending) { height:calc(56.25cqw + 300px); }
 }
 .feed { overflow-y:auto; scrollbar-width:thin; }
 .feed article + article { border-top:8px solid var(--bg-primary,#141518); }
