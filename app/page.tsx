@@ -1581,7 +1581,7 @@ export default function HomePage() {
       <div className={storyCss.hero}>
       <div className={storyCss.stack}>
       {showSummary && (
-        <div style={{
+        <div data-testid="week-summary" style={{
           background: 'var(--yellow)',
           padding: isMobile ? '16px 18px' : '20px 26px',
           borderRadius: 16,
@@ -1676,7 +1676,7 @@ export default function HomePage() {
       {!isMobile && (['werkdruk','paginas'] as SectionId[]).filter(id=>sectionOrder.includes(id)).map(id=><div key={id}>{sections[id]}</div>)}
       </div>
       <div className={storyCss.stack}>
-      {!isMobile && storyCard}
+      {storyCard}
       {!isMobile && (['team','deadlines','overload'] as SectionId[]).filter(id=>sectionOrder.includes(id)).map(id=><div key={id}>{sections[id]}</div>)}
       </div>
       </div>
@@ -1693,10 +1693,8 @@ export default function HomePage() {
                 </div>
               )}
               {sections[id]}
-              {id === 'werkdruk' && <div style={{marginTop:14}}>{storyCard}</div>}
             </div>
           ))}
-          {!sectionOrder.includes('werkdruk') && storyCard}
         </div>
       )}
 
