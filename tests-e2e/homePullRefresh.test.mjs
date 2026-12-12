@@ -13,9 +13,9 @@ test('Home refreshes on release only after a deliberate downward pull at the top
     assert.equal(await page.getByRole('button',{name:'Home vernieuwen'}).count(),0)
     const cdp=await page.context().newCDPSession(page)
     const touch=(type,x,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:x===undefined?[]:[{x,y}]})
-    async function drag(dx,dy){
-      await touch('touchStart',200,125)
-      for(let i=1;i<=8;i++)await touch('touchMove',200+dx*i/8,125+dy*i/8)
+    async function drag(dx,dy,y=125){
+      await touch('touchStart',200,y)
+      for(let i=1;i<=8;i++)await touch('touchMove',200+dx*i/8,y+dy*i/8)
     }
     const ready=page.getByText('Laat los om te vernieuwen')
     let navigations=0
@@ -36,10 +36,32 @@ test('Home refreshes on release only after a deliberate downward pull at the top
     await ready.waitFor({timeout:3000})
     await touch('touchCancel')
     await ready.waitFor({state:'hidden',timeout:3000})
-    await drag(0,125)
+    // Fixture without Dropbox: model the nested, scrollable Stories video area.
+    const stories=page.getByRole('region',{name:'Studio stories'})
+    const videoY=await stories.evaluate(el=>{
+      const feed=document.createElement('div')
+      feed.style.cssText='height:160px;overflow-y:auto'
+      const video=document.createElement('button')
+      video.style.cssText='display:block;width:100%;height:800px'
+      feed.append(video)
+      el.prepend(feed)
+      feed.scrollTop=350
+      return Math.round(feed.getBoundingClientRect().top+50)
+    })
+    await drag(0,125,videoY)
+    assert.equal(await ready.isVisible(),false)
+    await touch('touchCancel')
+    await stories.evaluate(el=>{el.firstElementChild.scrollTop=0})
+    await drag(0,125,videoY)
     await ready.waitFor({timeout:3000})
     assert.equal(navigations,0)
     await Promise.all([page.waitForNavigation({timeout:10000}),touch('touchEnd')])
     assert.equal(navigations,1)
+    const desktop=await openPage(browser)
+    await desktop.goto(BASE_URL,{waitUntil:'networkidle'})
+    await desktop.getByRole('button',{name:'Meer acties',exact:true}).first().click()
+    await Promise.all([desktop.waitForNavigation({timeout:10000}),
+      desktop.getByRole('button',{name:'Pagina vernieuwen'}).click()])
+    assert.equal(await desktop.evaluate(()=>performance.getEntriesByType('navigation')[0].type),'reload')
   } finally {await browser.close()}
 })

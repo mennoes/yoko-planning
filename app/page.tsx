@@ -5,7 +5,7 @@ import { onCommentsUpdate } from '@/lib/commentsStore'
 
 import { useState, useEffect } from 'react'
 import { RenderStories } from '@/components/RenderStories'
-import { HomePullRefresh } from '@/components/HomePullRefresh'
+import { HomePullRefresh, refreshHome } from '@/components/HomePullRefresh'
 import storyCss from '@/components/renderStories.module.css'
 import { collectRenderStories, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import dynamic from 'next/dynamic'
@@ -1628,6 +1628,10 @@ export default function HomePage() {
                 width: 220, padding: 6, borderRadius: 10,
                 border: '1px solid var(--border)', background: 'var(--bg-card)',
                 boxShadow: '0 10px 28px rgba(0,0,0,0.2)' }}>
+                <button type="button" onClick={()=>{setHomeMenuOpen(false);refreshHome()}}
+                  style={{display:'block',width:'100%',padding:'10px 12px',textAlign:'left',color:'inherit',background:'none',border:0,cursor:'pointer'}}>
+                  Pagina vernieuwen
+                </button>
                 {memberId && (
                   <div onClick={() => setHomeMenuOpen(false)}>
                     <VacationButton variant="row" />

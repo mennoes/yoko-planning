@@ -4,7 +4,19 @@ import { useEffect, useRef, useState } from 'react'
 import { IconRefresh } from './Icon'
 import { hasPendingUserBoardEdits } from '@/lib/boardStore'
 
-const threshold = 82
+const threshold = 70
+
+export function refreshHome() {
+  if (hasPendingUserBoardEdits()) {
+    window.alert('Wijzigingen worden nog opgeslagen. Probeer het zo opnieuw.')
+    return
+  }
+  if (!navigator.onLine) {
+    window.alert('Je bent offline. Vernieuw zodra je weer verbinding hebt.')
+    return
+  }
+  window.location.reload()
+}
 
 export function HomePullRefresh() {
   const marker = useRef<HTMLDivElement>(null)
@@ -12,7 +24,7 @@ export function HomePullRefresh() {
   useEffect(() => {
     const main = marker.current?.closest('main')
     if (!main) return
-    let origin: Touch | undefined
+    let origin: { x:number; y:number } | undefined
     let pulling = false
     let armed = false
     function cancel() {
@@ -22,29 +34,31 @@ export function HomePullRefresh() {
     }
     function start(e: TouchEvent) {
       cancel()
-      if (e.touches.length !== 1 || main!.scrollTop > 0 || !(e.target instanceof Element)) return
+      if (e.touches.length !== 1 || main!.scrollTop > 1 || !(e.target instanceof Element)) return
       if (e.target.closest('input,textarea,select,[contenteditable=true],[role=dialog],dialog')) return
       for (let node = e.target; node && node !== main; node = node.parentElement!) {
-        if (node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY)) return
+        // A gesture begun inside a scrolled feed belongs to that feed until
+        // release. At its top there is nothing above it, so Home can refresh.
+        if (node.scrollTop > 1 && /auto|scroll/.test(getComputedStyle(node).overflowY)) return
       }
-      origin = e.touches[0]
+      origin = { x:e.touches[0].clientX, y:e.touches[0].clientY }
     }
     function move(e: TouchEvent) {
       if (!origin) return
-      if (e.touches.length !== 1 || main!.scrollTop > 0 || !e.cancelable) return cancel()
-      const dx = Math.abs(e.touches[0].clientX - origin.clientX)
-      const dy = e.touches[0].clientY - origin.clientY
+      if (e.touches.length !== 1 || main!.scrollTop > 1) return cancel()
+      const dx = Math.abs(e.touches[0].clientX - origin.x)
+      const dy = e.touches[0].clientY - origin.y
       if (!pulling && Math.max(dx, Math.abs(dy)) < 5) return
       if (dy <= dx * 1.4) return cancel()
-      e.preventDefault()
+      if (e.cancelable) e.preventDefault()
       pulling = true
       armed = dy >= threshold
       setDistance(Math.min(dy, threshold))
     }
     function end() {
-      const reload = armed && main!.scrollTop <= 0
+      const reload = armed && main!.scrollTop <= 1
       cancel()
-      if (reload && !hasPendingUserBoardEdits()) window.location.reload()
+      if (reload) refreshHome()
     }
     main.addEventListener('touchstart', start, { passive:true })
     main.addEventListener('touchmove', move, { passive:false })
