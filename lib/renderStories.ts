@@ -32,6 +32,19 @@ export function renderFamily(name:string) {
 export type StudioProject = { status?: string; board: string; itemId: string; project: string; owners: string[]; done: boolean; start?: string | null; end?: string | null }
 
 export const storyLifetime = 30 * 86400000
+// Folder results and the automatic scan can finish in either order.
+// Prefer the current revision; at equal timestamps keep the latest feed metadata.
+export function latestExports(files:ExportFile[]){
+  const byId=new Map<string,ExportFile>()
+  for(const file of files){
+    const time=Date.parse(file.server_modified)
+    if(!Number.isFinite(time))continue
+    const previous=byId.get(file.id)
+    if(!previous || time>=Date.parse(previous.server_modified))byId.set(file.id,file)
+  }
+  return [...byId.values()]
+}
+
 export function projectPosts(stories: RenderStory[], now=Date.now()) {
   const groups = new Map<string, { key: string; renders: RenderStory[]; seen: Set<string> }>()
   const recent = stories.filter(s=>s.attached>0 && s.attached>=now-storyLifetime)

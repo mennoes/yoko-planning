@@ -12,7 +12,7 @@ import { addRenderComment, applaudPost, loadCommentsFor, onCommentsUpdate, type 
 import { useRouter } from 'next/navigation'
 import css from './renderStories.module.css'
 import { getBoardConfig } from '@/lib/boardsRegistry'
-import { renderFamily } from '@/lib/renderStories'
+import { latestExports, renderFamily } from '@/lib/renderStories'
 
 export function RenderStories({ linked, projects, viewer, open }: { linked: RenderStory[]; projects: StudioProject[]; viewer: string
   open: (s: {board: string; itemId: string; subId?: string}) => void }) {
@@ -126,9 +126,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const [lookup,setLookup]=useState('')
   const picker=useRef<HTMLDivElement>(null)
   const posts = useMemo(() => {
-    const current = new Map((token ? older : []).map(f=>[f.id,f]))
-    for (const f of files) current.set(f.id,f)
-    return projectPosts([...exportStories([...current.values()], projects), ...linked])
+    const current=latestExports(token ? [...older,...files] : files)
+    return projectPosts([...exportStories(current, projects), ...linked])
   }, [files, older, token, projects, linked])
   const i = Math.max(0, posts.findIndex(s => s.key === selected))
   const post = posts[i]
@@ -239,7 +238,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   },[activeKey,activeIndex,choices.length])
   function chooseProject(index:number){
     const target=choices[(index+choices.length)%choices.length]
-    if(target.key===activeKey)return
+    if(target.key===activeKey && n===0)return
     setActionError('');setMenu('');selectClip('');select(target.key)
   }
   function projectArrow(delta:number){

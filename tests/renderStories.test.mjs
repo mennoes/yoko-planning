@@ -45,6 +45,17 @@ test('een goedgekeurde losse export krijgt geen fictieve agendakoppeling',()=>{
   assert.equal(story.fileId,file.id)
   assert.equal(story.kind,'video')
 })
+test('nieuwste revisie bepaalt de projectvolgorde en staat bovenaan de versies',()=>{
+  const newest={...file,name:'v2.mp4',server_modified:'2026-12-12T10:00:00Z'}
+  const earlier={...file,id:'earlier',name:'v1.mp4'}
+  const other={...file,id:'other',path_display:'/Studio/Ander voorbeeld/Exports/clip.mp4',server_modified:'2026-12-11T09:00:00Z'}
+  for(const batch of [[newest,other,earlier,file],[file,earlier,other,newest]]){
+    const stories=exports.exportStories(exports.latestExports(batch),[project,{...project,itemId:'b',project:'Ander voorbeeld'}])
+    const posts=exports.projectPosts(stories,Date.parse(newest.server_modified))
+    assert.deepEqual(Array.from(posts,p=>p.renders[0].itemId),['a','b'])
+    assert.deepEqual(Array.from(posts[0].renders,r=>r.title),['v2.mp4','v1.mp4'])
+  }
+})
 test('recente echte export in geneste exportmap hoort bij het unieke planningitem',()=>{
   const [s]=exports.exportStories([file],[project])
   assert.equal(s.itemId,'a'); assert.equal(s.attached,Date.parse(file.server_modified)); assert.equal(s.title,'v01.mp4')
