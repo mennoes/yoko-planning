@@ -68,6 +68,9 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     const episodes=[...tokens].filter(t=>episode.test(t))
     if(episodes.length>1)continue
     const family=[...words(path.join(' '))].reverse().find(t=>series.has(t))
+    const topic=(k:string)=>k.length>=3 && !generic.has(k) && !series.has(k) &&
+      !episode.test(k) && !/^\d+$/.test(k) && !['aflevering','episode','over','hoe','wat','waarom'].includes(k)
+    const folderTopic=[...nearest].filter(topic)
     const matches=index.flatMap(({p,keys})=>{
       const code=keys.find(k=>episode.test(k))
       const show=keys.find(k=>series.has(k))
@@ -76,6 +79,8 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
       const local=hits.filter(k=>nearest.has(k))
       // A client folder alone is not evidence for a new project underneath it.
       if(!local.length || (code && !folder.has(code)))return []
+      // An episode can be renumbered. Don't trust its number over conflicting titles.
+      if(code && folderTopic.length && keys.some(topic) && !local.some(topic))return []
       const identified=code && show && show===family
       const exact=hits.length===keys.length
       if(!identified && !(hits.length>=2 && hits.length/keys.length>=2/3) &&

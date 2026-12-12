@@ -64,6 +64,9 @@ test('projectmap bepaalt item, geen match op alleen klant of misleidende bestand
   const match=(path,names)=>exports.exportStories([{...file,path_display:path}],names.map((name,i)=>({...project,itemId:String(i),project:name})))[0]?.project
   assert.equal(match('/Medialogica/Marineland Antibes/Exports/Rewind Youtube restyle.mp4',['Medialogica Dolfinarium Marineland','Medialogica Rewind Youtube restyle']),'Medialogica Dolfinarium Marineland')
   assert.equal(match('/Medialogica/Onbekend/Exports/a.mp4',['Medialogica']),undefined)
+  const kerst='/UvNL/Hey U (Q&A)/S02/S02E06 Kerst/03 Exports/Kerst-v1.mp4'
+  assert.equal(match(kerst,['HEY U S02 E06 (God/geloof)']),undefined)
+  assert.equal(match(kerst,['HEY U S02 E06 (God/geloof)','HEY U S02 E06 (Kerst)']),'HEY U S02 E06 (Kerst)')
   const shows=['UvNL S05 E10 Mensen','UvVL S05 E10 Mensen','UvNL S05 E11 Mensen']
   assert.equal(match('/UvNL/S5_E10_Mensen/03 Exports/v1.mp4',shows),shows[0])
   assert.equal(match('/UvNL/S5_E10_Mensen/03 Exports/S05E11.mp4',shows),undefined)
