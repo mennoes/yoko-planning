@@ -6,7 +6,7 @@ import { connectDropbox, disconnectDropbox, dropboxConfigured, recentExports, re
 import { exportStories, projectPosts, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
 import { StoryPreview } from './StoryPreview'
-import { applaudPost, loadCommentsFor, onCommentsUpdate } from '@/lib/commentsStore'
+import { addRenderComment, applaudPost, loadCommentsFor, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
 import { useRouter } from 'next/navigation'
 import css from './renderStories.module.css'
 
@@ -66,6 +66,20 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   // Keep the visible clip when later search pages (or a refresh) arrive.
   const postKey = post?.key
   const storyKey = story?.key
+  const feedbackKey = 'studio-render:' + JSON.stringify([postKey,storyKey,story?.attached])
+  const [expanded,setExpanded] = useState('')
+  const showFeedback = expanded === feedbackKey
+  const [drafts,setDrafts] = useState<Record<string,string>>({})
+  const draft = drafts[feedbackKey] ?? ''
+  const [posting,setPosting] = useState(false)
+  const [failedPost,setFailedPost] = useState('')
+  const [feedback,setFeedback] = useState<CommentReply[]>([])
+  useEffect(()=>{
+    const refresh = () => setFeedback(loadCommentsFor(feedbackKey).flatMap(c=>c.thread)
+      .sort((a,b)=>b.createdAt.localeCompare(a.createdAt)))
+    refresh()
+    return onCommentsUpdate(refresh)
+  },[feedbackKey])
   useEffect(()=>{
     if(postKey) select(current=>current ?? postKey)
     if(storyKey) selectClip(current=>current || storyKey)
@@ -146,7 +160,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) moveClip(dx < 0 ? 1 : -1) }}>
         {previews.map(render=>
           <StoryPreview key={JSON.stringify([render.key,render.attached,reload])} story={render} active={render.key===story.key}
-            cache={cache} onReady={setPreparedFor} onEnd={()=>{if(n+1<post.renders.length)moveClip(1)}} />)}
+            cache={cache} onReady={setPreparedFor} onEnd={()=>{if(!showFeedback && n+1<post.renders.length)moveClip(1)}} />)}
         {post.renders.length > 1 && <div ref={dots} className={css.dots} role="group" aria-label="Renders"
           onTouchStart={e=>e.stopPropagation()} onTouchEnd={e=>e.stopPropagation()}>
           {post.renders.map((render,index)=><button key={render.key} type="button"
@@ -170,8 +184,29 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
               catch { setActionError('Je applaus is niet opgeslagen. Probeer het opnieuw.') }
               finally { setSending(false) }
             }}>👏 {applause.length || 'Applaus'}</button>
+          <button aria-expanded={showFeedback} onClick={()=>setExpanded(showFeedback?'':feedbackKey)}>Feedback{feedback.length ? ' · '+feedback.length : ''}</button>
           <button onClick={makeSocial}>Maak social ↗</button>
         </div>
+        {showFeedback && <div className={css.feedback}>
+          <form onSubmit={async e=>{
+            e.preventDefault()
+            if (!draft.trim() || posting) return
+            setPosting(true); setFailedPost('')
+            try {
+              await addRenderComment(feedbackKey,{memberId:viewer,name:allMembers.find(m=>m.id===viewer)?.name || viewer},draft)
+              setDrafts(prev=>({...prev,[feedbackKey]:''}))
+            } catch { setFailedPost(feedbackKey) }
+            finally { setPosting(false) }
+          }}>
+            <textarea rows={2} placeholder="Feedback op deze render…" aria-label="Feedback op deze render"
+              value={draft} disabled={posting} onChange={e=>{const value=e.target.value;setDrafts(prev=>({...prev,[feedbackKey]:value}))}} />
+            <button disabled={posting || !draft.trim()}>Plaats</button>
+          </form>
+          {failedPost===feedbackKey && <small role="alert">Niet geplaatst. Probeer het opnieuw.</small>}
+          {feedback.length>0 && <ul>{feedback.map(reply=><li key={reply.id}>
+            <strong>{reply.author}</strong> {reply.body}
+          </li>)}</ul>}
+        </div>}
       </div>
     </> : fallback ? <div className={css.projectStory}>
       <small>{fallback.done ? 'Recent afgerond' : 'Nu in productie'} · {fallback.board}</small>
@@ -180,10 +215,10 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         <span>{fallback.owners.map(id => allMembers.find(m => m.id === id)?.name || id).join(' · ') || 'Nog niet toegewezen'}</span></div>
       <small>Uit de planning · geen renderpreview</small>
     </div> : <div className={css.empty}><strong>Laatste exports</strong><p>{token ? 'Nog geen recente exports gevonden die eenduidig bij een planningitem horen.' : 'Hier verschijnen de nieuwste renders uit de projectmappen, met het team dat eraan werkt.'}</p></div>}
-    <footer>
-      {token ? <button onClick={() => {setPreparedFor('');retry(n => n + 1)}}>Ververs</button>
+    {(!token || notice) && <footer>
+      {token ? <button onClick={() => {setPreparedFor('');retry(n => n + 1)}}>Opnieuw</button>
         : dropboxConfigured ? <button onClick={() => { void connectDropbox(viewer).catch(() => setNotice('Verbinden met Dropbox is niet gelukt.')) }}>Verbind Dropbox</button>
         : <small>Automatische Dropbox-feed nog niet verbonden</small>}
-    </footer>{(notice || actionError) && <small role="status">{actionError || notice}</small>}
+    </footer>}{(notice || actionError) && <small role="status">{actionError || notice}</small>}
   </section>
 }

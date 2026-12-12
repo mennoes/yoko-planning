@@ -92,19 +92,27 @@ function inferKind(contextId: string): string {
 
 // Eén rij per reactie: gelijktijdige reacties overschrijven elkaar niet.
 export async function addIdeaComment(ideaId: string, author: { memberId: string; name: string }, text: string) {
+  return addSingleComment('idea:' + ideaId, 'idea', author, text)
+}
+
+export function addRenderComment(contextId: string, author: { memberId: string; name: string }, text: string) {
+  return addSingleComment(contextId, 'board_item', author, text)
+}
+
+async function addSingleComment(contextId: string, kind: 'idea' | 'board_item', author: { memberId: string; name: string }, text: string) {
   const body = text.trim()
   if (!body || !author.name.trim() || !author.memberId) throw new Error('Naam en reactie zijn verplicht')
   const id = crypto.randomUUID()
   const createdAt = new Date().toISOString()
   const comment: CommentThread = {
-    id, contextId: `idea:${ideaId}`, quote: '', resolved: false, createdAt,
+    id, contextId, quote: '', resolved: false, createdAt,
     thread: [{ id, author: author.name, authorId: author.memberId, body, createdAt }],
   }
   if (supabase) {
     const userId = await getCurrentUserId()
     if (!userId) throw new Error('Niet ingelogd')
     const { error } = await supabase.from('comments').insert({
-      id, context_kind: 'idea', context_id: comment.contextId, author_id: userId, thread: comment.thread,
+      id, context_kind: kind, context_id: comment.contextId, author_id: userId, thread: comment.thread,
     })
     if (error) throw error
   }

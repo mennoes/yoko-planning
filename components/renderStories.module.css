@@ -32,7 +32,14 @@
 .nav button { font-size:19px; line-height:1; }
 .clipNav,.actions {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
 .clipNav {justify-content:space-between; color:var(--text-secondary); font-size:14px;}
-.actions { margin-top:8px; }
+.actions { margin-top:4px; font-size:14px; gap:6px; }
+.actions button,.feedback button,.card footer button { min-height:32px; padding:4px 8px; }
+.feedback form { display:flex; gap:8px; align-items:center; }
+.feedback textarea { flex:1; min-width:0; resize:vertical; background:var(--bg-hover); border:1px solid var(--border-light); color:inherit; font:inherit; padding:8px; border-radius:5px; }
+.feedback button { background:none; border:0; color:inherit; font-weight:650; cursor:pointer; }
+.feedback button:disabled { opacity:.5; cursor:default; }
+.feedback ul { margin:8px 0 0; padding:0; list-style:none; max-height:200px; overflow:auto; }
+.feedback li { font-size:15px; padding-block:5px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .actions button:disabled { cursor:default; }
 .card header span,.card small {font-size:14px;}
 .file,.people {font-size:15px;}

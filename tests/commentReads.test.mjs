@@ -14,7 +14,8 @@ test('idea comments reach a second client independently, with no phantom on fail
         rows.push({ ...row, version: '1', created_at: row.thread[0].createdAt })
         return { error: null }
       },
-      select() { return { order() { return this }, range() { return { data: rows } } } },
+      select() { return { order() { return this }, range() { return { data: rows } },
+        in(field,ids) { return { data:rows.filter(row=>ids.includes(row[field])) } } } },
     }
   } }
   const source = readFileSync(new URL('../lib/commentsStore.ts', import.meta.url), 'utf8')
@@ -35,6 +36,12 @@ test('idea comments reach a second client independently, with no phantom on fail
   assert.deepEqual(Array.from(b.loadCommentsFor('idea:one'), c => c.thread[0].author).sort(), ['Menno', 'Odette'])
   await assert.rejects(b.addIdeaComment('two', author, 'offline'), /offline/)
   assert.equal(b.loadCommentsFor('idea:two').length, 0)
+  await a.addRenderComment('studio-render:one',author,'Mooi ritme!')
+  assert.equal(await b.pullCommentsAll(),true)
+  assert.equal(b.loadCommentsFor('studio-render:one')[0].thread[0].body,'Mooi ritme!')
+  assert.equal(b.loadCommentsFor('studio-render:two').length,0)
+  await assert.rejects(a.addRenderComment('studio-render:two',author,'offline'),/offline/)
+  assert.equal(a.loadCommentsFor('studio-render:two').length,0)
 })
 
 test('parallel opens share a read, idle checks omit bodies and a single edit fetches one thread', async () => {
