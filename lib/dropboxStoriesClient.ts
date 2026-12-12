@@ -66,6 +66,20 @@ export async function recentExports(token: string, signal: AbortSignal, firstVid
   }))
   return batches.flat()
 }
+export async function folderVersions(token:string, file:ExportFile, signal:AbortSignal) {
+  const path=file.path_display.slice(0,file.path_display.lastIndexOf('/'))
+  const files:ExportFile[]=[]
+  let page=await rpc(token,'list_folder',{path,recursive:false},signal)
+  while (!signal.aborted) {
+    for (const f of page.entries ?? []) {
+      if (f['.tag']==='file' && f.path_display && f.server_modified && f.id)
+        files.push({id:f.id,name:f.name,path_display:f.path_display,server_modified:f.server_modified})
+    }
+    if (!page.has_more || !page.cursor) break
+    page=await rpc(token,'list_folder/continue',{cursor:page.cursor},signal)
+  }
+  return files
+}
 export async function streamUrl(token: string, id: string, signal: AbortSignal): Promise<string> {
   return (await rpc(token, 'get_temporary_link', { path: id }, signal)).link
 }

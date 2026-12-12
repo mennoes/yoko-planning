@@ -2,13 +2,14 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useTeam } from './TeamContext'
 import { UserAvatar } from './UserAvatar'
-import { connectDropbox, disconnectDropbox, dropboxConfigured, recentExports, renderToken, streamUrl } from '@/lib/dropboxStoriesClient'
+import { connectDropbox, disconnectDropbox, dropboxConfigured, folderVersions, recentExports, renderToken, streamUrl } from '@/lib/dropboxStoriesClient'
 import { exportStories, projectPosts, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
 import { StoryPreview } from './StoryPreview'
 import { addRenderComment, applaudPost, loadCommentsFor, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
 import { useRouter } from 'next/navigation'
 import css from './renderStories.module.css'
+import { renderFamily } from '@/lib/renderStories'
 
 export function RenderStories({ linked, projects, viewer, open }: { linked: RenderStory[]; projects: StudioProject[]; viewer: string
   open: (s: {board: string; itemId: string; subId?: string}) => void }) {
@@ -58,7 +59,15 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     document.addEventListener('visibilitychange', update)
     return () => { ac.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', update) }
   }, [token, reload])
-  const posts = useMemo(() => projectPosts([...exportStories(files, projects), ...linked]), [files, projects, linked])
+  const [older,setOlder]=useState<ExportFile[]>([])
+  const [menu,setMenu]=useState('')
+  const [lookup,setLookup]=useState('')
+  const picker=useRef<HTMLDivElement>(null)
+  const posts = useMemo(() => {
+    const current = new Map((token ? older : []).map(f=>[f.id,f]))
+    for (const f of files) current.set(f.id,f)
+    return projectPosts([...exportStories([...current.values()], projects), ...linked])
+  }, [files, older, token, projects, linked])
   const i = Math.max(0, posts.findIndex(s => s.key === selected))
   const post = posts[i]
   const n = Math.max(0, post?.renders.findIndex(r => r.key === clipKey) ?? 0)
@@ -66,6 +75,27 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   // Keep the visible clip when later search pages (or a refresh) arrive.
   const postKey = post?.key
   const storyKey = story?.key
+  const menuOpen = !!storyKey && menu===storyKey
+  const family = story ? renderFamily(story.title) : null
+  const source = files.find(f=>f.id===story?.fileId) ?? older.find(f=>f.id===story?.fileId)
+  useEffect(()=>{
+    if (!menuOpen) return
+    const close=(e:PointerEvent)=>{if(!picker.current?.contains(e.target as Node)) setMenu('')}
+    document.addEventListener('pointerdown',close)
+    return ()=>document.removeEventListener('pointerdown',close)
+  },[menuOpen])
+  useEffect(()=>{
+    if (!menuOpen || !token || !source || family===null) return
+    const ac=new AbortController()
+    setLookup('Versies zoeken…')
+    folderVersions(token,source,ac.signal).then(results=>{
+      if (ac.signal.aborted) return
+      const matches=results.filter(f=>renderFamily(f.name)===family && f.id!==source.id)
+      setOlder(previous=>Array.from(new Map([...previous,...matches].map(f=>[f.id,f])).values()))
+      setLookup('')
+    }).catch(()=>{if(!ac.signal.aborted)setLookup('Oudere versies niet opgehaald.')})
+    return ()=>ac.abort()
+  },[menuOpen,token,source,family])
   const feedbackKey = 'studio-render:' + JSON.stringify([postKey,storyKey,story?.attached])
   const [expanded,setExpanded] = useState('')
   const showFeedback = expanded === feedbackKey
@@ -160,7 +190,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) moveClip(dx < 0 ? 1 : -1) }}>
         {previews.map(render=>
           <StoryPreview key={JSON.stringify([render.key,render.attached,reload])} story={render} active={render.key===story.key}
-            cache={cache} onReady={setPreparedFor} onEnd={()=>{if(!showFeedback && n+1<post.renders.length)moveClip(1)}} />)}
+            cache={cache} onReady={setPreparedFor} onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}} />)}
         {post.renders.length > 1 && <div ref={dots} className={css.dots} role="group" aria-label="Renders"
           onTouchStart={e=>e.stopPropagation()} onTouchEnd={e=>e.stopPropagation()}>
           {post.renders.map((render,index)=><button key={render.key} type="button"
@@ -171,7 +201,19 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       <div className={css.caption} aria-live="polite">
         <div className={css.titleRow}>
           <button className={css.project} title={story.project} onClick={() => open(story)}>{story.project} ↗</button>
-          <a className={css.file} href={story.link} title={story.title} aria-label={story.title} target="_blank" rel="noreferrer">{shortRenderLabel(story.title)}</a>
+          <div className={css.picker} ref={picker} onKeyDown={e=>{
+            if(e.key==='Escape'){setMenu('');picker.current?.querySelector('button')?.focus()}
+          }} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setMenu('')}}>
+            <button className={css.file} title={story.title} aria-label={'Versies: '+story.title} aria-expanded={menuOpen}
+              onClick={()=>{setLookup('');setMenu(menuOpen?'':story.key)}}>{shortRenderLabel(story.title)}</button>
+            {menuOpen && <div className={css.versions} role="group" aria-label="Versies en renders">
+              {post.renders.map((r,index)=>family!==null && renderFamily(r.title)!==family ? null : <button key={r.key} aria-current={index===n} onClick={()=>{
+                setMenu('');moveClip(index-n);picker.current?.querySelector('button')?.focus()
+              }}>{index===n?'✓ ':''}{r.title}</button>)}
+              {lookup && <small>{lookup}</small>}
+              <a href={story.link} target="_blank" rel="noreferrer">Open in Dropbox ↗</a>
+            </div>}
+          </div>
         </div>
         <div className={css.clipNav}><small>{story.done ? 'Afgerond' : 'In de planning'}{story.attached > 0 ? ' · ' + (id ? 'Export ' : 'Gekoppeld ') + new Date(story.attached).toLocaleDateString('nl-NL', {day:'numeric', month:'short'}) : ''}</small>
         </div>

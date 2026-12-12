@@ -8,9 +8,14 @@ export type RenderStory = {
 export type ExportFile = { id: string; name: string; path_display: string; server_modified: string }
 // Do not mistake aspect ratios (9x16), episode numbers or carousel positions
 // for versions. Without an explicit version, use the actual filename.
+const versionPattern = /(?:^|[\s._(-])v(?:ersion|ersie)?[\s._-]*(\d+(?:\.\d+)*)(?=$|[\s._)-])/i
 export function shortRenderLabel(filename: string) {
-  const version = filename.replace(/\.[a-z0-9]+$/i,'').match(/(?:^|[\s._(-])v(?:ersion|ersie)?[\s._-]*(\d+(?:\.\d+)*)(?=$|[\s._)-])/i)
+  const version = filename.replace(/\.[a-z0-9]+$/i,'').match(versionPattern)
   return version ? 'v' + version[1] : filename
+}
+export function renderFamily(name:string) {
+  const stem=name.replace(/\.[a-z0-9]+$/i,'')
+  return versionPattern.test(stem) ? stem.replace(versionPattern,' ').toLowerCase().replace(/[\s._-]+/g,' ').trim() : null
 }
 export type StudioProject = { board: string; itemId: string; project: string; owners: string[]; done: boolean; start?: string | null; end?: string | null }
 
