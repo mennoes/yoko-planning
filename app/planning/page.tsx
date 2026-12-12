@@ -4755,8 +4755,11 @@ function ScalePicker({ label, symbol, value, min, max, onChange, onPreview }: {
     input.addEventListener('wheel', wheel, { passive: false })
     return () => input.removeEventListener('wheel', wheel)
   }, [])
-  return <div className={scaleStyle.control} title={label + ': sleep naar links of rechts, of scroll'}>
-    <span aria-hidden>{symbol} {shown}%</span>
+  return <div className={scaleStyle.control}>
+    <button type="button" aria-label={label + ' verkleinen'} disabled={value <= min}
+      onClick={() => onChange(Math.max(min, value - 10))}>−</button>
+    <div className={scaleStyle.slider} title={label + ': sleep naar links of rechts, of scroll'}>
+    <span aria-hidden><span className={scaleStyle.symbol}>{symbol} </span>{shown}%</span>
     <span aria-hidden className={scaleStyle.track}><i style={{ width: ((shown - min) * 100 / (max - min)) + '%' }} /></span>
     <input ref={inputRef} type="range" aria-label={label} aria-valuetext={shown + '%'} min={min} max={max} step={1}
       value={shown} onChange={e => { if (!drag.current) onChange(Number(e.currentTarget.value)) }}
@@ -4785,6 +4788,9 @@ function ScalePicker({ label, symbol, value, min, max, onChange, onPreview }: {
       }}
       onLostPointerCapture={e => finishDrag(e.pointerId)}
       onPointerCancel={e => finishDrag(e.pointerId)} />
+    </div>
+    <button type="button" aria-label={label + ' vergroten'} disabled={value >= max}
+      onClick={() => onChange(Math.min(max, value + 10))}>+</button>
   </div>
 }
 

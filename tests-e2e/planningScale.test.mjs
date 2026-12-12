@@ -12,6 +12,14 @@ test('schaal direct scrollen, slepen en na herladen behouden', { skip: await rea
     const height = page.getByRole('slider', { name: 'Balkhoogte', exact: true })
     const width = page.getByRole('slider', { name: 'Kolombreedte', exact: true })
     const widthBefore = await width.inputValue()
+    for (const control of [height, width]) {
+      const label = await control.getAttribute('aria-label')
+      const before = Number(await control.inputValue())
+      await page.getByRole('button', { name: label + ' vergroten' }).click()
+      assert.equal(Number(await control.inputValue()), before + 10)
+      await page.getByRole('button', { name: label + ' verkleinen' }).click()
+      assert.equal(Number(await control.inputValue()), before)
+    }
     await height.hover()
     await page.mouse.wheel(0, -96)
     await page.waitForFunction(() => localStorage.getItem('planning-row-zoom') === '85')
@@ -81,6 +89,7 @@ test('schaal direct scrollen, slepen en na herladen behouden', { skip: await rea
     assert.ok(newWidth > colWidth)
     assert.ok(Math.abs((await grid.evaluate(el => el.scrollLeft)) - anchor * newWidth) <= 1)
     await width.press('End')
+    assert.ok(await page.getByRole('button', { name: 'Kolombreedte vergroten' }).isDisabled())
     assert.equal(await width.inputValue(), '550')
     await page.reload({ waitUntil: 'networkidle' })
     assert.equal(await width.inputValue(), '550')
