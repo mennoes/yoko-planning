@@ -38,6 +38,13 @@ test('Hearst: apostrof, aantallen en submappen, maar geen andere opdracht of dub
   }
   assert.equal(match(path,titles).length,0)
 })
+test('een goedgekeurde losse export krijgt geen fictieve agendakoppeling',()=>{
+  const [story]=exports.exportStories([{...file,standalone:true}],[])
+  assert.equal(story.standalone,true)
+  assert.equal(story.project,'v01')
+  assert.equal(story.fileId,file.id)
+  assert.equal(story.kind,'video')
+})
 test('recente echte export in geneste exportmap hoort bij het unieke planningitem',()=>{
   const [s]=exports.exportStories([file],[project])
   assert.equal(s.itemId,'a'); assert.equal(s.attached,Date.parse(file.server_modified)); assert.equal(s.title,'v01.mp4')

@@ -6,6 +6,9 @@ import { createPortal } from 'react-dom'
 import { useProfile } from './ProfileContext'
 import { useTeamPhotos } from './TeamPhotosContext'
 import { IconBell } from './Icon'
+import { studio, type ExportReview } from '@/lib/studioClient'
+import { dropboxPath } from '@/lib/renderStories'
+import { supabase } from '@/lib/supabase'
 import teamData from '@/data/team.json'
 import {
   loadNotifications, markAllRead, markRead, deleteAll, onNotificationsChange,
@@ -45,6 +48,45 @@ export function NotificationBell({ label }: { label?: string } = {}) {
   const memberId     = profile?.memberId
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<Notification[]>([])
+  const [reviews,setReviews]=useState<ExportReview[]>([])
+  const [saving,setSaving]=useState(false)
+  const [reviewError,setReviewError]=useState('')
+  const [scanFailed,setScanFailed]=useState(false)
+  const currentReview=memberId==='menno'?reviews[0]:undefined
+  const generation=useRef(0)
+  useEffect(()=>{
+    if(!supabase || memberId!=='menno'){setReviews([]);return}
+    const ac=new AbortController()
+    async function refresh(){
+      if(document.hidden)return
+      const request=++generation.current
+      try{
+        const {pending}=await studio('review',{},ac.signal)
+        if(!ac.signal.aborted && request===generation.current){
+          setReviews(pending);setScanFailed(false)
+        }
+      }catch(e){
+        if(!ac.signal.aborted && request===generation.current){
+          setReviews([]);setScanFailed(!(e instanceof Error && e.message==='unlinked'))
+        }
+      }
+    }
+    void refresh()
+    const timer=setInterval(refresh,300000)
+    document.addEventListener('visibilitychange',refresh)
+    return ()=>{ac.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh)}
+  },[memberId])
+  async function decide(show:boolean){
+    if(!currentReview || saving)return
+    setSaving(true);setReviewError('')
+    try{
+      const {pending}=await studio('decide',{key:currentReview.key,show})
+      generation.current++
+      setReviews(pending)
+      if(show)window.dispatchEvent(new Event('studio-export-approved'))
+    }catch{setReviewError('Keuze niet bevestigd. Ververs en probeer opnieuw.')}
+    finally{setSaving(false)}
+  }
   const wrapRef = useRef<HTMLDivElement>(null)
   const btnRef  = useRef<HTMLButtonElement>(null)
   const [popPos, setPopPos] = useState<{ top: number; left: number } | null>(null)
@@ -120,7 +162,7 @@ export function NotificationBell({ label }: { label?: string } = {}) {
   }, [open])
 
   if (!memberId) return null
-  const unread = items.filter(i => !i.read).length
+  const unread = items.filter(i => !i.read).length + (currentReview?reviews.length:0)
 
   return (
     <div ref={wrapRef} style={{ position: 'relative' }}>
@@ -170,7 +212,7 @@ export function NotificationBell({ label }: { label?: string } = {}) {
           }}>
             <strong style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 700 }}>Meldingen</strong>
             <div style={{ display: 'inline-flex', gap: 10, alignItems: 'center' }}>
-              {unread > 0 && (
+              {items.some(i=>!i.read) && (
                 <button onClick={() => memberId && markAllRead(memberId)}
                   style={{ background: 'none', border: 'none', cursor: 'pointer',
                     fontSize: 12, color: 'var(--text-secondary)', padding: 0, fontWeight: 500 }}>
@@ -189,7 +231,19 @@ export function NotificationBell({ label }: { label?: string } = {}) {
               )}
             </div>
           </div>
-          {items.length === 0 ? (
+          {scanFailed && memberId==='menno' && <p role="status" style={{paddingInline:12,fontSize:13}}>Nieuwe exports konden niet worden gecontroleerd.</p>}
+          {currentReview && <section style={{padding:12,borderBottom:'1px solid var(--border-light)',fontSize:14,overflowWrap:'anywhere'}}>
+            <strong>In stories tonen?{reviews.length>1?' · '+reviews.length+' te beoordelen':''}</strong>
+            <p style={{margin:'6px 0',color:'var(--text-secondary)'}}>Geen agendaitem gevonden. Na akkoord ziet iedereen met een plannerlogin deze versie.</p>
+            <a href={dropboxPath(currentReview.path)} target="_blank" rel="noreferrer" style={{color:'var(--text-primary)'}}>{currentReview.name} ↗</a>
+            <small style={{display:'block',margin:'4px 0 10px',color:'var(--text-muted)'}}>
+              {new Date(currentReview.modified).toLocaleDateString('nl-NL')} · {currentReview.path.slice(0,currentReview.path.lastIndexOf('/'))}
+            </small>
+            <button disabled={saving} className="yoko-primary-button" style={{padding:'9px 12px'}} onClick={()=>decide(true)}>Toon in stories</button>
+            <button disabled={saving} className="yoko-control-button" style={{padding:'9px 12px',marginLeft:8}} onClick={()=>decide(false)}>Overslaan</button>
+            {reviewError && <p role="alert">{reviewError}</p>}
+          </section>}
+          {items.length === 0 && !currentReview ? (
             <p style={{ padding: '14px 12px', fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>
               Geen meldingen — even kalm.
             </p>

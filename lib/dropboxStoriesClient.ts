@@ -51,7 +51,7 @@ export async function recentExports(token: string, signal: AbortSignal, firstVid
       for (const m of response.matches || []) {
         const f = m.metadata?.metadata
         if (f?.['.tag'] === 'file' && f.path_display && f.server_modified) files.push({
-          id: f.id, name: f.name, path_display: f.path_display, server_modified: f.server_modified,
+          id: f.id, name: f.name, rev:f.rev, path_display: f.path_display, server_modified: f.server_modified,
           dimensions:f.media_info?.metadata?.dimensions,
         })
       }
@@ -70,7 +70,7 @@ export async function folderVersions(token:string, file:ExportFile, signal:Abort
   while (!signal.aborted) {
     for (const f of page.entries ?? []) {
       if (f['.tag']==='file' && f.path_display && f.server_modified && f.id)
-        files.push({id:f.id,name:f.name,path_display:f.path_display,server_modified:f.server_modified,dimensions:f.media_info?.metadata?.dimensions})
+        files.push({id:f.id,name:f.name,rev:f.rev,path_display:f.path_display,server_modified:f.server_modified,dimensions:f.media_info?.metadata?.dimensions})
     }
     if (!page.has_more || !page.cursor) break
     page=await rpc(token,'list_folder/continue',{cursor:page.cursor},signal)

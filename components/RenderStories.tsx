@@ -118,8 +118,9 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     }
     void update()
     const timer=setInterval(update,300000)
+    window.addEventListener('studio-export-approved',update)
     document.addEventListener('visibilitychange',update)
-    return ()=>{ac.abort();clearInterval(timer);document.removeEventListener('visibilitychange',update)}
+    return ()=>{ac.abort();clearInterval(timer);document.removeEventListener('visibilitychange',update);window.removeEventListener('studio-export-approved',update)}
   },[token,automatic,reload])
   const [menu,setMenu]=useState('')
   const [lookup,setLookup]=useState('')
@@ -265,7 +266,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       // persist a temporary playback URL or copy a shared-link access token.
       const fileLink = story.fileId && story.link.startsWith('https://www.dropbox.com/home/') ? '\n' + story.link : ''
       sessionStorage.setItem('yoko-social-draft',JSON.stringify({title:'Social: ' + story.project,
-        body:story.title + fileLink + '\nProject: ' + projectLink.href}))
+        body:story.title + fileLink + (story.standalone?'':'\nProject: ' + projectLink.href)}))
       router.push('/ideas#maak-social')
     } catch { setActionError('Het concept kon niet worden geopend. Probeer het opnieuw.') }
   }
@@ -292,7 +293,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     <header>
       {story ? <div className={css.heading} aria-live="polite">
         <div className={css.titleRow}>
-          <button className={css.project} title={story.project} onClick={() => open(story)}>{story.project} ↗</button>
+          {story.standalone ? <strong className={css.project} style={{cursor:'default'}}>{story.project}</strong> :
+            <button className={css.project} title={story.project} onClick={() => open(story)}>{story.project} ↗</button>}
           <div className={css.picker} ref={picker} onKeyDown={e=>{
             if(e.key==='Escape'){setMenu('');picker.current?.querySelector('button')?.focus()}
           }} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setMenu('')}}>
@@ -308,11 +310,13 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           </div>
         </div>
         <div className={css.meta}>
+          {story.standalone ? <small>Losse export</small> : <>
           <button className={css.status} data-status={story.status?.startsWith('Working on')?'Working on':story.status}
             title="Open item om de status te wijzigen" onClick={()=>open(story)}>
             {story.status?.startsWith('Working on')?'Working on':story.status || (story.done?'Done':'Geen status')}
           </button>
           <small>{getBoardConfig(story.board)?.name || story.board}</small>
+          </>}
           {story.attached>0 && <small>{id?'Export':'Gekoppeld'} {new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}</small>}
         </div>
       </div> : <h2>Studio stories</h2>}

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
 import { supabaseAdmin } from './supabaseAdmin'
 import { folderVersions, recentExports } from './dropboxStoriesClient'
 import { storyLifetime, exportStories, type ExportFile, type StudioProject } from './renderStories'
@@ -124,7 +124,15 @@ async function load(c:Connection){
     }
   }))
   if(!succeeded)throw Error('folders')
-  return files
+  const since=c.automaticSince
+  if(!since)return files
+  // Do not leak new unmatched filenames through the older manual feed,
+  // versions or id-only stream endpoints. Approved extras travel via discover.
+  const incoming=files.filter(f=>Date.parse(f.server_modified)>=since)
+  if(!incoming.length)return files
+  const matches=new Map(exportStories(incoming,await plannerProjects()).map(s=>[s.fileId,JSON.stringify([s.board,s.itemId])]))
+  return files.filter(f=>Date.parse(f.server_modified)<since || matches.has(f.id))
+    .map(f=>({...f,matchedProject:matches.get(f.id)}))
 }
 export async function catalog(c:Connection){
   if(!cached || cached.revision!==c.revision || cached.until<Date.now()){
@@ -147,7 +155,7 @@ function eligible(c:Connection,f:ExportFile){
   const dir=folderOf(f.path_display)
   // automaticSince records opt-in; newly discovered folders use the same rolling window as Home.
   return !!c.automaticSince && Date.parse(f.server_modified)>=Date.now()-storyLifetime
-    && allowed(f,[dir]) && !c.folders.includes(dir) && !excluded.test(f.path_display)
+    && allowed(f,[dir]) && !excluded.test(f.path_display)
     && (c.allDropbox || roots(c).some(root=>dir.startsWith(root+'/')))
     && /^\/[^/]+\/(?:[^/]+\/)*(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)(?:\/[^/]+)*$/i.test(dir)
 }
@@ -156,20 +164,62 @@ async function scan(c:Connection){
   const [files,projects]=await Promise.all([recentExports(token,AbortSignal.timeout(40000)),plannerProjects()])
   const candidates=files.filter(f=>eligible(c,f))
   const matches=new Map(exportStories(candidates,projects).map(s=>[s.fileId,JSON.stringify([s.board,s.itemId])]))
-  return candidates.filter(f=>matches.has(f.id)).map(f=>playable(c,{...f,matchedProject:matches.get(f.id)}))
+  const matched=candidates.filter(f=>matches.has(f.id) && !c.folders.includes(folderOf(f.path_display)))
+    .map(f=>playable(c,{...f,matchedProject:matches.get(f.id)}))
+  const unmatched=candidates.filter(f=>!matches.has(f.id) && f.rev && Date.parse(f.server_modified)>=c.automaticSince!)
+    .sort((a,b)=>Date.parse(b.server_modified)-Date.parse(a.server_modified))
+  return {matched,unmatched}
 }
 export function playable(c:Connection,file:ExportFile){
   return {...file,proof:seal({file,revision:c.revision,expires:Date.now()+3600000},'export')}
 }
 let discovery:{revision:string;until:number;files:ReturnType<typeof scan>}|undefined
-export async function discover(c:Connection){
-  if(!c.automaticSince)return []
+async function scanned(c:Connection){
+  if(!c.automaticSince)return {matched:[],unmatched:[]}
   if(!discovery || discovery.revision!==c.revision || discovery.until<=Date.now()){
     const files=scan(c)
     discovery={revision:c.revision,until:Date.now()+240000,files}
     files.catch(()=>{if(discovery?.files===files)discovery=undefined})
   }
   return discovery.files
+}
+
+// Keep decisions separate from the Dropbox credentials. A marker authorizes
+// exactly one revision at one path, never a folder or a future replacement.
+function marker(c:Connection,f:ExportFile,action:'review'|'show'|'skip'){
+  return createHmac('sha256',key()).update(JSON.stringify([action,c.revision,f.id,f.rev,f.path_display,f.server_modified])).digest('hex')
+}
+async function decisions(c:Connection){
+  const names=new Set<string>()
+  for(let offset=0;;offset+=500){
+    const {data,error}=await supabaseAdmin!.storage.from(bucket).list('reviews/'+c.revision,
+      {limit:500,offset,sortBy:{column:'name',order:'asc'}})
+    if(error)throw error
+    for(const entry of data)names.add(entry.name)
+    if(data.length<500)return names
+  }
+}
+export async function discover(c:Connection){
+  const {matched,unmatched}=await scanned(c)
+  if(!unmatched.length)return matched
+  const seen=await decisions(c).catch(()=>new Set<string>())
+  return [...matched,...unmatched.filter(f=>seen.has(marker(c,f,'show')) && !seen.has(marker(c,f,'skip')))
+    .map(f=>playable(c,{...f,standalone:true}))]
+}
+export async function reviewExports(c:Connection,choice?:{key:string;show:boolean}){
+  const {unmatched}=await scanned(c)
+  const seen=await decisions(c)
+  const pending=unmatched.filter(f=>!seen.has(marker(c,f,'show')) && !seen.has(marker(c,f,'skip')))
+  if(choice){
+    const f=pending.find(file=>marker(c,file,'review')===choice.key)
+    if(!f || !eligible(c,f))return null
+    const name=marker(c,f,choice.show?'show':'skip')
+    const {error}=await supabaseAdmin!.storage.from(bucket).upload('reviews/'+c.revision+'/'+name,
+      Buffer.from('1'),{upsert:false,contentType:'application/octet-stream'})
+    if(error)throw error
+  }
+  return pending.map(f=>({key:marker(c,f,'review'),name:f.name,path:f.path_display,modified:f.server_modified}))
+    .filter(row=>row.key!==choice?.key)
 }
 export function verified(c:Connection,id:string,proof:string){
   try{
@@ -187,6 +237,8 @@ export async function temporaryLink(c:Connection,file:ExportFile,signal:AbortSig
   if(!r.ok)throw Error('preview')
   const {metadata,link}=await r.json()
   if(metadata?.id!==id || metadata.path_display!==file.path_display || !link ||
+    (file.rev && metadata.rev!==file.rev) ||
+    (file.standalone && (!file.rev || metadata.rev!==file.rev || !eligible(c,metadata))) ||
     !(allowed(metadata,c.folders) || (metadata.server_modified===file.server_modified && eligible(c,metadata))))throw Error('moved')
   return link as string
 }

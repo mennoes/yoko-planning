@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { accountAccessAdmin } from '@/lib/accountAccess'
+import { reviewExports } from '@/lib/studioDropbox'
 import { activate, playable, automatic, discover, roots, verified, catalog, folderOf, prepare, readConnection, saveConnection, temporaryLink } from '@/lib/studioDropbox'
 import { renderFamily, storyLifetime } from '@/lib/renderStories'
 
@@ -35,6 +36,13 @@ export async function POST(req:Request){
     const c=await readConnection()
     if(body.action==='status')return json({admin,connected:!!c,allDropbox:!!c?.allDropbox,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
     if(!c)return json({error:'unlinked'},409)
+    if(body.action==='review' || body.action==='decide'){
+      if(!admin || !user.email_confirmed_at || user.email?.toLowerCase()!=='menno@studioyoko.nl')return json({},403)
+      const decide=body.action==='decide'
+      if(decide && (typeof body.key!=='string' || typeof body.show!=='boolean'))return json({},400)
+      const pending=await reviewExports(c,decide?{key:body.key,show:body.show}:undefined)
+      return pending?json({pending}):json({},409)
+    }
     if(body.action==='automatic'){
       if(!admin)return json({},403)
       if(typeof body.enabled!=='boolean')return json({},400)

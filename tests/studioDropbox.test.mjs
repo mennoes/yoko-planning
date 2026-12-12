@@ -8,22 +8,26 @@ import ts from 'typescript'
 function app(){
   const env={STUDIO_STORIES_KEY:crypto.randomBytes(32).toString('hex'),NEXT_PUBLIC_DROPBOX_STORIES_APP_KEY:'app'}
   const folder='/Studio/Project/Exports'
-  const video={id:'id:one',path_display:folder+'/Clip v2.mp4',name:'Clip v2.mp4',server_modified:new Date().toISOString()}
+  const video={id:'id:one',path_display:folder+'/Clip v2.mp4',name:'Clip v2.mp4',server_modified:new Date(Date.now()-10000).toISOString()}
   // Already in Dropbox before automatic discovery was enabled.
   const fresh={...video,id:'id:fresh',path_display:'/Studio/Nieuw avontuur/03 Exports/'+video.name,server_modified:new Date(Date.now()-86400000).toISOString()}
   let stored, moved=false
+  const markers=new Set()
+  const loose={...fresh,id:'loose',rev:'a',path_display:folder+'/Other.mp4',name:'Other.mp4',server_modified:new Date(Date.now()+5000).toISOString()}
+  let replacement=false, newUpload=false
   const db={
-    auth:{getUser:async id=>({data:{user:id==='bad'?null:{id,app_metadata:{team_role:'team',accounts_access:true,accounts_admin:id==='admin'}}}})},
+    auth:{getUser:async id=>({data:{user:id==='bad'?null:{id,email:id==='admin'?'menno@studioyoko.nl':'other@example.org',email_confirmed_at:'confirmed',app_metadata:{team_role:'team',accounts_access:true,accounts_admin:['admin','anotherAdmin'].includes(id)}}}})},
     from:()=>({select(){return this},eq(){return this},is(){return this},order(){return this},
       range(){return {data:[{id:'p',board_id:'b',name:'Nieuw avontuur'}]}},maybeSingle(){return {data:{user_id:'ok'}}}}),
     storage:{listBuckets:async()=>({data:[]}),createBucket:async()=>({}),from:()=>({
-      upload:async(_,data)=>{stored=data;return {}},download:async()=>stored?{data:new Blob([stored])}:{error:true},
+      list:async prefix=>({data:[...markers].filter(k=>k.startsWith(prefix+'/')).map(k=>({name:k.split('/').pop()}))}),
+      upload:async(path,data)=>{if(path.startsWith('reviews/'))markers.add(path);else stored=data;return {}},download:async()=>stored?{data:new Blob([stored])}:{error:true},
       remove:async()=>{stored=null;return {}}
     })}
   }
   const modules={'node:crypto':crypto,supabaseAdmin:{supabaseAdmin:db},dropboxStoriesClient:{
-    recentExports:async()=>[fresh,{...fresh,id:'old',server_modified:'2020-01-01'},...['/Other/Nieuw avontuur/Exports','/Studio/Nieuw avontuur/Archief/Exports','/Studio/Onbekend/Exports','/Studio/Nieuw avontuur/Private/Exports','/Studio/Nieuw avontuur/Bron'].map(path=>({...fresh,id:path,path_display:path+'/'+video.name}))],
-    folderVersions:async()=>[video,{...video,id:'expired',name:'Clip v1.mp4',path_display:folder+'/Clip v1.mp4',
+    recentExports:async()=>[fresh,loose,{...loose,id:'private',path_display:'/Studio/Private/Exports/'+video.name},{...loose,id:'before',server_modified:fresh.server_modified},{...fresh,id:'old',server_modified:'2020-01-01'},...['/Other/Nieuw avontuur/Exports','/Studio/Nieuw avontuur/Archief/Exports','/Studio/Onbekend/Exports','/Studio/Nieuw avontuur/Private/Exports','/Studio/Nieuw avontuur/Bron'].map(path=>({...fresh,id:path,path_display:path+'/'+video.name}))],
+    folderVersions:async()=>[video,...(newUpload?[loose]:[]),{...video,id:'expired',name:'Clip v1.mp4',path_display:folder+'/Clip v1.mp4',
       server_modified:new Date(Date.now()-31*86400000).toISOString()},{...video,id:'other',path_display:'/Private/Exports/'+video.name}]
   }}
   function load(name,file){
@@ -32,7 +36,7 @@ function app(){
     const exports={}
     runInNewContext(js,{exports,process:{env},Buffer,require:n=>modules[n.split('/').pop()],URLSearchParams,Response,AbortSignal,
       fetch:async (url,options)=>Response.json(url.endsWith('/token')?{access_token:'access',expires_in:3600}:
-        {metadata:moved?{...video,id:JSON.parse(options.body).path,path_display:'/Private/'+video.name}:JSON.parse(options.body).path===fresh.id?fresh:video,link:'https://example.test/clip'})})
+        {metadata:moved?{...video,id:JSON.parse(options.body).path,path_display:'/Private/'+video.name}:JSON.parse(options.body).path===loose.id?{...loose,rev:replacement?'b':'a'}:JSON.parse(options.body).path===fresh.id?fresh:video,link:'https://example.test/clip'})})
     modules[name]=exports
     return exports
   }
@@ -43,8 +47,38 @@ function app(){
   const request=(id,action,params={})=>POST(new Request('https://example.test/api/studio-stories',{method:'POST',
     headers:id?{authorization:'Bearer '+id}:{},body:JSON.stringify({action,...params})}))
   const pending={actor:'admin',expires:Date.now()+60000,refresh:'private-refresh-secret',folders:[folder],revision:'rev'}
-  return {request,folder,ticket:server.seal(pending,'pending'),stored:()=>stored,move:()=>{moved=true}}
+  return {request,folder,ticket:server.seal(pending,'pending'),stored:()=>stored,move:()=>{moved=true},replace:()=>{replacement=true},incoming:()=>{newUpload=true}}
 }
+for(const show of [true,false])test('private review of a new unmatched revision: '+(show?'approve':'skip'),async()=>{
+  const {request,folder,ticket,replace,incoming}=app()
+  await request('admin','activate',{ticket,folders:[folder]})
+  incoming()
+  await request('admin','automatic',{enabled:true})
+  const list=async()=> (await (await request('phone','discover')).json()).files
+  const review=async()=> (await (await request('admin','review')).json()).pending
+  const pending=await review()
+  assert.equal(pending.length,1)
+  assert.match(pending[0].path,/Other.mp4/)
+  assert.equal((await request('phone','stream',{id:'loose'})).status,404)
+  assert.deepEqual((await (await request('phone','feed')).json()).files.map(f=>f.id),['id:one'])
+  const key=pending[0].key
+  for(const user of ['phone','anotherAdmin']){
+    assert.equal((await request(user,'review')).status,403)
+    assert.equal((await request(user,'decide',{key,show:true})).status,403)
+  }
+  assert.equal((await request('admin','decide',{key:'fake',show:true})).status,409)
+  assert.equal((await list()).some(f=>f.id==='loose'),false)
+  assert.equal((await request('admin','decide',{key,show})).status,200)
+  assert.deepEqual(await review(),[])
+  const file=(await list()).find(f=>f.id==='loose')
+  assert.equal(!!file,show)
+  if(show){
+    assert.equal(file.standalone,true)
+    assert.equal((await request('phone','stream',file)).status,200)
+    replace()
+    assert.notEqual((await request('phone','stream',file)).status,200)
+  }
+})
 test('admin consent is required; two planner logins can play only approved exports without Dropbox login',async()=>{
   const {request,folder,ticket,stored,move}=app()
   const selection={ticket,folders:[folder]}

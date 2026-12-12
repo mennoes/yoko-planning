@@ -1,11 +1,15 @@
 import type { BoardGroup } from './boards'
 
 export type RenderStory = {
-  key: string; board: string; itemId: string; subId?: string; project: string; title: string
+  key: string; board: string; itemId: string; subId?: string; project: string; title: string; standalone?:boolean
   owners: string[]; done: boolean; status?: string; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string; widescreen?: boolean
 }
 
-export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; matchedProject?:string; dimensions?: {width:number; height:number} }
+export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; rev?:string; standalone?:boolean; matchedProject?:string; dimensions?: {width:number; height:number} }
+
+export function dropboxPath(path:string){
+  return 'https://www.dropbox.com/home'+path.split('/').map(encodeURIComponent).join('/')
+}
 
 // The nearest explicit format wins: a filename overrides its parent folder.
 function widescreen(path:string, dimensions?:ExportFile['dimensions']){
@@ -64,6 +68,12 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     if(parts.some(s => /^(?:old|oud|archive|archief|cache|autosave|proxies)$/i.test(s)))continue
     const kind = /\.(mp4|mov|webm|m4v)$/i.test(file.name) ? 'video' : /\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ? 'image' : null
     if (!kind || !Number.isFinite(Date.parse(file.server_modified))) continue
+    if(file.standalone){
+      result.push({board:'studio-exports',itemId:file.id,project:file.name.replace(/\.[^.]+$/,''),
+        standalone:true,owners:[],done:false,key:file.id,fileId:file.id,title:file.name,kind,preview:'',
+        attached:Date.parse(file.server_modified),link:dropboxPath(file.path_display)})
+      continue
+    }
     const boundary=parts.findIndex(p=>/^(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)$/i.test(p))
     if(boundary<1 || boundary===parts.length-1)continue
     const path=parts.slice(0,boundary)
