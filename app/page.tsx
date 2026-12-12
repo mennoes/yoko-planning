@@ -1438,7 +1438,7 @@ export default function HomePage() {
         sections={teamSections} statusFor={statusFor} />
     })(),
     deadlines: (
-      <div style={card}>
+      <div style={{ ...card, containerType: 'inline-size' }}>
         <div style={cardHeader}>
           <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}><IconClock size={isMobile ? 17 : 15} />Deadlines deze week</h2>
         </div>
@@ -1457,11 +1457,11 @@ export default function HomePage() {
               <button type="button" key={`${board}-${item.id}`}
                 onClick={() => openHomeItem(board, item.id)}
                 title={`Open '${item.name}' op Home`}
-                style={{ width: '100%', border: 0, background: 'transparent', fontFamily: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 9, padding: '6px 18px', textDecoration: 'none', textAlign: 'left' }}
+                style={{ width: '100%', border: 0, background: 'transparent', fontFamily: 'inherit', cursor: 'pointer', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 9, padding: '6px 18px', textDecoration: 'none', textAlign: 'left' }}
                 onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
                 onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: BOARD_COLORS[board] ?? 'var(--accent)', flexShrink: 0 }} />
-                <span style={{ flex: 1, fontSize: 13, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
+                <span style={{ flex: '1 0 90px', fontSize: 13, color: 'var(--text-primary)', overflowWrap: 'anywhere' }}>{item.name}</span>
                 <div style={{ display: 'flex', flexShrink: 0 }}>
                   {owners.map((id, i) => (
                     <span key={id} style={{ marginLeft: i === 0 ? 0 : -6 }}>
@@ -1511,9 +1511,9 @@ export default function HomePage() {
           {overloaded.length === 0 ? (
             <p style={{ padding: '10px 18px', fontSize: 13, color: 'var(--text-muted)', margin: 0, fontStyle: 'italic' }}>Iedereen onder cap deze week 👌</p>
           ) : overloaded.map(o => (
-            <div key={o.member.id} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '6px 18px' }}>
+            <div key={o.member.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 9, padding: '6px 18px' }}>
               <UserAvatar memberId={o.member.id} size={22} />
-              <Link href={`/profile/${o.member.id}`} style={{ flex: 1, fontSize: 13, color: 'var(--text-primary)', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <Link href={`/profile/${o.member.id}`} style={{ flex: '1 0 64px', fontSize: 13, color: 'var(--text-primary)', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {o.member.name}
               </Link>
               <div className={storyCss.loadBar} style={{ flex: 1, height: 5, background: 'var(--border)', borderRadius: 3, overflow: 'hidden' }}>
@@ -1554,6 +1554,12 @@ export default function HomePage() {
     ),
   }
 
+  const weekCards = <div className={storyCss.weekCards}>
+    {sectionOrder.includes('deadlines') && sections.deadlines}
+    {sectionOrder.includes('overload') && sections.overload}
+  </div>
+  const pairWeeks = !editOrder && sectionOrder.includes('deadlines') &&
+    sectionOrder.indexOf('overload') === sectionOrder.indexOf('deadlines') + 1
   const storyCard = memberId && <RenderStories key={memberId} viewer={memberId} {...studioFeed} open={s => setHomeDetail({ boardId: s.board, parentItemId: s.itemId, subitemId: s.subId })} />
   return (
     <div style={{ maxWidth: 1680, marginInline:'auto', padding: isMobile ? '16px 16px 60px' : '40px clamp(20px, 2.5vw, 44px) 100px' }}>
@@ -1708,16 +1714,13 @@ export default function HomePage() {
       </div>
       <div className={storyCss.stack}>
       {storyCard}
-      {!isMobile && <div className={storyCss.weekCards}>
-        {sectionOrder.includes('deadlines') && sections.deadlines}
-        {sectionOrder.includes('overload') && sections.overload}
-      </div>}
+      {!isMobile && weekCards}
       {!isMobile && sectionOrder.includes('team') && sections.team}
       </div>
       </div>
       {isMobile && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {sectionOrder.filter(id => id !== 'taken').map((id, i, visible) => (
+          {sectionOrder.filter(id => id !== 'taken' && !(pairWeeks && id === 'overload')).map((id, i, visible) => (
             <div key={id}>
               {editOrder && (
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginBottom: 6 }}>
@@ -1727,7 +1730,7 @@ export default function HomePage() {
                     style={reorderBtn(i === visible.length - 1)}>↓</button>
                 </div>
               )}
-              {sections[id]}
+              {pairWeeks && id === 'deadlines' ? weekCards : sections[id]}
             </div>
           ))}
         </div>
