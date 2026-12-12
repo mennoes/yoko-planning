@@ -28,6 +28,8 @@ test('Home refreshes on release only after a deliberate downward pull at the top
     await main.evaluate(el=>{el.scrollTop=300})
     await drag(0,120)
     assert.equal(await ready.isVisible(),false)
+    // Let the scroll settle before releasing, so Chromium doesn't start a fling.
+    await page.waitForTimeout(200)
     await touch('touchEnd')
     await main.evaluate(el=>{el.scrollTop=0})
     await drag(0,125)
