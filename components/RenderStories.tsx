@@ -230,6 +230,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     if (row && current) row.scrollLeft = current.offsetLeft + (current.offsetWidth-row.clientWidth)/2
   },[storyKey,post?.renders.length])
   const projectRail=useRef<HTMLDivElement>(null)
+  const swipe=useRef<{x:number;y:number}|null>(null)
   const choices=posts.length ? posts.map(p=>({key:p.key,name:p.renders[0].project}))
     : fallback ? working.map(p=>({key:JSON.stringify([p.board,p.itemId]),name:p.project})) : []
   const activeIndex=post ? i : j
@@ -251,6 +252,28 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     if(target.key===activeKey && n===0 && !version)return
     setVersion('')
     setActionError('');setMenu('');selectClip('');select(target.key)
+  }
+  // The filmstrip moves one render at a time. Swipe the title or team row
+  // to jump a whole project, even in the middle of a long series.
+  const projectSwipe={
+    onTouchStart(e:React.TouchEvent){
+      const t=e.touches[0]
+      swipe.current=e.touches.length===1 && choices.length>1 &&
+        !(e.target as Element).closest('textarea,form,[role="group"]')
+        ? {x:t.clientX,y:t.clientY}:null
+    },
+    onTouchCancel(){swipe.current=null},
+    onTouchEnd(e:React.TouchEvent){
+      const start=swipe.current
+      swipe.current=null
+      const t=e.changedTouches[0]
+      if(!start || !t)return
+      const dx=t.clientX-start.x
+      if(Math.abs(dx)>=32 && Math.abs(dx)>1.5*Math.abs(t.clientY-start.y)){
+        if(e.cancelable)e.preventDefault()
+        chooseProject(activeIndex+(dx<0?1:-1))
+      }
+    },
   }
   function projectArrow(delta:number){
     return <button aria-label={delta<0?'Vorig project':'Volgend project'} onClick={()=>chooseProject(activeIndex+delta)}>
@@ -312,7 +335,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       </div>
       {projectArrow(1)}
     </div>}
-    <header>
+    <header {...projectSwipe}>
       {story ? <div className={css.heading} aria-live="polite">
         <div className={css.titleRow}>
           {story.standalone ? <strong className={css.project} style={{cursor:'default'}}>{story.project}</strong> :
@@ -323,6 +346,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
             <button className={css.file} title={story.title} aria-label={'Versies: '+story.title} aria-expanded={menuOpen}
               onClick={()=>{setLookup('');setMenu(menuOpen?'':story.key)}}>{shortRenderLabel(story.title)}</button>
             {menuOpen && <div className={css.versions} role="group" aria-label="Versies en renders">
+              <small>{story.standalone?'Losse export':getBoardConfig(story.board)?.name || story.board}
+                {story.attached>0 && ' · '+(id?'Export':'Gekoppeld')+' '+new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}</small>
               {options.map(r=><button key={r.key} aria-current={r===story} onClick={()=>{
                 setMenu('');select(post.key);selectClip(latest.key);setVersion(r===latest?'':r.key);picker.current?.querySelector('button')?.focus()
               }}>{r===story?'✓ ':''}{r.title}</button>)}
@@ -333,16 +358,10 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           {admin && token && story.kind==='video' && <button className={css.hideVideo} type="button" disabled={hiding}
             aria-label="Video uit stories halen" title="Video uit stories halen" onClick={removeVideo}>×</button>}
         </div>
-        <div className={css.meta}>
-          {story.standalone ? <small>Losse export</small> : <>
-          <button className={css.status} data-status={story.status?.startsWith('Working on')?'Working on':story.status}
-            title="Open item om de status te wijzigen" onClick={()=>open(story)}>
+        {!story.standalone && <button className={css.status} data-status={story.status?.startsWith('Working on')?'Working on':story.status || (story.done?'Done':'')}
+            title={(story.status || (story.done?'Done':'Geen status'))+' · Open item om de status te wijzigen'} onClick={()=>open(story)}>
             {story.status?.startsWith('Working on')?'Working on':story.status || (story.done?'Done':'Geen status')}
-          </button>
-          <small>{getBoardConfig(story.board)?.name || story.board}</small>
-          </>}
-          {story.attached>0 && <small>{id?'Export':'Gekoppeld'} {new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}</small>}
-        </div>
+          </button>}
       </div> : <h2>Studio stories</h2>}
 
     </header>
@@ -394,8 +413,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
             title={render.title} onClick={()=>moveClip(index-n)} />)}
         </div>
       </div>}
-      <div className={css.caption} aria-live="polite">
-        {names && <div className={css.people}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
+      <div className={css.caption} aria-live="polite" {...projectSwipe}>
+        {names && <div className={css.people} title={names}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
         <div className={css.actions}>
           <button disabled={sending || applause.includes(viewer)} aria-label={'Applaus voor ' + story.project}
             title={applause.map(id=>allMembers.find(m=>m.id===id)?.name || id).join(', ') || 'Geef het team applaus'}
@@ -403,9 +422,12 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
               try { await applaudPost(context,viewer,allMembers.find(m=>m.id===viewer)?.name || viewer) }
               catch { setActionError('Je applaus is niet opgeslagen. Probeer het opnieuw.') }
               finally { setSending(false) }
-            }}>👏 {applause.length || 'Applaus'}</button>
-          <button aria-expanded={showFeedback} onClick={()=>setExpanded(showFeedback?'':feedbackKey)}>Feedback{feedback.length ? ' · '+feedback.length : ''}</button>
-          <button onClick={makeSocial}>Maak social ↗</button>
+            }}>👏 {applause.length || null}</button>
+          <button title="Feedback" aria-label={feedback.length?'Feedback · '+feedback.length:'Feedback'} aria-expanded={showFeedback} onClick={()=>setExpanded(showFeedback?'':feedbackKey)}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z"/></svg>
+            {feedback.length || null}
+          </button>
+          <button aria-label="Maak social" title="Maak social" onClick={makeSocial}>Social ↗</button>
         </div>
         {showFeedback && <div className={css.feedback}>
           <form onSubmit={async e=>{
