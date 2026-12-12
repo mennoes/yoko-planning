@@ -4,6 +4,7 @@ import { useTeam } from './TeamContext'
 import { UserAvatar } from './UserAvatar'
 import { folderVersions, recentExports, renderToken, streamUrl } from '@/lib/dropboxStoriesClient'
 import { studio } from '@/lib/studioClient'
+import { scheduleStories } from '@/lib/storySchedule'
 import { supabase } from '@/lib/supabase'
 import { exportStories, storyCarousel, videoKey, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
@@ -50,8 +51,20 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   },[])
   const [admin,setAdmin]=useState(false)
   const manualProofs=useRef(new Map<string,string>())
-  const cache=useMemo(()=>token ? storyPreviewCache(async(key,signal)=>supabase
-    ? (await studio('stream',{id:key,proof:proofs.current.get(key)??manualProofs.current.get(key)},signal)).link : streamUrl(token,key,signal)) : null,[token,reload])
+  const cache=useMemo(()=>token ? storyPreviewCache(async(key,signal)=>{
+    if(!supabase)return streamUrl(token,key,signal)
+    const automatic=proofs.current.has(key)
+    const proof=proofs.current.get(key)??manualProofs.current.get(key)
+    try{return (await studio('stream',{id:key,proof},signal)).link}
+    catch(error){
+      if(!(error instanceof Error) || error.message!=='missing' || !proof || signal.aborted)throw error
+      // Playback proofs last one hour. Re-authorize from the shared snapshot.
+      const {files}=await studio(automatic?'discover':'feed',{},signal)
+      const fresh=files.find(f=>f.id===key)
+      if(!fresh)throw error
+      return (await studio('stream',{id:key,proof:fresh.proof},signal)).link
+    }
+  }) : null,[token,reload])
   useEffect(()=>()=>cache?.clear(),[cache])
   useEffect(() => {
     if(!supabase){setToken(renderToken(viewer));setChecked(true);return}
@@ -75,10 +88,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         setStatusError(false)
       }catch{if(!ac.signal.aborted)setStatusError(true)}
     }
-    void check()
-    const timer=setInterval(check,300000)
-    document.addEventListener('visibilitychange',check)
-    return ()=>{ac.abort();clearInterval(timer);document.removeEventListener('visibilitychange',check)}
+    const stop=scheduleStories(check)
+    return ()=>{ac.abort();stop()}
   }, [viewer,reload])
   const feedSession=supabase ? viewer : token
   useEffect(() => {
@@ -103,10 +114,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         else setFeedError(true)
       } finally { running = false }
     }
-    void update()
-    const timer = window.setInterval(update, 5 * 60000)
-    document.addEventListener('visibilitychange', update)
-    return () => { ac.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', update) }
+    const stop=scheduleStories(update)
+    return () => { ac.abort(); stop() }
   }, [feedSession, reload])
   useEffect(()=>{
     if(!token || !automatic)return
@@ -124,11 +133,9 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       }catch{if(!ac.signal.aborted)setScanError(true)}
       finally{running=false}
     }
-    void update()
-    const timer=setInterval(update,300000)
+    const stop=scheduleStories(update)
     window.addEventListener('studio-export-approved',update)
-    document.addEventListener('visibilitychange',update)
-    return ()=>{ac.abort();clearInterval(timer);document.removeEventListener('visibilitychange',update);window.removeEventListener('studio-export-approved',update)}
+    return ()=>{ac.abort();stop();window.removeEventListener('studio-export-approved',update)}
   },[token,automatic,reload])
   const [menu,setMenu]=useState('')
   const [lookup,setLookup]=useState('')

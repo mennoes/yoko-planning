@@ -7,6 +7,7 @@ import { useProfile } from './ProfileContext'
 import { useTeamPhotos } from './TeamPhotosContext'
 import { IconBell } from './Icon'
 import { studio, type ExportReview } from '@/lib/studioClient'
+import { scheduleStories } from '@/lib/storySchedule'
 import { dropboxPath } from '@/lib/renderStories'
 import { supabase } from '@/lib/supabase'
 import teamData from '@/data/team.json'
@@ -71,10 +72,8 @@ export function NotificationBell({ label }: { label?: string } = {}) {
         }
       }
     }
-    void refresh()
-    const timer=setInterval(refresh,300000)
-    document.addEventListener('visibilitychange',refresh)
-    return ()=>{ac.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh)}
+    const stop=scheduleStories(refresh)
+    return ()=>{ac.abort();stop()}
   },[memberId])
   async function decide(show:boolean){
     if(!currentReview || saving)return

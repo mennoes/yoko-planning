@@ -9,6 +9,6 @@ export async function studio<K extends keyof StudioResult>(action:K, args:Record
   if(!token)throw Error('login')
   const response=await fetch('/api/studio-stories',{method:'POST',signal,cache:'no-store',
     headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...args,action})})
-  if(!response.ok)throw Error(response.status===409?'unlinked':'unavailable')
+  if(!response.ok)throw Error(response.status===409?'unlinked':action==='stream' && response.status===404?'missing':'unavailable')
   return response.json()
 }

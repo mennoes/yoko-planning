@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
 import { supabaseAdmin } from './supabaseAdmin'
 import { readMovieDate } from './renderDate'
+import { nextStoryRefresh } from './storySchedule'
 import { folderVersions, recentExports, latestCursor, changesSince, type DropboxChange } from './dropboxStoriesClient'
 import { storyLifetime, exportStories, type ExportFile, type StudioProject } from './renderStories'
 
@@ -141,9 +142,9 @@ async function load(c:Connection){
     .map(f=>({...f,matchedProject:matches.get(f.id)}))
 }
 export async function catalog(c:Connection){
-  if(!cached || cached.revision!==c.revision || cached.until<Date.now()){
+  if(!cached || cached.revision!==c.revision || cached.until<=Date.now()){
     const files=load(c)
-    cached={revision:c.revision,until:Date.now()+120000,files}
+    cached={revision:c.revision,until:Math.min(nextStoryRefresh(),Date.now()+120000),files}
     files.catch(()=>{if(cached?.files===files)cached=undefined})
   }
   return cached.files
@@ -165,7 +166,7 @@ function eligible(c:Connection,f:ExportFile){
     && (c.allDropbox || roots(c).some(root=>dir.startsWith(root+'/')))
     && /^\/[^/]+\/(?:[^/]+\/)*(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)(?:\/[^/]+)*$/i.test(dir)
 }
-type Index = {cursors:string[];files:ExportFile[]}
+type Index = {cursors:string[];files:ExportFile[];refreshAt?:number}
 function retain(c:Connection,f:ExportFile){
   return Date.parse(f.server_modified)>=Date.now()-storyLifetime && (allowed(f,c.folders)||eligible(c,f))
 }
@@ -185,7 +186,7 @@ function applyChange(c:Connection,files:Map<string,ExportFile>,entry:DropboxChan
 }
 
 async function refreshIndex(c:Connection){
-  const token=await getAccess(c)
+  const refreshAt=nextStoryRefresh()
   const signal=AbortSignal.timeout(45000)
   const store=supabaseAdmin!.storage.from(bucket)
   const path='recent-exports.bin'
@@ -196,6 +197,9 @@ async function refreshIndex(c:Connection){
     const {data}=await store.download(path)
     if(data)state=unseal<Index>(await data.text(),purpose)
   }catch{ /* Different connection or unavailable cache: bootstrap again. */ }
+  const current=(index:Index)=>index.files.filter(f=>retain(c,f) && (!f.renderedAt || Date.parse(f.renderedAt)>=Date.now()-storyLifetime))
+  if(state?.refreshAt===refreshAt)return current(state)
+  const token=await getAccess(c)
   async function seed(){
     // Take the cursor first so changes during the initial listing are replayed.
     const cursors=await Promise.all(scopes.map(root=>latestCursor(token,root,!!c.automaticSince,signal))).catch(()=>[])
@@ -239,17 +243,18 @@ async function refreshIndex(c:Connection){
     }
   }))
   // Persist the filtered metadata and cursors together, never a partial page.
+  next.refreshAt=refreshAt
   if(next.cursors.length && JSON.stringify(next)!==JSON.stringify(state)){
     const {error}=await store.upload(path,Buffer.from(seal(next,purpose)),{upsert:true,contentType:'application/octet-stream',cacheControl:'0'})
     if(error)console.warn('Dropbox Stories: controlepunt niet opgeslagen')
   }
-  return next.files.filter(f=>!f.renderedAt || Date.parse(f.renderedAt)>=Date.now()-storyLifetime)
+  return current(next)
 }
 let indexCache:{revision:string;until:number;files:Promise<ExportFile[]>}|undefined
 function indexed(c:Connection){
   if(!indexCache || indexCache.revision!==c.revision || indexCache.until<=Date.now()){
     const files=refreshIndex(c)
-    indexCache={revision:c.revision,until:Date.now()+120000,files}
+    indexCache={revision:c.revision,until:Math.min(nextStoryRefresh(),Date.now()+120000),files}
     files.catch(()=>{if(indexCache?.files===files)indexCache=undefined})
   }
   return indexCache.files
@@ -273,7 +278,7 @@ async function scanned(c:Connection){
   if(!c.automaticSince)return {matched:[],unmatched:[]}
   if(!discovery || discovery.revision!==c.revision || discovery.until<=Date.now()){
     const files=scan(c)
-    discovery={revision:c.revision,until:Date.now()+240000,files}
+    discovery={revision:c.revision,until:Math.min(nextStoryRefresh(),Date.now()+240000),files}
     files.catch(()=>{if(discovery?.files===files)discovery=undefined})
   }
   return discovery.files

@@ -4,6 +4,17 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import crypto from 'node:crypto'
 import ts from 'typescript'
+import {nextStoryRefresh} from '../lib/storySchedule.ts'
+
+test('three daily Amsterdam checks, including both daylight-saving changes',()=>{
+  for(const [now,next] of [
+    ['2026-12-12T07:59:59Z','2026-12-12T08:00:00Z'],
+    ['2026-12-12T08:00:00Z','2026-12-12T12:00:00Z'],
+    ['2026-12-12T12:00:00Z','2026-12-12T16:30:00Z'],
+    ['2026-03-28T16:30:00Z','2026-03-29T07:00:00Z'],
+    ['2026-10-24T15:30:00Z','2026-10-25T08:00:00Z'],
+  ])assert.equal(nextStoryRefresh(Date.parse(now)),Date.parse(next))
+})
 
 function app(){
   const env={STUDIO_STORIES_KEY:crypto.randomBytes(32).toString('hex'),NEXT_PUBLIC_DROPBOX_STORIES_APP_KEY:'app'}
@@ -13,6 +24,7 @@ function app(){
   const fresh={...video,id:'id:fresh',path_display:'/Studio/Nieuw avontuur/03 Exports/'+video.name,server_modified:new Date(Date.now()-86400000).toISOString()}
   let stored, checkpoint, moved=false, listings=0
   const changes=[]
+  let slot=1
   const markers=new Set()
   const loose={...fresh,id:'loose',rev:'a',path_display:folder+'/Other.mp4',name:'Other.mp4',server_modified:new Date(Date.now()+5000).toISOString()}
   let replacement=false, newUpload=false
@@ -44,6 +56,7 @@ function app(){
     modules[name]=exports
     return exports
   }
+  modules.storySchedule={nextStoryRefresh:()=>slot}
   modules.renderDate={readMovieDate:async(_,rev)=>rev==='a'?loose.server_modified:rev==='old'?new Date(Date.now()-180*86400000).toISOString():null}
   load('accountAccess','lib/accountAccess.ts')
   load('renderStories','lib/renderStories.ts')
@@ -52,7 +65,7 @@ function app(){
   const request=(id,action,params={})=>POST(new Request('https://example.test/api/studio-stories',{method:'POST',
     headers:id?{authorization:'Bearer '+id}:{},body:JSON.stringify({action,...params})}))
   const pending={actor:'admin',expires:Date.now()+60000,refresh:'private-refresh-secret',folders:[folder],revision:'rev'}
-  return {changes,listings:()=>listings,checkpoint:()=>checkpoint,restart:()=>load('studioDropbox','lib/studioDropbox.ts'),
+  return {changes,advance:()=>slot++,listings:()=>listings,checkpoint:()=>checkpoint,restart:()=>load('studioDropbox','lib/studioDropbox.ts'),
     request,folder,ticket:server.seal(pending,'pending'),stored:()=>stored,move:()=>{moved=true},replace:()=>{replacement=true},incoming:()=>{newUpload=true}}
 }
 test('a Dropbox update is not a new render: old and undated videos never enter review',async()=>{
@@ -66,6 +79,7 @@ test('a Dropbox update is not a new render: old and undated videos never enter r
     return {'.tag':'file',id:'file:'+rev,name,path_display,path_lower:path_display.toLowerCase(),rev,server_modified:new Date(Date.now()+30000).toISOString()}
   })
   a.changes.push(()=>({cursor:'end',has_more:false,entries}))
+  a.advance()
   const pending=await server.reviewExports(before)
   assert.deepEqual(Array.from(pending,f=>f.name),['a.mp4'])
   assert.notEqual(pending[0].modified,entries[2].server_modified)
@@ -82,20 +96,26 @@ test('cold starts resume the saved cursor, retry incomplete pages and remove mov
   const read=async()=>{const server=a.restart();return server.discover(await server.readConnection())}
   const page=cursor=>{assert.equal(cursor,'start');return {cursor:'second',entries:[file],has_more:true}}
   a.changes.push(page,()=>{throw Error('offline')})
+  await read()
+  assert.equal(a.changes.length,2,'a fresh server reuses the shared snapshot before the next check')
+  a.advance()
   await assert.rejects(read(),/offline/)
   assert.equal(a.checkpoint(),base)
   a.changes.push(page,cursor=>{assert.equal(cursor,'second');return {cursor:'end',entries:[],has_more:false}})
   assert.equal((await read())[0].id,'img')
   assert.equal(a.checkpoint().includes('Nieuw avontuur'),false)
   a.changes.push(cursor=>{assert.equal(cursor,'end');return {cursor:'updated',has_more:false,entries:[{...file,rev:'2'}]}})
+  a.advance()
   assert.deepEqual(Array.from((await read()).filter(f=>f.id==='img'),f=>f.rev),['2'])
   a.changes.push(cursor=>{assert.equal(cursor,'updated');return {cursor:'moved',has_more:false,entries:[
     {'.tag':'deleted',path_lower:'/studio/nieuw avontuur/exports'},
     {...file,path_display:'/Private/Exports/'+file.name,path_lower:'/private/exports/'+file.name.toLowerCase()},
   ]}})
+  a.advance()
   assert.equal((await read()).some(f=>f.id==='img'),false)
   assert.equal(a.listings(),initial)
   a.changes.push(()=>{throw Error('cursor-reset')})
+  a.advance()
   assert.ok((await read()).some(f=>f.id==='id:fresh'))
   assert.equal(a.listings(),initial+1)
 })
