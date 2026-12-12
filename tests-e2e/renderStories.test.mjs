@@ -177,6 +177,14 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
     await checkLayout()
     const compact=await feed.boundingBox()
     assert.ok(compact.height<370)
+    await page.evaluate(()=>document.documentElement.dataset.theme='dark')
+    const indicators=await nav.evaluate(el=>Array.from(el.querySelectorAll('button'),button=>{
+      const style=getComputedStyle(button,'::before')
+      return [style.backgroundColor,style.width,style.opacity]
+    }))
+    assert.deepEqual(indicators,[['rgb(236, 237, 239)','22px','1'],['rgb(163, 168, 176)','9px','1']])
+    const navBox=await nav.boundingBox()
+    assert.ok(navBox.y+navBox.height<=compact.y+compact.height,'dots visible without expanding Stories')
     await feed.getByRole('button',{name:'Hoger'}).click()
     assert.ok((await feed.boundingBox()).height>compact.height+100)
     await checkNextTitle()
