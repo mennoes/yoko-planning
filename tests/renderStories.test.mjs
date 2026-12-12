@@ -8,16 +8,16 @@ const exports = {}
 runInNewContext(js,{exports,URL})
 const project = {project:'Documentaire: Dolfijnen Marineland', board:'studio', itemId:'a',owners:['m'],done:false}
 const file = {id:'id:test',path_display:'/Documentaire/04 Marineland/03 Exports/client/v01.mp4',name:'v01.mp4',server_modified:'2026-12-10T12:23:44Z'}
-test('16:9 opent eerst binnen het nieuwste project, zonder versies kwijt te raken',()=>{
+test('16:9 opent eerst bij gelijke tijd, zonder versies kwijt te raken',()=>{
   const make=(name,attached,dimensions)=>{
     const [story]=exports.exportStories([{...file,id:name,name,dimensions,path_display:file.path_display.replace('v01.mp4',name)}],[project])
     return {...story,attached}
   }
   for(const name of ['16x9 v2.mp4','16:9 v2.mp4','1920×1080.mp4','16x9/cut.mp4','cut.mp4']){
-    const wide=make(name,2,name==='cut.mp4'?{width:3840,height:2160}:undefined)
+    const wide=make(name,5,name==='cut.mp4'?{width:3840,height:2160}:undefined)
     const portrait=make('16x9/9x16.mp4',5)
     const other={...portrait,itemId:'other',attached:4}
-    const posts=exports.projectPosts([portrait,other,wide,make('16x9 v1.mp4',1),make('16x9.mov',3)])
+    const posts=exports.projectPosts([portrait,other,wide,make('16x9 v1.mp4',1),make('16x9.mov',3)],6)
     assert.equal(posts[0].renders[0],wide)
     assert.equal(posts[0].renders[1],portrait)
     assert.equal(posts[0].renders.length,4)
@@ -44,12 +44,28 @@ test('gekoppelde previews accepteren alleen Dropbox-bestanden en behouden de toe
 
 test('bundelt voor de limiet, niet op titel, en behoudt ook MOV naast de afspeelbare MP4',()=>{
   const [base] = exports.exportStories([file],[project])
-  const renders = Array.from({length:18},(_,i)=>({...base, key:'v'+i,fileId:'id:'+i,title:'v'+i+'.mp4',attached:i}))
+  const renders = Array.from({length:18},(_,i)=>({...base, key:'v'+i,fileId:'id:'+i,title:'v'+i+'.mp4',attached:i+1}))
   const master = {...base,key:'master',fileId:'id:master',title:'master.mov',attached:24}
-  const posts = exports.projectPosts([...renders,master,renders[0],{...renders[0],board:'ander'}])
+  const posts = exports.projectPosts([...renders,master,renders[0],{...renders[0],board:'ander'}],25)
   assert.equal(posts.length,2)
   assert.equal(posts[0].renders.length,19)
-  assert.equal(posts[0].renders[0].title,'v17.mp4')
-  assert.equal(posts[0].renders[1].title,'master.mov')
+  assert.equal(posts[0].renders[0].title,'master.mov')
+  assert.equal(posts[0].renders[1].title,'v17.mp4')
   assert.equal(posts[1].renders[0].board,'ander')
+})
+test('nieuwste eerst, ook bij portret; grens van 30 dagen geldt ook voor gelinkte renders',()=>{
+  const [base]=exports.exportStories([file],[project])
+  const now=Date.now(), cutoff=now-30*86400000
+  const stories=[cutoff-1,cutoff,now,0].map((attached,i)=>({...base,attached,fileId:undefined,preview:String(i),widescreen:i!==2}))
+  const [post]=exports.projectPosts(stories,now)
+  assert.deepEqual(Array.from(post.renders,r=>r.attached),[now,cutoff])
+})
+test('projectmap bepaalt item, geen match op alleen klant of misleidende bestandsnaam',()=>{
+  const match=(path,names)=>exports.exportStories([{...file,path_display:path}],names.map((name,i)=>({...project,itemId:String(i),project:name})))[0]?.project
+  assert.equal(match('/Medialogica/Marineland Antibes/Exports/Rewind Youtube restyle.mp4',['Medialogica Dolfinarium Marineland','Medialogica Rewind Youtube restyle']),'Medialogica Dolfinarium Marineland')
+  assert.equal(match('/Medialogica/Onbekend/Exports/a.mp4',['Medialogica']),undefined)
+  const shows=['UvNL S05 E10 Mensen','UvVL S05 E10 Mensen','UvNL S05 E11 Mensen']
+  assert.equal(match('/UvNL/S5_E10_Mensen/03 Exports/v1.mp4',shows),shows[0])
+  assert.equal(match('/UvNL/S5_E10_Mensen/03 Exports/S05E11.mp4',shows),undefined)
+  assert.equal(exports.exportStories([{...file,matchedProject:'wrong'}],[project]).length,0)
 })

@@ -1,7 +1,7 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { accountAccessAdmin } from '@/lib/accountAccess'
 import { activate, playable, automatic, discover, roots, verified, catalog, folderOf, prepare, readConnection, saveConnection, temporaryLink } from '@/lib/studioDropbox'
-import { renderFamily } from '@/lib/renderStories'
+import { renderFamily, storyLifetime } from '@/lib/renderStories'
 
 export const runtime='nodejs'
 export const maxDuration=60
@@ -47,13 +47,9 @@ export async function POST(req:Request){
       if(!file)return json({},404)
       return json({link:await temporaryLink(c,file,req.signal)})
     }
-    const files=await catalog(c)
-    if(body.action==='feed'){
-      const cutoff=Date.now()-90*86400000
-      const familyKey=(f:typeof files[number])=>JSON.stringify([folderOf(f.path_display),renderFamily(f.name)])
-      const recent=new Set(files.filter(f=>Date.parse(f.server_modified)>=cutoff && renderFamily(f.name)!==null).map(familyKey))
-      return json({files:files.filter(f=>Date.parse(f.server_modified)>=cutoff || recent.has(familyKey(f))).map(f=>playable(c,f))})
-    }
+    const cutoff=Date.now()-storyLifetime
+    const files=(await catalog(c)).filter(f=>Date.parse(f.server_modified)>=cutoff)
+    if(body.action==='feed')return json({files:files.map(f=>playable(c,f))})
     const file=files.find(f=>f.id===body.id)
     if(!file)return json({error:'missing'},404)
     if(body.action==='stream')return json({link:await temporaryLink(c,file,req.signal)})

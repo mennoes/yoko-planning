@@ -1,4 +1,4 @@
-import type { ExportFile } from './renderStories'
+import { storyLifetime, type ExportFile } from './renderStories'
 
 // Personal previews are only used by the local, unauthenticated demo.
 const appKey = process.env.NEXT_PUBLIC_DROPBOX_STORIES_APP_KEY
@@ -41,7 +41,7 @@ async function rpc(token: string, method: string, body: unknown, signal: AbortSi
 export async function recentExports(token: string, signal: AbortSignal, firstVideos?: (files:ExportFile[])=>void): Promise<ExportFile[]> {
   // Search actual files by recency, not modification dates of their parent
   // folders (which would miss a fresh version deep in a long-running project).
-  const cutoff = Date.now() - 90 * 86400000
+  const cutoff = Date.now() - storyLifetime
   const batches = await Promise.all(['mp4','mov','png','jpg','webm','jpeg','webp','m4v'].map(async ext => {
     const files: ExportFile[] = []
     let response = await rpc(token, 'search_v2', { query: ext, options: { filename_only: true, file_extensions: [ext],

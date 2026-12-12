@@ -166,10 +166,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     refresh()
     return onCommentsUpdate(refresh)
   },[feedbackKey])
-  useEffect(()=>{
-    if(postKey) select(current=>current ?? postKey)
-    if(storyKey) selectClip(current=>current || storyKey)
-  },[postKey,storyKey])
+  // Until the viewer navigates, follow the newest result, including late Dropbox batches.
   const context = post ? 'studio-story:' + post.key : ''
   useEffect(() => {
     const refresh = () => setApplause(loadCommentsFor(context).flatMap(c => c.thread[0]?.authorId || []))
@@ -223,7 +220,10 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     }
   }
   function moveClip(delta: number) {
-    if (post) selectClip(post.renders[(n + delta + post.renders.length) % post.renders.length].key)
+    if (post) {
+      select(post.key)
+      selectClip(post.renders[(n + delta + post.renders.length) % post.renders.length].key)
+    }
     setActionError('')
   }
   function makeSocial() {

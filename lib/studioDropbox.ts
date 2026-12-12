@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { supabaseAdmin } from './supabaseAdmin'
 import { folderVersions, recentExports } from './dropboxStoriesClient'
-import { exportStories, type ExportFile, type StudioProject } from './renderStories'
+import { storyLifetime, exportStories, type ExportFile, type StudioProject } from './renderStories'
 
 const bucket = 'studio-stories-private'
 const filename = 'connection.bin'
@@ -145,7 +145,7 @@ export function automatic(c:Connection,enabled:boolean,allDropbox=false):Connect
 const excluded=/(?:^|[\s._/-])(?:priv[eé]|private|personal|vertrouwelijk|confidential|nda|internal|intern|archive|archief|oud|old|tests?|drafts?|concepten?|wip|proxies|proxy|cache|footage|assets|aangeleverd|raw|autosave)(?:$|[\s._/-])/i
 function eligible(c:Connection,f:ExportFile){
   const dir=folderOf(f.path_display)
-  return !!c.automaticSince && Date.parse(f.server_modified)>=Math.max(c.automaticSince,Date.now()-90*86400000)
+  return !!c.automaticSince && Date.parse(f.server_modified)>=Math.max(c.automaticSince,Date.now()-storyLifetime)
     && allowed(f,[dir]) && !c.folders.includes(dir) && !excluded.test(f.path_display)
     && (c.allDropbox || roots(c).some(root=>dir.startsWith(root+'/')))
     && /^\/[^/]+\/(?:[^/]+\/)*(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)(?:\/[^/]+)*$/i.test(dir)
@@ -154,11 +154,8 @@ async function scan(c:Connection){
   const token=await getAccess(c)
   const [files,projects]=await Promise.all([recentExports(token,AbortSignal.timeout(40000)),plannerProjects()])
   const candidates=files.filter(f=>eligible(c,f))
-  // Require the project folder itself to match, not just a generic filename.
-  const folderMatches=new Map(exportStories(candidates.map(f=>({...f,name:'_.mp4',path_display:folderOf(f.path_display)+'/_.mp4'})),projects)
-    .map(s=>[s.fileId,s.itemId]))
-  const matches=new Set(exportStories(candidates,projects).filter(s=>folderMatches.get(s.fileId)===s.itemId).map(s=>s.fileId))
-  return candidates.filter(f=>matches.has(f.id)).map(f=>playable(c,f))
+  const matches=new Map(exportStories(candidates,projects).map(s=>[s.fileId,JSON.stringify([s.board,s.itemId])]))
+  return candidates.filter(f=>matches.has(f.id)).map(f=>playable(c,{...f,matchedProject:matches.get(f.id)}))
 }
 export function playable(c:Connection,file:ExportFile){
   return {...file,proof:seal({file,revision:c.revision,expires:Date.now()+3600000},'export')}

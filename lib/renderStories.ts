@@ -5,7 +5,7 @@ export type RenderStory = {
   owners: string[]; done: boolean; status?: string; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string; widescreen?: boolean
 }
 
-export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; dimensions?: {width:number; height:number} }
+export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; matchedProject?:string; dimensions?: {width:number; height:number} }
 
 // The nearest explicit format wins: a filename overrides its parent folder.
 function widescreen(path:string, dimensions?:ExportFile['dimensions']){
@@ -27,9 +27,13 @@ export function renderFamily(name:string) {
 }
 export type StudioProject = { status?: string; board: string; itemId: string; project: string; owners: string[]; done: boolean; start?: string | null; end?: string | null }
 
-export function projectPosts(stories: RenderStory[]) {
+export const storyLifetime = 30 * 86400000
+export function projectPosts(stories: RenderStory[], now=Date.now()) {
   const groups = new Map<string, { key: string; renders: RenderStory[]; seen: Set<string> }>()
-  for (const story of [...stories].sort((a,b) => b.attached - a.attached || a.key.localeCompare(b.key))) {
+  const recent = stories.filter(s=>s.attached>0 && s.attached>=now-storyLifetime)
+  for (const story of recent.sort((a,b) => b.attached - a.attached ||
+    Number(!!b.widescreen)-Number(!!a.widescreen) ||
+    Number(/\.mov$/i.test(a.title))-Number(/\.mov$/i.test(b.title)) || a.key.localeCompare(b.key))) {
     const key = JSON.stringify([story.board, story.itemId])
     const group = groups.get(key) ?? { key, renders: [], seen: new Set<string>() }
     const file = story.fileId || story.preview
@@ -38,19 +42,13 @@ export function projectPosts(stories: RenderStory[]) {
     group.seen.add(file)
     groups.set(key, group)
   }
-  // Promote just the opening render. Project order and the rest stay chronological.
-  return [...groups.values()].slice(0,40).map(({key,renders}) => {
-    const wide=renders.filter(r=>r.widescreen)
-    const options=wide.length ? wide : renders
-    const first=options[0]
-    const lead=/\.mov$/i.test(first.title)
-      ? options.find(r=>/\.(mp4|webm|m4v)$/i.test(r.title)) ?? first
-      : first
-    if(lead!==renders[0])renders.unshift(...renders.splice(renders.indexOf(lead),1))
-    return {key,renders}
-  })
+  return [...groups.values()].slice(0,40).map(({key,renders})=>({key,renders}))
 }
-const words = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\bs(\d+)[\s._-]*e(\d+)\b/g,'s$1e$2').replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
+const words = (s:string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+  .replace(/[^a-z0-9]+/g,' ').replace(/\bs0*(\d+) *e0*(\d+)\b/g,'s$1e$2')
+  .replace(/\bhey u\b/g,'heyu').trim().split(/\s+/)
+const episode = /^s\d+e\d+$/
+const series = new Set(['uvnl','uvvl','heyu'])
 const generic = new Set('animatie animaties animation graphics ontwerp productie project projecten video videos casevideos edit versie final output export exports render renders voor van met een het the and studio'.split(' '))
 
 export function exportStories(files: ExportFile[], projects: StudioProject[]): RenderStory[] {
@@ -58,19 +56,36 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
   const result: RenderStory[] = []
   for (const file of files) {
     const parts = file.path_display.split('/').filter(Boolean)
-    if (!parts.slice(0, -1).some(s => /^(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)$/i.test(s)) ||
-        parts.some(s => /^(?:old|oud|archive|archief|cache|autosave|proxies)$/i.test(s))) continue
+    if(parts.some(s => /^(?:old|oud|archive|archief|cache|autosave|proxies)$/i.test(s)))continue
     const kind = /\.(mp4|mov|webm|m4v)$/i.test(file.name) ? 'video' : /\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ? 'image' : null
     if (!kind || !Number.isFinite(Date.parse(file.server_modified))) continue
-    const tokens = new Set(words(parts.join(' ')))
-    const episodes = [...tokens].filter(t=>/^s\d+e\d+$/.test(t))
-    const matches = index.map(({p, keys}) => ({ p, keys, hits: keys.filter(k => tokens.has(k)).length }))
-      .filter(({keys})=>!episodes.length || keys.every(k=>!/^s\d+e\d+$/.test(k) || episodes.every(e=>e===k)))
-      .filter(({keys, hits}) => (hits >= 2 && hits / keys.length >= 2 / 3) ||
-        (keys.length === 1 && hits === 1 && keys[0].length >= 5))
-      .sort((a,b) => b.hits - a.hits)
-    if (!matches.length || matches[0].hits === matches[1]?.hits) continue
-    result.push({ ...matches[0].p, key: file.id, fileId: file.id, title: file.name, kind, preview: '', widescreen:widescreen(file.path_display,file.dimensions),
+    const boundary=parts.findIndex(p=>/^(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)$/i.test(p))
+    if(boundary<1 || boundary===parts.length-1)continue
+    const path=parts.slice(0,boundary)
+    const folder=new Set(words(path.join(' ')))
+    const nearest=new Set(words(path.at(-1) ?? ''))
+    const tokens=new Set(words(parts.join(' ')))
+    const episodes=[...tokens].filter(t=>episode.test(t))
+    if(episodes.length>1)continue
+    const family=[...words(path.join(' '))].reverse().find(t=>series.has(t))
+    const matches=index.flatMap(({p,keys})=>{
+      const code=keys.find(k=>episode.test(k))
+      const show=keys.find(k=>series.has(k))
+      if((show && family && show!==family) || (episodes.length && code!==episodes[0]))return []
+      const hits=keys.filter(k=>folder.has(k))
+      const local=hits.filter(k=>nearest.has(k))
+      // A client folder alone is not evidence for a new project underneath it.
+      if(!local.length || (code && !folder.has(code)))return []
+      const identified=code && show && show===family
+      const exact=hits.length===keys.length
+      if(!identified && !(hits.length>=2 && hits.length/keys.length>=2/3) &&
+        !(keys.length===1 && exact && keys[0].length>=5))return []
+      return [{p,local:local.length,hits:hits.length,exact:Number(exact)}]
+    }).sort((a,b)=>b.local-a.local || b.hits-a.hits || b.exact-a.exact)
+    const [best,second]=matches
+    if(!best || (second && best.local===second.local && best.hits===second.hits && best.exact===second.exact))continue
+    if(file.matchedProject && file.matchedProject!==JSON.stringify([best.p.board,best.p.itemId]))continue
+    result.push({ ...best.p, key: file.id, fileId: file.id, title: file.name, kind, preview: '', widescreen:widescreen(file.path_display,file.dimensions),
       attached: Date.parse(file.server_modified), link: 'https://www.dropbox.com/home' + parts.map(s => '/' + encodeURIComponent(s)).join('') })
   }
   return result

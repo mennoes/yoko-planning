@@ -22,7 +22,8 @@ function app(){
   }
   const modules={'node:crypto':crypto,supabaseAdmin:{supabaseAdmin:db},dropboxStoriesClient:{
     recentExports:async()=>[fresh,{...fresh,id:'old',server_modified:'2020-01-01'},...['/Other/Nieuw avontuur/Exports','/Studio/Nieuw avontuur/Archief/Exports','/Studio/Onbekend/Exports','/Studio/Nieuw avontuur/Private/Exports','/Studio/Nieuw avontuur/Bron'].map(path=>({...fresh,id:path,path_display:path+'/'+video.name}))],
-    folderVersions:async()=>[video,{...video,id:'other',path_display:'/Private/Exports/'+video.name}]
+    folderVersions:async()=>[video,{...video,id:'expired',name:'Clip v1.mp4',path_display:folder+'/Clip v1.mp4',
+      server_modified:new Date(Date.now()-31*86400000).toISOString()},{...video,id:'other',path_display:'/Private/Exports/'+video.name}]
   }}
   function load(name,file){
     const src=readFileSync(new URL('../'+file,import.meta.url),'utf8')
@@ -56,6 +57,8 @@ test('admin consent is required; two planner logins can play only approved expor
   for(const viewer of ['desktop','phone']){
     const feed=await (await request(viewer,'feed')).json()
     assert.deepEqual(feed.files.map(f=>f.id),['id:one'])
+    const versions=await (await request(viewer,'versions',{id:'id:one'})).json()
+    assert.deepEqual(versions.files.map(f=>f.id),['id:one'])
     const proof=feed.files[0].proof
     assert.ok(proof)
     assert.equal((await request(viewer,'stream',{id:'id:one',proof})).status,200)
