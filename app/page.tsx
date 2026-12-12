@@ -981,6 +981,17 @@ export default function HomePage() {
   const otherSegments: string[] = []
   if (meetingHours  >= 0.5) otherSegments.push(`${meetingHours}u aan meetings`)
   const otherInfo = otherSegments.length > 0 ? joinAnd(otherSegments) : ''
+  const focusHours = new Map<string, number>()
+  for (const project of groupedArr) {
+    const name = project.parentName || project.name
+    focusHours.set(name, (focusHours.get(name) ?? 0) + project.hours)
+  }
+  const focus = [...focusHours].sort((a,b) => b[1]-a[1]).slice(0,2).map(([name]) => name)
+  const planned = r1(groupedArr.reduce((sum,p) => sum + p.hours, 0) + meetingHours)
+  const preview = [
+    focus.length ? joinAnd(focus) : '',
+    meetingHours ? meetingHours.toLocaleString('nl-NL') + ' uur aan meetings' : '',
+  ].filter(Boolean).join(' · ')
 
   const hasAnyWeekProject = pastProjects.length + todayProjects.length + futureProjects.length + weekendProjects.length > 0
   const showSummary = !!memberId && (myThisContribs.length > 0 || myNextContribs.length > 0 || ownCapacity > 0 || behindSchedule.length > 0)
@@ -1584,7 +1595,12 @@ export default function HomePage() {
           const next=card.querySelector('details')
           if(!card.open && next)next.open=false
         }}>
-          <summary>Bekijk je week</summary>
+          <summary>
+            <span className={storyCss.weekPreview}>
+              <strong>Deze week{planned > 0 && ' · ' + planned.toLocaleString('nl-NL') + ' uur ingepland'}</strong>
+              <span>{preview || 'Geen werk of meetings ingepland.'}</span>
+            </span>
+          </summary>
           <div className={storyCss.weekBody}>
             <p style={{ margin: 0 }}>
               {workWeekFinished ? (
