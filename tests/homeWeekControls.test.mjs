@@ -24,7 +24,10 @@ test('beide kaarten volgen dezelfde weekkeuze', () => {
   // weekStartTeam stond vast op de huidige week; de To do's-kaart schoof
   // wel mee met de pijlen en liep dus uit de pas.
   assert.match(home, /monday\.setDate\(monday\.getDate\(\) \+ weekOffset \* 7\)\n\s+return monday/)
-  assert.match(home, /const weekRangeLabel = \(\(\) => \{/)
+  assert.ok(home.includes('const monday = new Date(weekStartTeam)'))
+  assert.ok(home.includes('const weekRangeLabel = weekRange(4)'))
+  assert.ok(home.includes('const firstDay=calendarDay(weekStartTeam)'))
+  assert.ok(home.includes("Deadlines {weekOffset===0?'deze week':weekRange(6)}"))
 })
 
 test('je kunt de week van een collega bekijken, maar niet afvinken', () => {
