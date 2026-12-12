@@ -11,7 +11,8 @@ function app(){
   const video={id:'id:one',path_display:folder+'/Clip v2.mp4',name:'Clip v2.mp4',server_modified:new Date(Date.now()-10000).toISOString()}
   // Already in Dropbox before automatic discovery was enabled.
   const fresh={...video,id:'id:fresh',path_display:'/Studio/Nieuw avontuur/03 Exports/'+video.name,server_modified:new Date(Date.now()-86400000).toISOString()}
-  let stored, moved=false
+  let stored, checkpoint, moved=false, listings=0
+  const changes=[]
   const markers=new Set()
   const loose={...fresh,id:'loose',rev:'a',path_display:folder+'/Other.mp4',name:'Other.mp4',server_modified:new Date(Date.now()+5000).toISOString()}
   let replacement=false, newUpload=false
@@ -21,11 +22,14 @@ function app(){
       range(){return {data:[{id:'p',board_id:'b',name:'Nieuw avontuur'}]}},maybeSingle(){return {data:{user_id:'ok'}}}}),
     storage:{listBuckets:async()=>({data:[]}),createBucket:async()=>({}),from:()=>({
       list:async prefix=>({data:[...markers].filter(k=>k.startsWith(prefix+'/')).map(k=>({name:k.split('/').pop()}))}),
-      upload:async(path,data)=>{if(path==='connection.bin')stored=data;else markers.add(path);return {}},download:async()=>stored?{data:new Blob([stored])}:{error:true},
+      upload:async(path,data)=>{if(path==='connection.bin')stored=data;else if(path==='recent-exports.bin')checkpoint=data;else markers.add(path);return {}},
+      download:async path=>{const bytes=path==='connection.bin'?stored:checkpoint;return bytes?{data:new Blob([bytes])}:{error:true}},
       remove:async()=>{stored=null;return {}}
     })}
   }
   const modules={'node:crypto':crypto,supabaseAdmin:{supabaseAdmin:db},dropboxStoriesClient:{
+    latestCursor:async()=>{listings++;return 'start'},
+    changesSince:async(_,cursor)=>changes.length?changes.shift()(cursor):{cursor,has_more:false,entries:[]},
     recentExports:async()=>[fresh,loose,{...loose,id:'private',path_display:'/Studio/Private/Exports/'+video.name},{...loose,id:'before',server_modified:fresh.server_modified},{...fresh,id:'old',server_modified:'2020-01-01'},...['/Other/Nieuw avontuur/Exports','/Studio/Nieuw avontuur/Archief/Exports','/Studio/Onbekend/Exports','/Studio/Nieuw avontuur/Private/Exports','/Studio/Nieuw avontuur/Bron'].map(path=>({...fresh,id:path,path_display:path+'/'+video.name}))],
     folderVersions:async()=>[video,...(newUpload?[loose]:[]),{...video,id:'expired',name:'Clip v1.mp4',path_display:folder+'/Clip v1.mp4',
       server_modified:new Date(Date.now()-31*86400000).toISOString()},{...video,id:'other',path_display:'/Private/Exports/'+video.name}]
@@ -34,7 +38,7 @@ function app(){
     const src=readFileSync(new URL('../'+file,import.meta.url),'utf8')
     const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
     const exports={}
-    runInNewContext(js,{exports,process:{env},Buffer,require:n=>modules[n.split('/').pop()],URLSearchParams,Response,AbortSignal,
+    runInNewContext(js,{exports,process:{env},Buffer,Error,require:n=>modules[n.split('/').pop()],URLSearchParams,Response,AbortSignal,
       fetch:async (url,options)=>Response.json(url.endsWith('/token')?{access_token:'access',expires_in:3600}:
         {metadata:moved?{...video,id:JSON.parse(options.body).path,path_display:'/Private/'+video.name}:JSON.parse(options.body).path===loose.id?{...loose,rev:replacement?'b':'a'}:JSON.parse(options.body).path===fresh.id?fresh:video,link:'https://example.test/clip'})})
     modules[name]=exports
@@ -47,8 +51,38 @@ function app(){
   const request=(id,action,params={})=>POST(new Request('https://example.test/api/studio-stories',{method:'POST',
     headers:id?{authorization:'Bearer '+id}:{},body:JSON.stringify({action,...params})}))
   const pending={actor:'admin',expires:Date.now()+60000,refresh:'private-refresh-secret',folders:[folder],revision:'rev'}
-  return {request,folder,ticket:server.seal(pending,'pending'),stored:()=>stored,move:()=>{moved=true},replace:()=>{replacement=true},incoming:()=>{newUpload=true}}
+  return {changes,listings:()=>listings,checkpoint:()=>checkpoint,restart:()=>load('studioDropbox','lib/studioDropbox.ts'),
+    request,folder,ticket:server.seal(pending,'pending'),stored:()=>stored,move:()=>{moved=true},replace:()=>{replacement=true},incoming:()=>{newUpload=true}}
 }
+test('cold starts resume the saved cursor, retry incomplete pages and remove moved exports',async()=>{
+  const a=app()
+  await a.request('admin','activate',{ticket:a.ticket,folders:[a.folder]})
+  await a.request('admin','automatic',{enabled:true,allDropbox:true})
+  const initial=a.listings()
+  const base=a.checkpoint()
+  const file={'.tag':'file',id:'img',rev:'1',name:'Nieuw avontuur.png',server_modified:new Date().toISOString(),
+    path_display:'/Studio/Nieuw avontuur/Exports/Nieuw avontuur.png'}
+  file.path_lower=file.path_display.toLowerCase()
+  const read=async()=>{const server=a.restart();return server.discover(await server.readConnection())}
+  const page=cursor=>{assert.equal(cursor,'start');return {cursor:'second',entries:[file],has_more:true}}
+  a.changes.push(page,()=>{throw Error('offline')})
+  await assert.rejects(read(),/offline/)
+  assert.equal(a.checkpoint(),base)
+  a.changes.push(page,cursor=>{assert.equal(cursor,'second');return {cursor:'end',entries:[],has_more:false}})
+  assert.equal((await read())[0].id,'img')
+  assert.equal(a.checkpoint().includes('Nieuw avontuur'),false)
+  a.changes.push(cursor=>{assert.equal(cursor,'end');return {cursor:'updated',has_more:false,entries:[{...file,rev:'2'}]}})
+  assert.deepEqual(Array.from((await read()).filter(f=>f.id==='img'),f=>f.rev),['2'])
+  a.changes.push(cursor=>{assert.equal(cursor,'updated');return {cursor:'moved',has_more:false,entries:[
+    {'.tag':'deleted',path_lower:'/studio/nieuw avontuur/exports'},
+    {...file,path_display:'/Private/Exports/'+file.name,path_lower:'/private/exports/'+file.name.toLowerCase()},
+  ]}})
+  assert.equal((await read()).some(f=>f.id==='img'),false)
+  assert.equal(a.listings(),initial)
+  a.changes.push(()=>{throw Error('cursor-reset')})
+  assert.ok((await read()).some(f=>f.id==='id:fresh'))
+  assert.equal(a.listings(),initial+1)
+})
 for(const show of [true,false])test('private review of a new unmatched revision: '+(show?'approve':'skip'),async()=>{
   const {request,folder,ticket,replace,incoming}=app()
   await request('admin','activate',{ticket,folders:[folder]})

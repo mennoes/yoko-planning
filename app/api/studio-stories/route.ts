@@ -28,7 +28,7 @@ export async function POST(req:Request){
         const config=activate(user.id,body.ticket,body.folders)
         await saveConnection(config)
       }else{
-        const result=await supabaseAdmin.storage.from('studio-stories-private').remove(['connection.bin'])
+        const result=await supabaseAdmin.storage.from('studio-stories-private').remove(['connection.bin','recent-exports.bin'])
         if(result.error)throw result.error
       }
       return json({ok:true})

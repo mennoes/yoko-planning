@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
 import { supabaseAdmin } from './supabaseAdmin'
-import { folderVersions, recentExports } from './dropboxStoriesClient'
+import { folderVersions, recentExports, latestCursor, changesSince, type DropboxChange } from './dropboxStoriesClient'
 import { storyLifetime, exportStories, type ExportFile, type StudioProject } from './renderStories'
 
 const bucket = 'studio-stories-private'
@@ -107,11 +107,9 @@ async function getAccess(c:Connection):Promise<string>{
   return access.token
 }
 let cached:{revision:string;until:number;files:Promise<ExportFile[]>}|undefined
-async function load(c:Connection){
-  const token=await getAccess(c)
+async function selectedFiles(c:Connection,token:string,signal:AbortSignal){
   const folders=[...c.folders]
   const files:ExportFile[]=[]
-  const signal=AbortSignal.timeout(45000)
   let succeeded=0
   await Promise.all(Array.from({length:Math.min(5,folders.length)},async()=>{
     while(folders.length){
@@ -120,10 +118,17 @@ async function load(c:Connection){
         const results=await folderVersions(token,{path_display:path+'/',name:'',id:'',server_modified:''},signal)
         files.push(...results.filter(f=>allowed(f,c.folders)))
         succeeded++
-      }catch{if(signal.aborted)throw Error('timeout')}
+      }catch(error){
+        if(signal.aborted)throw Error('timeout')
+        if(c.automaticSince && error instanceof Error && error.message==='folder-missing')succeeded++
+      }
     }
   }))
-  if(!succeeded)throw Error('folders')
+  if(!succeeded && !c.automaticSince)throw Error('folders')
+  return {files,complete:succeeded===c.folders.length}
+}
+async function load(c:Connection){
+  const files=(await indexed(c)).filter(f=>allowed(f,c.folders))
   const since=c.automaticSince
   if(!since)return files
   // Do not leak new unmatched filenames through the older manual feed,
@@ -159,9 +164,86 @@ function eligible(c:Connection,f:ExportFile){
     && (c.allDropbox || roots(c).some(root=>dir.startsWith(root+'/')))
     && /^\/[^/]+\/(?:[^/]+\/)*(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)(?:\/[^/]+)*$/i.test(dir)
 }
-async function scan(c:Connection){
+type Index = {cursors:string[];files:ExportFile[]}
+function retain(c:Connection,f:ExportFile){
+  return Date.parse(f.server_modified)>=Date.now()-storyLifetime && (allowed(f,c.folders)||eligible(c,f))
+}
+function applyChange(c:Connection,files:Map<string,ExportFile>,entry:DropboxChange){
+  const path=entry.path_lower
+  if(!path)throw Error('missing path')
+  if(entry['.tag']==='deleted'){
+    for(const key of files.keys())if(key===path || key.startsWith(path+'/'))files.delete(key)
+    return
+  }
+  if(entry['.tag']!=='file')return
+  const {id,name,path_display,server_modified,rev}=entry
+  if(!id || !name || !path_display || !server_modified)throw Error('incomplete file')
+  files.delete(path)
+  const file={id,name,path_display,server_modified,rev}
+  if(retain(c,file))files.set(path,file)
+}
+
+async function refreshIndex(c:Connection){
   const token=await getAccess(c)
-  const [files,projects]=await Promise.all([recentExports(token,AbortSignal.timeout(40000)),plannerProjects()])
+  const signal=AbortSignal.timeout(45000)
+  const store=supabaseAdmin!.storage.from(bucket)
+  const path='recent-exports.bin'
+  const purpose='recent-exports:'+c.revision
+  const scopes=c.automaticSince ? (c.allDropbox ? [''] : roots(c)) : c.folders
+  let state:Index|undefined
+  try{
+    const {data}=await store.download(path)
+    if(data)state=unseal<Index>(await data.text(),purpose)
+  }catch{ /* Different connection or unavailable cache: bootstrap again. */ }
+  async function seed(){
+    // Take the cursor first so changes during the initial listing are replayed.
+    const cursors=await Promise.all(scopes.map(root=>latestCursor(token,root,!!c.automaticSince,signal))).catch(()=>[])
+    const [selected,recent]=await Promise.all([
+      selectedFiles(c,token,signal),
+      c.automaticSince ? recentExports(token,signal) : [],
+    ])
+    const files=[...recent.filter(f=>eligible(c,f) && !c.folders.includes(folderOf(f.path_display))),...selected.files]
+    return {cursors:selected.complete?cursors:[],files:files.filter(f=>retain(c,f))}
+  }
+  async function advance(base:Index){
+    const files=new Map(base.files.filter(f=>retain(c,f)).map(f=>[f.path_display.toLowerCase(),f]))
+    const cursors=await Promise.all(base.cursors.map(async cursor=>{
+      for(;;){
+        const page=await changesSince(token,cursor,signal)
+        if(!page.cursor || typeof page.has_more!=='boolean')throw Error('incomplete page')
+        for(const entry of page.entries)applyChange(c,files,entry)
+        cursor=page.cursor
+        if(!page.has_more)break
+      }
+      return cursor
+    }))
+    return {cursors,files:[...files.values()].sort((a,b)=>Date.parse(b.server_modified)-Date.parse(a.server_modified))}
+  }
+  let next:Index
+  try{
+    next=await advance(state??await seed())
+  }catch(error){
+    if(!(error instanceof Error) || !['cursor-reset','folder-missing'].includes(error.message))throw error
+    next=await advance(await seed())
+  }
+  // Persist the filtered metadata and cursors together, never a partial page.
+  if(next.cursors.length && JSON.stringify(next)!==JSON.stringify(state)){
+    const {error}=await store.upload(path,Buffer.from(seal(next,purpose)),{upsert:true,contentType:'application/octet-stream',cacheControl:'0'})
+    if(error)console.warn('Dropbox Stories: controlepunt niet opgeslagen')
+  }
+  return next.files
+}
+let indexCache:{revision:string;until:number;files:Promise<ExportFile[]>}|undefined
+function indexed(c:Connection){
+  if(!indexCache || indexCache.revision!==c.revision || indexCache.until<=Date.now()){
+    const files=refreshIndex(c)
+    indexCache={revision:c.revision,until:Date.now()+120000,files}
+    files.catch(()=>{if(indexCache?.files===files)indexCache=undefined})
+  }
+  return indexCache.files
+}
+async function scan(c:Connection){
+  const [files,projects]=await Promise.all([indexed(c),plannerProjects()])
   const candidates=files.filter(f=>eligible(c,f))
   const matches=new Map(exportStories(candidates,projects).map(s=>[s.fileId,JSON.stringify([s.board,s.itemId])]))
   const matched=candidates.filter(f=>matches.has(f.id) && !c.folders.includes(folderOf(f.path_display)))

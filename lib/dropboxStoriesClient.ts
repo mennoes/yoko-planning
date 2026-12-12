@@ -35,8 +35,24 @@ export async function finishDropbox() {
 async function rpc(token: string, method: string, body: unknown, signal: AbortSignal) {
   const res = await fetch('https://api.dropboxapi.com/2/files/' + method, { method: 'POST', signal, cache: 'no-store',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (res.status === 409 && method.startsWith('list_folder')) {
+    const body = await res.json()
+    if (body.error?.['.tag'] === 'reset') throw new Error('cursor-reset')
+    if (body.error?.path?.['.tag'] === 'not_found') throw new Error('folder-missing')
+  }
   if (!res.ok) throw new Error(res.status === 401 ? 'expired' : 'failed')
   return res.json()
+}
+export async function latestCursor(token:string, path:string, recursive:boolean, signal:AbortSignal):Promise<string>{
+  const {cursor}=await rpc(token,'list_folder/get_latest_cursor',{path,recursive,include_deleted:true},signal)
+  if(!cursor)throw Error('missing cursor')
+  return cursor
+}
+export type DropboxChange = {'.tag':'file'|'deleted'|'folder';path_lower:string} & Partial<ExportFile>
+export function changesSince(token:string,cursor:string,signal:AbortSignal):Promise<{
+  entries:DropboxChange[];cursor:string;has_more:boolean
+}>{
+  return rpc(token,'list_folder/continue',{cursor},signal)
 }
 export async function recentExports(token: string, signal: AbortSignal, firstVideos?: (files:ExportFile[])=>void): Promise<ExportFile[]> {
   // Search actual files by recency, not modification dates of their parent
