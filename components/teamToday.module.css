@@ -4,7 +4,7 @@
 .toggle[aria-expanded=true]::before { transform:translateY(-2px) rotate(45deg); }
 .teamLink { gap:2px; font-size:11px; text-decoration:none; padding:0 3px; }
 .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; padding:2px 16px; }
-.person { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:7px; align-items:center; padding:6px 0; color:var(--text-primary); text-decoration:none; font-size:13px; }
+.person { display:grid; grid-template-columns:auto minmax(0,max-content) auto; justify-content:start; gap:7px; align-items:center; padding:6px 0; color:var(--text-primary); text-decoration:none; font-size:13px; }
 .person:hover span { text-decoration:underline; }
 .person span,.person small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .person small { max-width:110px; font-size:11px; font-weight:600; padding:2px 7px; border-radius:10px; }
