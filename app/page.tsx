@@ -1732,7 +1732,7 @@ export default function HomePage() {
         </details>
       )}
 
-      {!isMobile && (['werkdruk','paginas'] as SectionId[]).filter(id=>sectionOrder.includes(id)).map(id=><div key={id}>{sections[id]}</div>)}
+      {!isMobile && sectionOrder.includes('werkdruk') && sections.werkdruk}
       </div>
       <div className={storyCss.stack}>
       {storyCard}
@@ -1740,6 +1740,7 @@ export default function HomePage() {
       {!isMobile && sectionOrder.includes('team') && sections.team}
       </div>
       </div>
+      {!isMobile && sectionOrder.includes('paginas') && sections.paginas}
       {isMobile && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {sectionOrder.filter(id => id !== 'taken' && !(pairWeeks && id === 'overload')).map((id, i, visible) => (
