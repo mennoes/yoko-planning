@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 const home = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8')
 
 test('home deadlines open an in-place drawer without leaving Home', () => {
-  assert.match(home, /onClick=\{\(\) => openHomeItem\(board, item\.id\)\}/)
+  assert.ok(home.includes('parentItemId: parent?.id ?? item.id, subitemId: parent ? item.id : undefined'))
   assert.match(home, /<LinkedItemDetailDrawer[\s\S]*\{\.\.\.homeDetail\}/)
   assert.doesNotMatch(home, /href=\{`\/projects\/\$\{board\}\?focus=/)
 })

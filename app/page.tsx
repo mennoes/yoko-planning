@@ -51,7 +51,12 @@ import {
 import { loadProfileDaysOff, lookupDaysOff, onProfileDaysOffChange } from '@/lib/profileDaysOff'
 import { loadCapacities, onCapacitiesChange, pullCapacities } from '@/lib/capacitiesStore'
 import { supabase } from '@/lib/supabase'
-import type { BoardGroup, BoardItem } from '@/lib/boards'
+import type { BoardGroup, BoardItem, SubItem } from '@/lib/boards'
+
+type HomeDeadline = { board:string; item:BoardItem | SubItem; parent?:BoardItem; date:string }
+function calendarDay(date:Date) {
+  return Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()) / 86400000
+}
 
 type TodoItem = { id: string; text: string; done: boolean }
 
@@ -341,12 +346,21 @@ export default function HomePage() {
     // en zondag terugkomt zonder hard-refresh blijft statusFor op de
     // vrijdag-todayIso hangen — visibilitychange + focus geeft 'm een
     // re-render zodat 'weekend' / 'beschikbaar' meteen klopt.
-    function onWake() { bump() }
+    let midnight: number
+    function scheduleMidnight() {
+      window.clearTimeout(midnight)
+      const next = new Date()
+      next.setHours(24, 0, 0, 0)
+      midnight = window.setTimeout(onWake, Math.max(100, next.getTime() - Date.now()))
+    }
+    function onWake() { bump(); scheduleMidnight() }
+    scheduleMidnight()
     window.addEventListener('storage', onStorage)
     window.addEventListener('focus', onWake)
     document.addEventListener('visibilitychange', onWake)
     return () => {
       off()
+      window.clearTimeout(midnight)
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('focus', onWake)
       document.removeEventListener('visibilitychange', onWake)
@@ -355,7 +369,7 @@ export default function HomePage() {
   const [profilesById, setProfilesById] = useState<Record<string, RemoteProfile>>({})
   const [allProjects,  setAllProjects]  = useState<Project[]>([])
   const [studioFeed, setStudioFeed] = useState<{ linked: RenderStory[]; projects: StudioProject[] }>({ linked: [], projects: [] })
-  const [deadlineItems, setDeadlineItems] = useState<{ board: string; item: BoardItem }[]>([])
+  const [allDeadlines, setAllDeadlines] = useState<HomeDeadline[]>([])
   const [categoryOverrides, setCategoryOverrides] = useState<Record<string, Category>>({})
 
   const memberId = profile?.memberId ?? ''
@@ -419,8 +433,11 @@ export default function HomePage() {
     function refreshBoardWidgets() {
       const projectList: Project[] = []
       const linked: RenderStory[] = [], projects: StudioProject[] = []
-      const allDeadlines: { board: string; item: BoardItem }[] = []
-      const now = Date.now(); const weekAhead = now + 7 * 86400000
+      const deadlines: HomeDeadline[] = []
+      function collect(board:string, item:BoardItem | SubItem, parent?:BoardItem) {
+        const date=item.deadline?.slice(0,10)
+        if(date && Number.isFinite(Date.parse(date+'T00:00:00Z'))) deadlines.push({board,item,parent,date})
+      }
       for (const name of getBoardIds()) {
         const groups = loadGroups(name, [] as BoardGroup[])
         linked.push(...collectRenderStories(name, groups))
@@ -428,11 +445,8 @@ export default function HomePage() {
         for (const g of groups) for (const item of g.items) {
           if (item.source !== 'google' && !item.meetLink && !isVrijTitle(item.name) && !/meeting|doorlopend/i.test(g.name)) projects.push({ board: name, status: item.status, itemId: item.id, project: item.name, start: item.startDate, end: item.endDate,
             owners: [...new Set([...(item.ownerIds ?? []), ...(item.subitems ?? []).flatMap(s => s.ownerIds ?? [])])].filter(id => id && id !== 'unassigned'), done: item.status === 'Done' })
-          if (!item.deadline) continue
-          const dl = new Date(item.deadline as string).getTime()
-          if (dl >= now - 86400000 && dl <= weekAhead) {
-            allDeadlines.push({ board: name, item })
-          }
+          collect(name,item)
+          for (const sub of item.subitems ?? []) collect(name,sub,item)
         }
       }
       setAllProjects(projectList)
@@ -440,8 +454,7 @@ export default function HomePage() {
       // Vrij-events cachen voor de countWorkdays-checks zodat memberContributions
       // ze direct kan overslaan in de werkdruk-berekening.
       setVrijDaysFromProjects(projectList)
-      allDeadlines.sort((a, b) => new Date(a.item.deadline as string).getTime() - new Date(b.item.deadline as string).getTime())
-      setDeadlineItems(allDeadlines)
+      setAllDeadlines(deadlines.sort((a,b)=>a.date.localeCompare(b.date) || a.item.name.localeCompare(b.item.name,'nl')))
     }
     refreshBoardWidgets()
     let frame = 0
@@ -841,14 +854,15 @@ export default function HomePage() {
   })()
   const shownWeekName = weekPeopleOptions.find(m => m.id === shownWeekMemberId)?.name ?? 'je collega'
 
-  const weekRangeLabel = (() => {
+  function weekRange(lastDay: number) {
     const monday = new Date(weekStartTeam)
-    const friday = new Date(monday); friday.setDate(friday.getDate() + 4)
-    const sameMonth = monday.getMonth() === friday.getMonth()
+    const end = new Date(monday); end.setDate(end.getDate() + lastDay)
+    const sameMonth = monday.getMonth() === end.getMonth()
     const from = monday.toLocaleDateString('nl-NL', sameMonth ? { day: 'numeric' } : { day: 'numeric', month: 'short' })
-    const to = friday.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })
+    const to = end.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })
     return `${from} – ${to}`
-  })()
+  }
+  const weekRangeLabel = weekRange(4)
   const memberHoursThisWeek: Record<string, number> = {}
   for (const m of yokoMembers) {
     // Exact dezelfde telling als je eigen week-kaart hierboven. Zonder
@@ -914,6 +928,11 @@ export default function HomePage() {
   )
   // ── Day-aware partition: where are we in the week? ─────────────────────
   const today = new Date(); today.setHours(0, 0, 0, 0)
+  const firstDay=calendarDay(weekStartTeam)
+  const deadlineItems=allDeadlines.filter(({date})=>{
+    const day=Date.parse(date)/86400000
+    return day>=firstDay && day<firstDay+7
+  })
   const todayDay  = (today.getDay() + 6) % 7  // Mon=0..Sun=6
   const isWeekend = todayDay >= 5
 
@@ -1438,30 +1457,33 @@ export default function HomePage() {
         sections={teamSections} statusFor={statusFor} />
     })(),
     deadlines: (
-      <div style={{ ...card, containerType: 'inline-size' }}>
+      <div role="region" aria-label="Deadlines" style={{ ...card, containerType: 'inline-size' }}>
         <div style={cardHeader}>
-          <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}><IconClock size={isMobile ? 17 : 15} />Deadlines deze week</h2>
+          <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}><IconClock size={isMobile ? 17 : 15} />Deadlines {weekOffset===0?'deze week':weekRange(6)}</h2>
         </div>
-        <div style={{ padding: '6px 0 10px' }}>
+        <div style={{ padding: '6px 0 10px', maxHeight:360, overflowY:'auto' }}>
           {deadlineItems.length === 0 ? (
-            <p style={{ padding: '10px 18px', fontSize: 13, color: 'var(--text-muted)', margin: 0, fontStyle: 'italic' }}>Geen deadlines de komende 7 dagen.</p>
-          ) : deadlineItems.slice(0, 8).map(({ board, item }) => {
-            const ms = new Date(item.deadline as string).getTime()
-            const days = Math.round((ms - Date.now()) / 86400000)
-            const tone = days < 0 ? { bg: 'rgba(196,69,58,0.15)', fg: '#C4453A' }
+            <p style={{ padding: '10px 18px', fontSize: 13, color: 'var(--text-muted)', margin: 0, fontStyle: 'italic' }}>Geen deadlines in deze week.</p>
+          ) : deadlineItems.map(({ board, item, parent, date }) => {
+            const days = Date.parse(date)/86400000-calendarDay(today)
+            const done = item.status==='Done' || parent?.status==='Done'
+            const tone = done ? { bg: 'transparent', fg:'var(--text-muted)' }
                        : days <= 1 ? { bg: 'rgba(196,69,58,0.15)', fg: '#C4453A' }
                        : days <= 3 ? { bg: 'rgba(255,123,36,0.15)', fg: '#a05400' }
                        :              { bg: 'transparent', fg: 'var(--text-muted)' }
             const owners = (item.ownerIds ?? []).slice(0, 3)
             return (
-              <button type="button" key={`${board}-${item.id}`}
-                onClick={() => openHomeItem(board, item.id)}
+              <button type="button" key={JSON.stringify([board,parent?.id,item.id])}
+                onClick={() => setHomeDetail({ boardId: board, parentItemId: parent?.id ?? item.id, subitemId: parent ? item.id : undefined })}
                 title={`Open '${item.name}' op Home`}
                 style={{ width: '100%', border: 0, background: 'transparent', fontFamily: 'inherit', cursor: 'pointer', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 9, padding: '6px 18px', textDecoration: 'none', textAlign: 'left' }}
                 onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
                 onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: BOARD_COLORS[board] ?? 'var(--accent)', flexShrink: 0 }} />
-                <span style={{ flex: '1 0 90px', fontSize: 13, color: 'var(--text-primary)', overflowWrap: 'anywhere' }}>{item.name}</span>
+                <span style={{ flex: '1 0 90px', fontSize: 13, color: 'var(--text-primary)', overflowWrap: 'anywhere' }}>
+                  {parent && <small style={{display:'block',color:'var(--text-muted)'}}>{parent.name}</small>}
+                  {item.name}
+                </span>
                 <div style={{ display: 'flex', flexShrink: 0 }}>
                   {owners.map((id, i) => (
                     <span key={id} style={{ marginLeft: i === 0 ? 0 : -6 }}>
@@ -1470,7 +1492,7 @@ export default function HomePage() {
                   ))}
                 </div>
                 <span style={{ fontSize: 11, fontWeight: 700, color: tone.fg, background: tone.bg, padding: '2px 8px', borderRadius: 6, whiteSpace: 'nowrap' }}>
-                  {days < 0 ? `${Math.abs(days)}d te laat` : days === 0 ? 'vandaag' : `${days}d`}
+                  <time dateTime={date}>{done ? 'Afgerond' : days < 0 ? `${Math.abs(days)}d te laat` : days === 0 ? 'vandaag' : days === 1 ? 'morgen' : fmtDate(date+'T12:00:00')}</time>
                 </span>
               </button>
             )
