@@ -158,7 +158,10 @@ async function scan(c:Connection){
   const folderMatches=new Map(exportStories(candidates.map(f=>({...f,name:'_.mp4',path_display:folderOf(f.path_display)+'/_.mp4'})),projects)
     .map(s=>[s.fileId,s.itemId]))
   const matches=new Set(exportStories(candidates,projects).filter(s=>folderMatches.get(s.fileId)===s.itemId).map(s=>s.fileId))
-  return candidates.filter(f=>matches.has(f.id)).map(f=>({...f,proof:seal({file:f,revision:c.revision,expires:Date.now()+3600000},'export')}))
+  return candidates.filter(f=>matches.has(f.id)).map(f=>playable(c,f))
+}
+export function playable(c:Connection,file:ExportFile){
+  return {...file,proof:seal({file,revision:c.revision,expires:Date.now()+3600000},'export')}
 }
 let discovery:{revision:string;until:number;files:ReturnType<typeof scan>}|undefined
 export async function discover(c:Connection){
@@ -173,7 +176,8 @@ export async function discover(c:Connection){
 export function verified(c:Connection,id:string,proof:string){
   try{
     const p=unseal<{file:ExportFile;revision:string;expires:number}>(proof,'export')
-    if(p.revision===c.revision && p.expires>Date.now() && p.file.id===id && eligible(c,p.file))return p.file
+    if(p.revision===c.revision && p.expires>Date.now() && p.file.id===id &&
+      (allowed(p.file,c.folders) || eligible(c,p.file)))return p.file
   }catch{return undefined}
 }
 

@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, useLayoutEffect } from 'react'
 import { useTeam } from './TeamContext'
 import { UserAvatar } from './UserAvatar'
 import { folderVersions, recentExports, renderToken, streamUrl } from '@/lib/dropboxStoriesClient'
@@ -41,10 +41,10 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     return ()=>{document.removeEventListener('visibilitychange',check);connection?.removeEventListener('change',check)}
   },[])
   const [admin,setAdmin]=useState(false)
+  const manualProofs=useRef(new Map<string,string>())
   const cache=useMemo(()=>token ? storyPreviewCache(async(key,signal)=>supabase
-    ? (await studio('stream',{id:key,proof:proofs.current.get(key)},signal)).link : streamUrl(token,key,signal)) : null,[token,reload])
+    ? (await studio('stream',{id:key,proof:proofs.current.get(key)??manualProofs.current.get(key)},signal)).link : streamUrl(token,key,signal)) : null,[token,reload])
   useEffect(()=>()=>cache?.clear(),[cache])
-  const start = useRef<{x: number; y: number} | null>(null)
   useEffect(() => {
     if(!supabase){setToken(renderToken(viewer));return}
     const ac=new AbortController()
@@ -66,15 +66,20 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     document.addEventListener('visibilitychange',check)
     return ()=>{ac.abort();clearInterval(timer);document.removeEventListener('visibilitychange',check)}
   }, [viewer,reload])
+  const feedSession=supabase ? viewer : token
   useEffect(() => {
-    if (!token) return
+    // Fetch approved media alongside the status check, not one round trip later.
+    if (!feedSession) return
     const ac = new AbortController()
     let running = false
     async function update() {
       if (running || document.hidden) return
       running = true
       try {
-        const found = supabase ? (await studio('feed',{},ac.signal)).files : await recentExports(token!, ac.signal, first=>{
+        const feed=supabase ? await studio('feed',{},ac.signal) : null
+        if(ac.signal.aborted)return
+        if(feed)manualProofs.current=new Map(feed.files.map(f=>[f.id,f.proof]))
+        const found = feed ? feed.files : await recentExports(feedSession!, ac.signal, first=>{
           if (!ac.signal.aborted && first.length) setFiles(previous=>previous.length?previous:first)
         })
         if (!ac.signal.aborted) { setFiles(found); setNotice('') }
@@ -88,7 +93,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     const timer = window.setInterval(update, 5 * 60000)
     document.addEventListener('visibilitychange', update)
     return () => { ac.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', update) }
-  }, [token, reload])
+  }, [feedSession, reload])
   useEffect(()=>{
     if(!token || !automatic)return
     const ac=new AbortController()
@@ -135,7 +140,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   },[menuOpen])
   useEffect(()=>{
     if (!menuOpen || !token || !source || family===null) return
-    if(proofs.current.has(source.id)){setLookup('');return}
+    if(proofs.current.has(source.id)||manualProofs.current.has(source.id)){setLookup('');return}
     const ac=new AbortController()
     setLookup('Versies zoeken…')
     const versions=supabase ? studio('versions',{id:source.id},ac.signal).then(r=>r.files) : folderVersions(token,source,ac.signal)
@@ -179,23 +184,30 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const j = Math.max(0, working.findIndex(p => JSON.stringify([p.board,p.itemId]) === selected))
   const fallback = !posts.length ? working[j] : undefined
   const id = story?.fileId
-  const nextProject = posts[(i+1)%posts.length]?.renders[0]
-  const adjacent = post?.renders.length > 1 ? post.renders[(n+1)%post.renders.length] : nextProject
-  const warm = allowWarm && preparedFor === story?.key
-  const adjacentId = adjacent?.fileId
-  const adjacentRevision = adjacent?.attached
-  // Resolve the link in parallel with the current video, but defer media until its first frame.
-  useEffect(() => {
-    if (allowWarm && adjacentId && adjacentId !== id) void cache?.get(adjacentId,adjacentRevision).catch(()=>{})
-  }, [allowWarm,adjacentId,adjacentRevision,id,cache])
-  const previews = story ? [story] : []
-  if (warm && adjacent && adjacent.key !== story.key) {
-    previews.push(adjacent)
-    // A MOV master may not decode in the browser. Prepare the following cut as well.
-    const extra = /\.mov$/i.test(adjacent.title) && post.renders.length > 2
-      ? post.renders[(n+2)%post.renders.length] : nextProject
-    if (extra?.fileId && extra.key !== story.key && extra.key !== adjacent.key) previews.push(extra)
+  const strip=useRef<HTMLDivElement>(null)
+  const slides=useMemo(()=>posts.flatMap(p=>p.renders.map(render=>({render,project:p.key}))),[posts])
+  const position=slides.findIndex(s=>s.render.key===storyKey)
+  const scrollTimer=useRef<number|undefined>(undefined)
+  useLayoutEffect(()=>{
+    const row=strip.current
+    if(!row)return
+    const align=()=>{row.scrollLeft=position*row.clientWidth}
+    align()
+    const resize=new ResizeObserver(align)
+    resize.observe(row)
+    return ()=>{resize.disconnect();clearTimeout(scrollTimer.current)}
+  },[position,storyKey])
+  function slideTo(index:number){
+    const target=slides[index]
+    if(!target || target.render.key===storyKey)return
+    setActionError('');setMenu('')
+    select(target.project);selectClip(target.render.key)
   }
+  const adjacent=slides[position+1]?.render
+  const warm=allowWarm && preparedFor===storyKey
+  useEffect(()=>{
+    if(allowWarm && adjacent?.fileId)void cache?.get(adjacent.fileId,adjacent.attached).catch(()=>{})
+  },[allowWarm,adjacent,cache])
   const dots = useRef<HTMLDivElement>(null)
   useEffect(()=>{
     const row = dots.current
@@ -263,13 +275,30 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     </div>}
     </header>
     {story ? <>
-      <div className={css.stage} onTouchStart={e => { start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
-        onTouchEnd={e => { const p = start.current; start.current = null; if (!p) return
-          const dx = e.changedTouches[0].clientX - p.x, dy = e.changedTouches[0].clientY - p.y
-          if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) moveClip(dx < 0 ? 1 : -1) }}>
-        {previews.map(render=>
-          <StoryPreview key={JSON.stringify([render.key,render.attached,reload])} story={render} active={render.key===story.key}
-            cache={cache} onReady={setPreparedFor} onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}} />)}
+      <div className={css.stage}>
+        <div className={css.strip} ref={strip} onScroll={e=>{
+          const row=e.currentTarget
+          clearTimeout(scrollTimer.current)
+          scrollTimer.current=window.setTimeout(()=>{
+            if(row.clientWidth)slideTo(Math.round(row.scrollLeft/row.clientWidth))
+          },90)
+        }} onKeyDown={e=>{
+          if(e.target instanceof HTMLInputElement)return
+          if(e.key==='ArrowRight' || e.key==='ArrowLeft'){
+            e.preventDefault();slideTo(position+(e.key==='ArrowRight'?1:-1))
+          }
+        }}>
+          {slides.map(({render},index)=>{
+            const active=index===position
+            return <div key={JSON.stringify([render.key,render.attached,reload])} className={css.slide} aria-hidden={!active}>
+              {(active || (allowWarm && (index===position+1 || (warm && index===position-1)))) &&
+                <StoryPreview story={render} active={active} cache={cache} onReady={setPreparedFor}
+                  onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}}/>}
+            </div>
+          })}
+        </div>
+        {position>0 && <button className={css.prev} aria-label="Vorige video" onClick={()=>slideTo(position-1)}>‹</button>}
+        {position+1<slides.length && <button className={css.next} aria-label="Volgende video" onClick={()=>slideTo(position+1)}>›</button>}
         {post.renders.length > 1 && <div ref={dots} className={css.dots} role="group" aria-label="Renders"
           onTouchStart={e=>e.stopPropagation()} onTouchEnd={e=>e.stopPropagation()}>
           {post.renders.map((render,index)=><button key={render.key} type="button"

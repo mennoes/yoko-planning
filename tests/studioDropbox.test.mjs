@@ -56,6 +56,10 @@ test('admin consent is required; two planner logins can play only approved expor
   for(const viewer of ['desktop','phone']){
     const feed=await (await request(viewer,'feed')).json()
     assert.deepEqual(feed.files.map(f=>f.id),['id:one'])
+    const proof=feed.files[0].proof
+    assert.ok(proof)
+    assert.equal((await request(viewer,'stream',{id:'id:one',proof})).status,200)
+    assert.equal((await request(viewer,'stream',{id:'other',proof})).status,404)
     assert.equal((await request(viewer,'stream',{id:'id:one'})).status,200)
     assert.equal((await request(viewer,'stream',{id:'other'})).status,404)
     assert.equal((await request(viewer,'disconnect')).status,403)

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RenderStory } from '@/lib/renderStories'
 import type { storyPreviewCache } from '@/lib/storyPreviewCache'
+import css from './renderStories.module.css'
 
 export function StoryPreview({story,active,cache,onReady,onEnd}:{
   story: RenderStory; active:boolean; cache:ReturnType<typeof storyPreviewCache>|null;
@@ -9,6 +10,9 @@ export function StoryPreview({story,active,cache,onReady,onEnd}:{
 }) {
   const [url,setUrl] = useState('')
   const [failed,fail] = useState(false)
+  const [paused,setPaused]=useState(true)
+  const [muted,setMuted]=useState(true)
+  const [progress,setProgress]=useState(0)
   const video = useRef<HTMLVideoElement>(null)
   const image = useRef<HTMLImageElement>(null)
   const file = story.fileId
@@ -23,12 +27,42 @@ export function StoryPreview({story,active,cache,onReady,onEnd}:{
     const el=video.current
     if (!active) { if(el) {el.pause(); if(el.readyState && el.currentTime) el.currentTime=0}; return }
     if (failed || (image.current?.complete && image.current.naturalWidth) || (el && el.readyState>=2)) onReady(story.key)
-    if (el && src && !failed) void el.play().catch(()=>{}) // native controls remain available
+    if (el && src && !failed) void el.play().catch(()=>setPaused(true))
   },[active,src,story.key,onReady,failed])
   if (failed) return active ? <a href={story.link} rel="noreferrer" target="_blank">Bekijk de export in Dropbox ↗</a> : null
-  if (!src) return active ? <span>Preview laden…</span> : null
-  if (story.kind==='image') return <img ref={image} hidden={!active} src={src} alt={story.title} decoding="async" onLoad={()=>{if(active)onReady(story.key)}} onError={()=>fail(true)} />
-  return <video ref={video} hidden={!active} src={src} controls={active} muted playsInline autoPlay={active} preload={active?'auto':'metadata'}
-    onLoadedMetadata={e=>{if (!e.currentTarget.videoWidth) fail(true)}}
-    onLoadedData={()=>{if(active)onReady(story.key)}} onEnded={()=>{if(active)onEnd()}} onError={()=>fail(true)} />
+  if (!src) return active ? <span className={css.loading} role="status" aria-label="Preview laden"/> : null
+  if (story.kind==='image') return <img ref={image} src={src} alt={story.title} decoding="async" onLoad={()=>{if(active)onReady(story.key)}} onError={()=>fail(true)} />
+  function toggle(){
+    const el=video.current
+    if(!el || !active)return
+    if(el.paused)void el.play().catch(()=>setPaused(true))
+    else el.pause()
+  }
+  return <>
+    <video ref={video} hidden={!active} src={src} muted={muted} playsInline autoPlay={active} preload={active?'auto':'metadata'}
+      onPlay={()=>setPaused(false)} onPause={()=>setPaused(true)}
+      onTimeUpdate={({currentTarget:v})=>setProgress(v.duration?v.currentTime/v.duration:0)}
+      onLoadedMetadata={e=>{if (!e.currentTarget.videoWidth) fail(true)}}
+      onLoadedData={()=>{if(active)onReady(story.key)}} onEnded={()=>{if(active)onEnd()}} onError={()=>fail(true)} />
+    {active && <>
+      <button className={css.play} aria-label={paused?'Afspelen':'Pauzeren'} onClick={toggle}>
+        {paused && <span>▶</span>}
+      </button>
+      <div className={css.tools}>
+        <button aria-label={muted?'Geluid aan':'Geluid uit'} onClick={()=>setMuted(!muted)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M3 9h4l5-4v14l-5-4H3Z"/><path d={muted?'M16 9l6 6m0-6-6 6':'M16 8q4 4 0 8m3-11q7 7 0 14'}/>
+          </svg>
+        </button>
+        <button aria-label="Volledig scherm" onClick={()=>{
+          const el=video.current as (HTMLVideoElement & {webkitEnterFullscreen?:()=>void})|null
+          if(el?.webkitEnterFullscreen)el.webkitEnterFullscreen()
+          else void el?.parentElement?.requestFullscreen?.().catch(()=>{})
+        }}>⛶</button>
+      </div>
+      <input className={css.seek} type="range" min="0" max="1" step="0.001" value={progress} aria-label="Afspeelpositie"
+        style={{backgroundSize:(progress*100)+'% 2px,100% 2px'}}
+        onChange={e=>{const el=video.current;if(el && Number.isFinite(el.duration))el.currentTime=el.duration*Number(e.target.value)}}/>
+    </>}
+  </>
 }
