@@ -1349,16 +1349,15 @@ export default function HomePage() {
                     })
                     if (dayItems.length === 0) return null
                     const dayTotal = Math.round(dayItems.reduce((s, i) => s + i.hours, 0) * 10) / 10
-                    // Verleden-dagen in de huidige week subtiel uitfaden
-                    // zodat duidelijk is dat 't gepasseerd is — items
-                    // blijven nuttig voor terugkijken.
                     const isPast = weekOffset === 0 && dayIdx < todayDay
+                    const Day = isPast ? 'details' : 'div'
+                    const Heading = isPast ? 'summary' : 'div'
                     return (
-                      <div key={dayIdx} style={{ opacity: isPast ? 0.5 : 1, transition: 'opacity 0.15s' }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <span>{dayLabel}{isPast ? ' · geweest' : ''}</span>
+                      <Day key={shownWeekMemberId + ':' + dayIdx} className={isPast ? storyCss.pastDay : undefined}>
+                        <Heading style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: isPast ? 0 : 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <span>{dayLabel}</span>
                           <span style={{ fontWeight: 600, color: 'var(--text-muted)' }}>{dayTotal}u</span>
-                        </div>
+                        </Heading>
                         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
                           {dayItems.map((item, i) => (
                             <WorkloadItemRow key={i} item={item}
@@ -1367,7 +1366,7 @@ export default function HomePage() {
                               onToggleDone={toggleWorkloadDone} />
                           ))}
                         </ul>
-                      </div>
+                      </Day>
                     )
                   })}
                 </div>

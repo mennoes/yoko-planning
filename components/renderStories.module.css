@@ -18,6 +18,15 @@
 .weekBody details { border-top:1px solid #0003; margin-top:14px; }
 .weekBody summary { min-height:46px; font-size:15px; }
 .weekBody details[open] { padding-bottom:6px; }
+.pastDay + .pastDay { margin-top:-12px; }
+.pastDay { border-bottom:1px solid var(--border-light); }
+.pastDay summary { min-height:34px; cursor:pointer; user-select:none; list-style:none; }
+.pastDay summary::-webkit-details-marker { display:none; }
+.pastDay summary span:first-child { display:flex; align-items:center; gap:9px; }
+.pastDay summary span:first-child::before { content:''; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); }
+.pastDay[open] summary span:first-child::before { transform:rotate(45deg); }
+.pastDay[open] summary span,.pastDay summary:hover span { color:var(--text-primary); }
+.pastDay[open] { padding-bottom:10px; }
 .card { min-width:0; border:1px solid var(--border-light); background:var(--bg-card); border-radius:14px; overflow:hidden; }
 .card header,.card footer { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 16px; }
 .card h2 { margin:0; font-size:18px; letter-spacing:-.03em; }
