@@ -1,6 +1,17 @@
 .hero { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.06fr); align-items:start; gap:clamp(14px,1.5vw,24px); margin-bottom:20px; }
 .stack { display:grid; min-width:0; align-content:start; gap:16px; }
 .hero > :only-child { grid-column:1/-1; }
+.welcome { background:var(--yellow); color:#1a1a1a; border-radius:14px; padding-inline:clamp(16px,1.5vw,24px); }
+.welcome summary { display:flex; align-items:center; justify-content:space-between; min-height:52px; font-size:16px; font-weight:750; cursor:pointer; list-style:none; }
+.welcome summary::-webkit-details-marker { display:none; }
+.welcome summary::after { content:''; width:8px; height:8px; margin-right:4px; border:solid currentColor; border-width:0 2px 2px 0; transform:translateY(-2px) rotate(45deg); }
+.welcome[open] > summary::after,.welcome details[open] > summary::after { transform:translateY(2px) rotate(225deg); }
+.weekBody { font-size:15px; line-height:1.55; }
+.weekBody p { margin:0 0 10px; max-width:760px; }
+.weekBody p:empty { display:none; }
+.weekBody details { border-top:1px solid #0003; margin-top:14px; }
+.weekBody summary { min-height:46px; font-size:15px; }
+.weekBody details[open] { padding-bottom:6px; }
 .card { min-width:0; border:1px solid var(--border-light); background:var(--bg-card); border-radius:14px; overflow:hidden; }
 .card header,.card footer { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 16px; }
 .card h2 { margin:0; font-size:18px; letter-spacing:-.03em; }

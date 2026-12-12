@@ -796,7 +796,7 @@ export default function HomePage() {
     return out
   })()
   const yokoMembers = allMembersForHome.filter(m => isYokoCrew(m.id))
-  // Eén weekkeuze voor de hele pagina: de To do's-kaart en het
+  // Eén weekkeuze voor de To do's-kaart en het
   // Overbelast-overzicht gingen eerder uit elkaar lopen zodra je op
   // ‹ of › klikte — de eerste schoof mee, de tweede bleef op deze week.
   const weekStartTeam = (() => {
@@ -839,14 +839,15 @@ export default function HomePage() {
   // door de uren-distributie (die geeft 0u op off-days, dus 't totaal
   // dat in de week-cellen verschijnt klopt al). Dubbele schaling zou
   // 32u-cap nóg eens 4/5 maken = 25.6u, wat klopt niet.
-  const overloaded = yokoMembers
+  const overloadFor = (hours:Record<string,number>) => yokoMembers
     .map(m => {
       const cap = capacityOverrides[m.id] ?? profilesById[m.id]?.weekly_capacity ?? m.weeklyCapacity ?? 40
-      const hrs = memberHoursThisWeek[m.id] ?? 0
+      const hrs = hours[m.id] ?? 0
       return { member: m, hours: hrs, cap, pct: cap > 0 ? Math.round((hrs / cap) * 100) : 0 }
     })
     .filter(x => x.hours > x.cap)
     .sort((a, b) => b.pct - a.pct)
+  const overloaded=overloadFor(memberHoursThisWeek)
 
   // Team-totaal KPIs deze week (zelfde getal als bovenin /planning) zodat
   // je op één plek kunt zien hoeveel het team al volgepland staat.
@@ -867,12 +868,14 @@ export default function HomePage() {
     }
   })()
 
-  const myLastWeekStart = new Date(weekStartTeam); myLastWeekStart.setDate(myLastWeekStart.getDate() - 7)
-  const myNextWeekStart = new Date(weekStartTeam); myNextWeekStart.setDate(myNextWeekStart.getDate() + 7)
+  // De begroeting volgt altijd je eigen kalender, niet de selectie in To do's.
+  const welcomeStart = getWeekStart(new Date())
+  const myNextWeekStart = new Date(welcomeStart); myNextWeekStart.setDate(myNextWeekStart.getDate() + 7)
+  const ownCapacity = capacityOverrides[memberId] ?? profilesById[memberId]?.weekly_capacity
+    ?? allMembersForHome.find(m=>m.id===memberId)?.weeklyCapacity ?? 40
   const myThisContribs = memberId
-    ? memberContributions(allProjects, memberId, weekStartTeam, { acceptedGoogleOnly: true }).slice().sort((a, b) => b.hours - a.hours)
+    ? memberContributions(allProjects, memberId, welcomeStart, { acceptedGoogleOnly: true }).slice().sort((a, b) => b.hours - a.hours)
     : []
-  const myLastContribs = memberId ? memberContributions(allProjects, memberId, myLastWeekStart, { acceptedGoogleOnly: true }) : []
   const myNextContribs = memberId ? memberContributions(allProjects, memberId, myNextWeekStart, { acceptedGoogleOnly: true }) : []
   const myThisHours = Math.round(myThisContribs.reduce((s, c) => s + c.hours, 0) * 10) / 10
 
@@ -980,11 +983,9 @@ export default function HomePage() {
   const otherInfo = otherSegments.length > 0 ? joinAnd(otherSegments) : ''
 
   const hasAnyWeekProject = pastProjects.length + todayProjects.length + futureProjects.length + weekendProjects.length > 0
-  const showSummary = !!memberId && (hasAnyWeekProject || weekCapacity > 0 || behindSchedule.length > 0)
-  const tonePast    = weekCapacity > 0 ? homeWeekTone(myLastContribs, weekCapacity, 'past', categoryOverrides) : ''
-  const toneNext    = weekCapacity > 0 ? homeWeekTone(myNextContribs, weekCapacity, 'next', categoryOverrides) : ''
-  const tonePastCap = tonePast ? tonePast[0].toUpperCase() + tonePast.slice(1) : ''
-  const slack = weekCapacity - myThisHours
+  const showSummary = !!memberId && (myThisContribs.length > 0 || myNextContribs.length > 0 || ownCapacity > 0 || behindSchedule.length > 0)
+  const toneNext = ownCapacity > 0 ? homeWeekTone(myNextContribs, ownCapacity, 'next', categoryOverrides) : ''
+  const slack = ownCapacity - myThisHours
   const suggestedIdea = ideas
     .filter(idea => idea.status === 'open')
     .sort((a, b) => {
@@ -992,7 +993,10 @@ export default function HomePage() {
       if (b.category === 'tussendoor' && a.category !== 'tussendoor') return 1
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
     })[0]
-  const busyColleague = overloaded.find(person => person.member.id !== memberId)
+  const welcomeOverload = weekOffset === 0 ? overloaded : overloadFor(Object.fromEntries(yokoMembers.map(m=>[
+    m.id, r1(memberContributions(allProjects, m.id, welcomeStart, { acceptedGoogleOnly: true }).reduce((sum,c)=>sum+c.hours,0)),
+  ])))
+  const busyColleague = welcomeOverload.find(person => person.member.id !== memberId)
   const suggestedTodo = todoSections
     .filter(section => section.id === 'ideeen' || section.id === 'socials'
       || ['ideeën', 'socials'].includes(section.title.trim().toLowerCase()))
@@ -1575,15 +1579,13 @@ export default function HomePage() {
       <div className={storyCss.hero}>
       <div className={storyCss.stack}>
       {showSummary && (
-        <div data-testid="week-summary" style={{
-          background: 'var(--yellow)',
-          padding: isMobile ? '16px 18px' : '20px 26px',
-          borderRadius: 16,
+        <details data-testid="week-summary" className={storyCss.welcome} onToggle={event=>{
+          const card=event.currentTarget
+          const next=card.querySelector('details')
+          if(!card.open && next)next.open=false
         }}>
-          {/* Wat-deze-week + vandaag + rest van de week → één paragraaf.
-              Daarnaast / Check even / Capaciteit-tip → elk hun eigen alinea
-              zodat het bij langere tekst leesbaar blijft. */}
-          <div style={{ fontSize: isMobile ? 14 : 15, color: '#1a1a1a', lineHeight: 1.6, maxWidth: 760, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <summary>Bekijk je week</summary>
+          <div className={storyCss.weekBody}>
             <p style={{ margin: 0 }}>
               {workWeekFinished ? (
                 <>
@@ -1621,17 +1623,11 @@ export default function HomePage() {
                 </>
               )}
             </p>
-            {workWeekFinished && (
-              <p style={{ margin: 0 }}>
-                {nextWeekProjects.length > 0 ? (
-                  <>Vooruitkijkend: volgende week staan {renderProjects(nextWeekProjects)} op de planning.</>
-                ) : (
-                  <>Vooruitkijkend: voor volgende week staat nog geen maakwerk ingepland.</>
-                )}
-              </p>
+            {!workWeekFinished && !isWeekend && !hasAnyWeekProject && !otherInfo && (
+              <p>Deze week staat er nog geen maakwerk ingepland.</p>
             )}
             {otherInfo && (
-              <p style={{ margin: 0 }}>Daarnaast staat er {otherInfo} op de planning.</p>
+              <p>Deze week heb je {otherInfo}.</p>
             )}
             {behindSchedule.length > 0 && (
               <p style={{ margin: 0 }}>
@@ -1657,14 +1653,16 @@ export default function HomePage() {
                 {' '}{behindSchedule.length === 1 ? 'staat' : 'staan'} nog op actief terwijl de einddatum al voorbij is — afronden? ⏳
               </p>
             )}
-            {(!workWeekFinished && (tonePast || spaceSuggestion)) && (
-              <p style={{ margin: 0 }}>
-                {tonePast && <>{tonePastCap}, {toneNext}.</>}
-                {spaceSuggestion && <> {spaceSuggestion}</>}
-              </p>
-            )}
+            {spaceSuggestion && <p>{spaceSuggestion}</p>}
+            <details>
+              <summary>Volgende week</summary>
+              {toneNext && <p>{toneNext[0].toUpperCase()+toneNext.slice(1)}.</p>}
+              {nextWeekProjects.length > 0 ? (
+                <p>Op de planning: {renderProjects(nextWeekProjects)}.</p>
+              ) : !toneNext && <p>Er staat nog geen maakwerk ingepland.</p>}
+            </details>
           </div>
-        </div>
+        </details>
       )}
 
       {!isMobile && (['werkdruk','paginas'] as SectionId[]).filter(id=>sectionOrder.includes(id)).map(id=><div key={id}>{sections[id]}</div>)}
