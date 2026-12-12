@@ -64,6 +64,7 @@ export function videoKey(s:RenderStory){
 export function storyCarousel(stories:RenderStory[],hidden:Record<string,number>,now=Date.now()){
   const versions=new Map<string,RenderStory[]>()
   for(const s of stories){
+    if(/\.mov$/i.test(s.title))continue
     const id=videoKey(s)
     if(s.attached<=Math.max(hidden[id]??0,0) || s.attached<now-storyLifetime)continue
     const group=versions.get(id)??[]
@@ -80,10 +81,10 @@ export function storyCarousel(stories:RenderStory[],hidden:Record<string,number>
 
 export function projectPosts(stories: RenderStory[], now=Date.now()) {
   const groups = new Map<string, { key: string; renders: RenderStory[]; seen: Set<string> }>()
-  const recent = stories.filter(s=>s.attached>0 && s.attached>=now-storyLifetime)
+  const recent = stories.filter(s=>s.attached>0 && s.attached>=now-storyLifetime && !/\.mov$/i.test(s.title))
   for (const story of recent.sort((a,b) => b.attached - a.attached ||
     Number(!!b.widescreen)-Number(!!a.widescreen) ||
-    Number(/\.mov$/i.test(a.title))-Number(/\.mov$/i.test(b.title)) || a.key.localeCompare(b.key))) {
+    a.key.localeCompare(b.key))) {
     const key = JSON.stringify([story.board, story.itemId])
     const group = groups.get(key) ?? { key, renders: [], seen: new Set<string>() }
     const file = story.fileId || story.preview
@@ -112,7 +113,7 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
   for (const file of files) {
     const parts = file.path_display.split('/').filter(Boolean)
     if(parts.some(s => /^(?:old|oud|archive|archief|cache|autosave|proxies)$/i.test(s)))continue
-    const kind = /\.(mp4|mov|webm|m4v)$/i.test(file.name) ? 'video' : /\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ? 'image' : null
+    const kind = /\.(mp4|webm|m4v)$/i.test(file.name) ? 'video' : /\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ? 'image' : null
     if (!kind || !Number.isFinite(Date.parse(file.server_modified))) continue
     if(file.standalone){
       result.push({board:'studio-exports',itemId:file.id,project:file.name.replace(/\.[^.]+$/,''),
@@ -168,7 +169,7 @@ export function dropboxRender(raw: string) {
     const match = url.pathname.match(/^\/(?:s|scl\/fi)\/[^/]+\/([^/]+)$/)
     if (!match) return null
     const filename = decodeURIComponent(match[1])
-    const kind = /\.(mp4|mov|webm|m4v)$/i.test(filename) ? 'video' as const
+    const kind = /\.(mp4|webm|m4v)$/i.test(filename) ? 'video' as const
       : /\.(png|jpe?g|gif|webp|avif)$/i.test(filename) ? 'image' as const : null
     if (!kind) return null
     url.searchParams.delete('dl')

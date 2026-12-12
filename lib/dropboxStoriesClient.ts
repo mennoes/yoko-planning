@@ -58,11 +58,11 @@ export async function recentExports(token: string, signal: AbortSignal, firstVid
   // Search actual files by recency, not modification dates of their parent
   // folders (which would miss a fresh version deep in a long-running project).
   const cutoff = Date.now() - storyLifetime
-  const batches = await Promise.all(['mp4','mov','png','jpg','webm','jpeg','webp','m4v'].map(async ext => {
+  const batches = await Promise.all(['mp4','png','jpg','webm','jpeg','webp','m4v'].map(async ext => {
     const files: ExportFile[] = []
     let response = await rpc(token, 'search_v2', { query: ext, options: { filename_only: true, file_extensions: [ext],
       order_by: 'last_modified_time', max_results: 100 } }, signal)
-    const pages = ['mp4','mov','webm','m4v'].includes(ext) ? 6 : 3
+    const pages = ['mp4','webm','m4v'].includes(ext) ? 6 : 3
     for (let page = 0; page < pages; page++) {
       for (const m of response.matches || []) {
         const f = m.metadata?.metadata

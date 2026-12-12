@@ -67,7 +67,7 @@ async function oauth(fields:Record<string,string>){
 export const folderOf=(path:string)=>path.slice(0,path.lastIndexOf('/'))
 export function allowed(f:ExportFile,folders:string[]){
   return !!f?.path_display && !!f.id && !!f.name && f.path_display.endsWith('/'+f.name) &&
-    /\.(mp4|mov|webm|m4v|png|jpe?g|webp|gif|avif)$/i.test(f.name) &&
+    /\.(mp4|webm|m4v|png|jpe?g|webp|gif|avif)$/i.test(f.name) &&
     folders.includes(folderOf(f.path_display)) && Number.isFinite(Date.parse(f.server_modified))
 }
 

@@ -17,7 +17,7 @@ test('16:9 opent eerst bij gelijke tijd, zonder versies kwijt te raken',()=>{
     const wide=make(name,5,name==='cut.mp4'?{width:3840,height:2160}:undefined)
     const portrait=make('16x9/9x16.mp4',5)
     const other={...portrait,itemId:'other',attached:4}
-    const posts=exports.projectPosts([portrait,other,wide,make('16x9 v1.mp4',1),make('16x9.mov',3)],6)
+    const posts=exports.projectPosts([portrait,other,wide,make('16x9 v1.mp4',1),make('16x9.webm',3)],6)
     assert.equal(posts[0].renders[0],wide)
     assert.equal(posts[0].renders[1],portrait)
     assert.equal(posts[0].renders.length,4)
@@ -88,19 +88,23 @@ test('geen onzekere toeschrijving, bronbestanden of oude exportmappen',()=>{
 })
 test('gekoppelde previews accepteren alleen Dropbox-bestanden en behouden de toegangssleutel',()=>{
   for(const u of ['https://dropbox.com.bad.example/s/a/b.mp4','https://dropbox.com/scl/fo/key/folder.mp4','http://dropbox.com/s/a/b.mp4','https://dropbox.com/s/a/doc.pdf']) assert.equal(exports.dropboxRender(u),null)
-  const m=exports.dropboxRender('https://www.dropbox.com/scl/fi/abc/test.mov?rlkey=x&dl=0')
+  assert.equal(exports.dropboxRender('https://www.dropbox.com/scl/fi/abc/test.MOV?rlkey=x&dl=0'),null)
+  const m=exports.dropboxRender('https://www.dropbox.com/scl/fi/abc/test.mp4?rlkey=x&dl=0')
   assert.equal(m.kind,'video'); assert.match(m.preview,/rlkey=x&raw=1/)
 })
 
-test('bundelt voor de limiet, niet op titel, en behoudt ook MOV naast de afspeelbare MP4',()=>{
+test('bundelt voor de limiet en slaat MOV over zonder de MP4 te verdringen',()=>{
   const [base] = exports.exportStories([file],[project])
   const renders = Array.from({length:18},(_,i)=>({...base, key:'v'+i,fileId:'id:'+i,title:'v'+i+'.mp4',attached:i+1}))
   const master = {...base,key:'master',fileId:'id:master',title:'master.mov',attached:24}
   const posts = exports.projectPosts([...renders,master,renders[0],{...renders[0],board:'ander'}],25)
   assert.equal(posts.length,2)
-  assert.equal(posts[0].renders.length,19)
-  assert.equal(posts[0].renders[0].title,'master.mov')
-  assert.equal(posts[0].renders[1].title,'v17.mp4')
+  assert.equal(posts[0].renders.length,18)
+  assert.equal(posts[0].renders[0].title,'v17.mp4')
+  assert.equal(exports.exportStories([{...file,name:'v2.MOV'}],[project]).length,0)
+  const clips=exports.storyCarousel([{...master,title:'cut v2.MOV'},{...renders[0],title:'cut v1.mp4'}],{},25)
+  assert.equal(clips.posts[0].renders[0].title,'cut v1.mp4')
+  assert.equal([...clips.versions.values()].flat().length,1)
   assert.equal(posts[1].renders[0].board,'ander')
 })
 test('nieuwste eerst, ook bij portret; grens van 30 dagen geldt ook voor gelinkte renders',()=>{
