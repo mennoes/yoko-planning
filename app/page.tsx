@@ -1532,9 +1532,9 @@ export default function HomePage() {
         <div style={cardHeader}>
           <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>📑 Pagina&apos;s</h2>
         </div>
-        <div style={{ padding: '6px 0 12px' }}>
-          {QUICK_LINKS.groups.map((g, gi) => (
-            <div key={g.name} style={{ marginTop: gi === 0 ? 4 : 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', rowGap: 10, padding: '10px 0 12px' }}>
+          {QUICK_LINKS.groups.map(g => (
+            <div key={g.name}>
               <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', padding: '4px 18px 4px' }}>
                 {g.name}
               </div>
