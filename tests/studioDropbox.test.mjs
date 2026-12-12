@@ -44,6 +44,7 @@ function app(){
     modules[name]=exports
     return exports
   }
+  modules.renderDate={readMovieDate:async(_,rev)=>rev==='a'?loose.server_modified:rev==='old'?new Date(Date.now()-180*86400000).toISOString():null}
   load('accountAccess','lib/accountAccess.ts')
   load('renderStories','lib/renderStories.ts')
   const server=load('studioDropbox','lib/studioDropbox.ts')
@@ -54,6 +55,21 @@ function app(){
   return {changes,listings:()=>listings,checkpoint:()=>checkpoint,restart:()=>load('studioDropbox','lib/studioDropbox.ts'),
     request,folder,ticket:server.seal(pending,'pending'),stored:()=>stored,move:()=>{moved=true},replace:()=>{replacement=true},incoming:()=>{newUpload=true}}
 }
+test('a Dropbox update is not a new render: old and undated videos never enter review',async()=>{
+  const a=app()
+  await a.request('admin','activate',{ticket:a.ticket,folders:[a.folder]})
+  await a.request('admin','automatic',{enabled:true,allDropbox:true})
+  const server=a.restart()
+  const before=await server.readConnection()
+  const entries=['old','unknown','a'].map(rev=>{
+    const name=rev+'.mp4',path_display='/UvNL/Done/NEWS/03 Exports/'+name
+    return {'.tag':'file',id:'file:'+rev,name,path_display,path_lower:path_display.toLowerCase(),rev,server_modified:new Date(Date.now()+30000).toISOString()}
+  })
+  a.changes.push(()=>({cursor:'end',has_more:false,entries}))
+  const pending=await server.reviewExports(before)
+  assert.deepEqual(Array.from(pending,f=>f.name),['a.mp4'])
+  assert.notEqual(pending[0].modified,entries[2].server_modified)
+})
 test('cold starts resume the saved cursor, retry incomplete pages and remove moved exports',async()=>{
   const a=app()
   await a.request('admin','activate',{ticket:a.ticket,folders:[a.folder]})

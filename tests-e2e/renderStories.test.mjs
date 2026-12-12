@@ -39,7 +39,7 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
       ],has_more:false}})
       if(!isSearch) requests.push(request.postDataJSON().path)
       if(isSearch && request.postDataJSON().query==='png') await pendingImages
-      const files=['version-02.mp4','teaser-01.mp4'].map((name,i)=>({metadata:{metadata:{'.tag':'file',id:'id:'+i,name,path_display:'/Marineland Documentaire/03 Exports/'+name,server_modified:new Date(Date.now()-i*86400000).toISOString()}}}))
+      const files=['version-02.mp4','teaser-01.mp4'].map((name,i)=>({metadata:{metadata:{'.tag':'file',id:'id:'+i,name,path_display:'/Marineland Documentaire/03 Exports/'+name,media_info:{metadata:{time_taken:new Date(Date.now()-i*86400000).toISOString()}},server_modified:new Date(Date.now()-i*86400000).toISOString()}}}))
       files.push({metadata:{metadata:{'.tag':'file',id:'id:pool',name:'pool.mp4',path_display:'/Poollicht/Exports/pool.mp4',server_modified:new Date(Date.now()-25*86400000).toISOString()}}})
       return route.fulfill({json:isSearch?{matches:request.postDataJSON().query==='mp4'?files:[],has_more:false}:{link:BASE_URL+'/__test-preview/'+encodeURIComponent(request.postDataJSON().path)}})
     })

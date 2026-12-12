@@ -5,7 +5,7 @@ export type RenderStory = {
   owners: string[]; done: boolean; status?: string; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string; widescreen?: boolean
 }
 
-export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; rev?:string; standalone?:boolean; matchedProject?:string; dimensions?: {width:number; height:number} }
+export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; renderedAt?:string|null; rev?:string; standalone?:boolean; matchedProject?:string; dimensions?: {width:number; height:number} }
 
 export function dropboxPath(path:string){
   return 'https://www.dropbox.com/home'+path.split('/').map(encodeURIComponent).join('/')
@@ -118,7 +118,7 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     if(file.standalone){
       result.push({board:'studio-exports',itemId:file.id,project:file.name.replace(/\.[^.]+$/,''),
         standalone:true,owners:[],done:false,key:file.id,fileId:file.id,title:file.name,kind,preview:'',
-        attached:Date.parse(file.server_modified),link:dropboxPath(file.path_display)})
+        attached:Date.parse(file.renderedAt ?? file.server_modified),link:dropboxPath(file.path_display)})
       continue
     }
     const boundary=parts.findIndex(p=>/^(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)$/i.test(p))
@@ -155,7 +155,7 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     if(!best || (second && best.local===second.local && best.hits===second.hits && best.exact===second.exact))continue
     if(file.matchedProject && file.matchedProject!==JSON.stringify([best.p.board,best.p.itemId]))continue
     result.push({ ...best.p, key: file.id, fileId: file.id, title: file.name, kind, preview: '', widescreen:widescreen(file.path_display,file.dimensions),
-      attached: Date.parse(file.server_modified), link: 'https://www.dropbox.com/home' + parts.map(s => '/' + encodeURIComponent(s)).join('') })
+      attached: Date.parse(file.renderedAt ?? file.server_modified), link: 'https://www.dropbox.com/home' + parts.map(s => '/' + encodeURIComponent(s)).join('') })
   }
   return result
 }

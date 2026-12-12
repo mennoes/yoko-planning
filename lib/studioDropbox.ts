@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
 import { supabaseAdmin } from './supabaseAdmin'
+import { readMovieDate } from './renderDate'
 import { folderVersions, recentExports, latestCursor, changesSince, type DropboxChange } from './dropboxStoriesClient'
 import { storyLifetime, exportStories, type ExportFile, type StudioProject } from './renderStories'
 
@@ -179,7 +180,7 @@ function applyChange(c:Connection,files:Map<string,ExportFile>,entry:DropboxChan
   const {id,name,path_display,server_modified,rev}=entry
   if(!id || !name || !path_display || !server_modified)throw Error('incomplete file')
   files.delete(path)
-  const file={id,name,path_display,server_modified,rev}
+  const file={id,name,path_display,server_modified,rev,renderedAt:entry.media_info?.metadata?.time_taken}
   if(retain(c,file))files.set(path,file)
 }
 
@@ -206,7 +207,7 @@ async function refreshIndex(c:Connection){
     return {cursors:selected.complete?cursors:[],files:files.filter(f=>retain(c,f))}
   }
   async function advance(base:Index){
-    const files=new Map(base.files.filter(f=>retain(c,f)).map(f=>[f.path_display.toLowerCase(),f]))
+    const files=new Map(base.files.filter(f=>retain(c,f)).map(f=>[f.path_display.toLowerCase(),{...f}]))
     const cursors=await Promise.all(base.cursors.map(async cursor=>{
       for(;;){
         const page=await changesSince(token,cursor,signal)
@@ -226,12 +227,23 @@ async function refreshIndex(c:Connection){
     if(!(error instanceof Error) || !['cursor-reset','folder-missing'].includes(error.message))throw error
     next=await advance(await seed())
   }
+  // Existing checkpoints may lack dates. Backfill in bounded batches; never
+  // block the entire feed on one unreadable or offline revision.
+  const pending=next.files.filter(f=>f.renderedAt===undefined && f.rev && /\.(mp4|m4v)$/i.test(f.name)).slice(0,40)
+  const budget=AbortSignal.timeout(8000)
+  await Promise.all(Array.from({length:Math.min(5,pending.length)},async()=>{
+    while(pending.length && !budget.aborted && !signal.aborted){
+      const file=pending.shift()!
+      try{file.renderedAt=await readMovieDate(token,file.rev!,AbortSignal.any([signal,budget]))}
+      catch{ /* transient failure: recheck on a later refresh */ }
+    }
+  }))
   // Persist the filtered metadata and cursors together, never a partial page.
   if(next.cursors.length && JSON.stringify(next)!==JSON.stringify(state)){
     const {error}=await store.upload(path,Buffer.from(seal(next,purpose)),{upsert:true,contentType:'application/octet-stream',cacheControl:'0'})
     if(error)console.warn('Dropbox Stories: controlepunt niet opgeslagen')
   }
-  return next.files
+  return next.files.filter(f=>!f.renderedAt || Date.parse(f.renderedAt)>=Date.now()-storyLifetime)
 }
 let indexCache:{revision:string;until:number;files:Promise<ExportFile[]>}|undefined
 function indexed(c:Connection){
@@ -248,8 +260,9 @@ async function scan(c:Connection){
   const matches=new Map(exportStories(candidates,projects).map(s=>[s.fileId,JSON.stringify([s.board,s.itemId])]))
   const matched=candidates.filter(f=>matches.has(f.id) && !c.folders.includes(folderOf(f.path_display)))
     .map(f=>playable(c,{...f,matchedProject:matches.get(f.id)}))
-  const unmatched=candidates.filter(f=>!matches.has(f.id) && f.rev && Date.parse(f.server_modified)>=c.automaticSince!)
-    .sort((a,b)=>Date.parse(b.server_modified)-Date.parse(a.server_modified))
+  const unmatched=candidates.filter(f=>!matches.has(f.id) && f.rev && f.renderedAt &&
+    Date.parse(f.renderedAt)>=c.automaticSince! && Date.parse(f.renderedAt)<=Date.now()+300000)
+    .sort((a,b)=>Date.parse(b.renderedAt!)-Date.parse(a.renderedAt!))
   return {matched,unmatched}
 }
 export function playable(c:Connection,file:ExportFile){
@@ -317,7 +330,7 @@ export async function reviewExports(c:Connection,choice?:{key:string;show:boolea
       Buffer.from('1'),{upsert:false,contentType:'application/octet-stream'})
     if(error)throw error
   }
-  return pending.map(f=>({key:marker(c,f,'review'),name:f.name,path:f.path_display,modified:f.server_modified}))
+  return pending.map(f=>({key:marker(c,f,'review'),name:f.name,path:f.path_display,modified:f.renderedAt!}))
     .filter(row=>row.key!==choice?.key)
 }
 export function verified(c:Connection,id:string,proof:string){

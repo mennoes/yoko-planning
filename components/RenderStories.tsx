@@ -354,7 +354,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
               onClick={()=>{setLookup('');setMenu(menuOpen?'':story.key)}}>{shortRenderLabel(story.title)}</button>
             {menuOpen && <div className={css.versions} role="group" aria-label="Versies en renders">
               <small>{story.standalone?'Losse export':getBoardConfig(story.board)?.name || story.board}
-                {story.attached>0 && ' · '+(id?'Export':'Gekoppeld')+' '+new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}</small>
+                {story.attached>0 && (!id || source?.renderedAt) && ' · '+(id?'Export':'Gekoppeld')+' '+new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}</small>
               {options.map(r=><button key={r.key} aria-current={r===story} onClick={()=>{
                 setMenu('');select(post.key);selectClip(latest.key);setVersion(r===latest?'':r.key);picker.current?.querySelector('button')?.focus()
               }}>{r===story?'✓ ':''}{r.title}</button>)}
@@ -438,7 +438,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       <div className={css.caption} aria-live="polite" {...projectSwipe}>
         <div className={css.credits}>
           {names && <div className={css.people} title={names}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
-          {story.attached>0 && <time dateTime={new Date(story.attached).toISOString()}>
+          {story.attached>0 && (!id || source?.renderedAt) && <time dateTime={new Date(story.attached).toISOString()}>
             {id?'Export':'Gekoppeld'} {new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}
           </time>}
         </div>

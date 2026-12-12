@@ -48,7 +48,7 @@ export async function latestCursor(token:string, path:string, recursive:boolean,
   if(!cursor)throw Error('missing cursor')
   return cursor
 }
-export type DropboxChange = {'.tag':'file'|'deleted'|'folder';path_lower:string} & Partial<ExportFile>
+export type DropboxChange = {'.tag':'file'|'deleted'|'folder';path_lower:string;media_info?:{metadata?:{time_taken?:string}}} & Partial<ExportFile>
 export function changesSince(token:string,cursor:string,signal:AbortSignal):Promise<{
   entries:DropboxChange[];cursor:string;has_more:boolean
 }>{
@@ -69,6 +69,7 @@ export async function recentExports(token: string, signal: AbortSignal, firstVid
         if (f?.['.tag'] === 'file' && f.path_display && f.server_modified) files.push({
           id: f.id, name: f.name, rev:f.rev, path_display: f.path_display, server_modified: f.server_modified,
           dimensions:f.media_info?.metadata?.dimensions,
+          renderedAt:f.media_info?.metadata?.time_taken,
         })
       }
       if (ext==='mp4' && page===0 && !signal.aborted) firstVideos?.(files.filter(f=>Date.parse(f.server_modified)>=cutoff))
@@ -86,7 +87,8 @@ export async function folderVersions(token:string, file:ExportFile, signal:Abort
   while (!signal.aborted) {
     for (const f of page.entries ?? []) {
       if (f['.tag']==='file' && f.path_display && f.server_modified && f.id)
-        files.push({id:f.id,name:f.name,rev:f.rev,path_display:f.path_display,server_modified:f.server_modified,dimensions:f.media_info?.metadata?.dimensions})
+        files.push({id:f.id,name:f.name,rev:f.rev,path_display:f.path_display,server_modified:f.server_modified,dimensions:f.media_info?.metadata?.dimensions,
+          renderedAt:f.media_info?.metadata?.time_taken})
     }
     if (!page.has_more || !page.cursor) break
     page=await rpc(token,'list_folder/continue',{cursor:page.cursor},signal)
