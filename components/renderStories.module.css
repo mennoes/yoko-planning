@@ -3,6 +3,8 @@
 .hero > :only-child { grid-column:1/-1; }
 .welcome { background:var(--yellow); color:#1a1a1a; border-radius:14px; padding-inline:clamp(16px,1.5vw,24px); }
 .welcome summary { display:flex; align-items:center; justify-content:space-between; min-height:52px; font-size:16px; font-weight:750; cursor:pointer; list-style:none; }
+.welcome summary { -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
+.welcome ::selection { color:#1a1a1a; background:#0002; }
 .welcome summary::-webkit-details-marker { display:none; }
 .weekPreview { display:grid; gap:3px; padding-block:13px; margin-right:14px; min-width:0; line-height:1.35; }
 .weekPreview strong { font-weight:800; }

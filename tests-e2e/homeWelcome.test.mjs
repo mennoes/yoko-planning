@@ -24,5 +24,13 @@ for (const mobile of [true,false]) test('Home: weekbericht opent in twee stappen
     await first.click()
     await first.click()
     assert.equal(await card.innerText(),current)
+    for (const theme of ['dark','light']) {
+      await page.evaluate(t=>{document.documentElement.dataset.theme=t},theme)
+      for (const label of [first.locator('strong'),next]) {
+        await label.dblclick({position:{x:16,y:10}})
+        assert.equal(await page.evaluate(()=>window.getSelection().toString().trim()),'')
+        assert.equal(await label.evaluate(el=>getComputedStyle(el).color),'rgb(26, 26, 26)')
+      }
+    }
   } finally {await browser.close()}
 })
