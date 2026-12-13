@@ -8,7 +8,8 @@ export function StorySpinner(){
   return <span className={css.loading} role="status" aria-label="Studio stories laden"/>
 }
 
-export function StoryPreview({story,active,peek,standby,cache,onReady,onEnd}:{
+export function StoryPreview({story,active,peek,standby,buffer,cache,onReady,onEnd}:{
+  buffer?:boolean;
   peek?:boolean;
   standby?:boolean;
   story: RenderStory; active:boolean; cache:ReturnType<typeof storyPreviewCache>|null;
@@ -62,7 +63,7 @@ export function StoryPreview({story,active,peek,standby,cache,onReady,onEnd}:{
   }
   return <>
     <video key={src} ref={video} data-active={active} hidden={standby} style={standby?{display:'none'}:undefined}
-      src={src} muted={muted} playsInline autoPlay={active} preload={active?'auto':'metadata'}
+      src={src} muted={muted} playsInline autoPlay={active} preload={active || buffer?'auto':'metadata'}
       onPlay={()=>setPaused(false)} onPause={()=>setPaused(true)}
       onTimeUpdate={({currentTarget:v})=>setProgress(v.duration?v.currentTime/v.duration:0)}
       onLoadedMetadata={e=>{

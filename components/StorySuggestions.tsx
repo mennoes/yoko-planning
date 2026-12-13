@@ -52,12 +52,15 @@ export function useSuggestions(enabled:boolean){
     }catch{setError('Keuze niet bevestigd. Controleer de lijst opnieuw.')}
     finally{busy.current=false;setSaving(false)}
   }
-  return {item,index,count:items.length,open:enabled && open,setOpen,move,decide,saving,error,refresh:()=>setRetry(n=>n+1)}
+  const next=items.length>1 ? items[(index+1)%items.length] : undefined
+  return {item,next,index,count:items.length,open:enabled && open,setOpen,move,decide,saving,error,refresh:()=>setRetry(n=>n+1)}
 }
 
 const noop=()=>{}
-export function StorySuggestions({queue}:{queue:ReturnType<typeof useSuggestions>}){
-  const {item,index,count,move,decide,saving,error,refresh}=queue
+export function StorySuggestions({queue,warm}:{queue:ReturnType<typeof useSuggestions>;warm:boolean}){
+  const {item,next,index,count,move,decide,saving,error,refresh}=queue
+  const [prepared,setPrepared]=useState('')
+  const clips=warm && next && /\.(mp4|m4v|webm)$/i.test(next.name) ? [item,next] : [item]
   const touch=useRef<{x:number;y:number}|null>(null)
   const cache=useMemo(()=>storyPreviewCache((key,signal)=>studio('reviewPreview',{key},signal)),[])
   useEffect(()=>()=>cache.clear(),[cache])
@@ -86,10 +89,11 @@ export function StorySuggestions({queue}:{queue:ReturnType<typeof useSuggestions
           if(Math.abs(dx)>45 && Math.abs(dx)>Math.abs(p.clientY-start.y)*1.5)move(dx<0?1:-1)
         }}>
         <div className={css.slide}>
-          <StoryPreview key={item.key} active cache={cache} onReady={noop} onEnd={noop}
-            story={{key:item.key,fileId:item.key,board:'review',itemId:item.key,project:item.suggestion || '',title:item.name,
-              owners:[],done:false,attached:Date.parse(item.modified),kind:/\.(mp4|m4v|webm)$/i.test(item.name)?'video':'image',
-              link:dropboxPath(item.path),preview:''}}/>
+          {clips.map((clip,k)=><StoryPreview key={clip.key} active={k===0} standby={k>0} buffer={prepared===item.key}
+            cache={cache} onReady={setPrepared} onEnd={noop}
+            story={{key:clip.key,fileId:clip.key,board:'review',itemId:clip.key,project:clip.suggestion || '',title:clip.name,
+              owners:[],done:false,attached:Date.parse(clip.modified),kind:/\.(mp4|m4v|webm)$/i.test(clip.name)?'video':'image',
+              link:dropboxPath(clip.path),preview:''}}/>)}
         </div>
       </div>
       <a className={css.reviewLink} href={dropboxPath(item.path)} target="_blank" rel="noreferrer" title={item.path}>{item.name} ↗</a>

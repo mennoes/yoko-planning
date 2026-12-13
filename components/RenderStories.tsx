@@ -189,8 +189,11 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     schedule()
     return ()=>{observer.disconnect();row.removeEventListener('scroll',schedule);cancelAnimationFrame(frame)}
   },[posts,collapsed,reviewing])
-  const warm=allowWarm && !!preparedFor
-  const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:setPreparedFor,reload,versions}
+  // Resolve nearby links immediately, but prioritize playback before buffering ahead.
+  const warm=allowWarm
+  const currentPost=posts[i]?.key
+  const markReady=useMemo(()=>()=>setPreparedFor(currentPost ?? ''),[currentPost])
+  const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:markReady,reload,versions}
   return <section className={css.card} aria-label="Studio stories" data-large={large}>
     <div className={css.viewBar}>
       <button aria-expanded={!collapsed} onClick={()=>{if(reviewing)queue.setOpen(false);else resize(!collapsed,large)}}>
@@ -204,7 +207,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         <span aria-hidden>↕</span> {large?'Compacter':'Hoger'}
       </button>}
     </div>
-    {reviewing && <StorySuggestions queue={queue}/>}
+    {reviewing && <StorySuggestions queue={queue} warm={warm}/>}
     <div hidden={collapsed || reviewing}>
     {loading ? <div className={css.pending} aria-busy="true"><StorySpinner /></div> :
     posts.length ? <div ref={feed} className={css.feed} tabIndex={0}
@@ -226,7 +229,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           onPointerUp={()=>{dragStart.current=null}}
           onClickCapture={e=>{if(dragged.current && e.detail){e.stopPropagation();dragged.current=false}}}>
       {posts.map((post,index)=><StoryPost key={post.key} {...shared} post={post}
-        active={!collapsed && !reviewing && index===i} nearby={!collapsed && !reviewing && warm && Math.abs(index-i)===1} />)}
+        active={!collapsed && !reviewing && index===i} nearby={!collapsed && !reviewing && warm && Math.abs(index-i)===1}
+        buffer={preparedFor===currentPost && index>=i} />)}
     </div> : !notice && working.length ? <div className={css.feed}>
       {working.map(fallback=><div key={JSON.stringify([fallback.board,fallback.itemId])} className={css.projectStory}>
       <small>{fallback.done ? 'Recent afgerond' : 'Nu in productie'} · {fallback.board}</small>
@@ -245,14 +249,14 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
 }
 
 type Carousel=ReturnType<typeof storyCarousel>
-function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady,reload,active,nearby}:{
+function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady,reload,active,nearby,buffer}:{
   post:Carousel['posts'][number]; versions:Carousel['versions']
   viewer:string; admin:boolean; token:string|null; open:React.ComponentProps<typeof RenderStories>['open']
   files:ExportFile[]; older:ExportFile[]; setOlder:React.Dispatch<React.SetStateAction<ExportFile[]>>
   setHidden:React.Dispatch<React.SetStateAction<Record<string,number>>>
   proofs:React.RefObject<Map<string,string>>; manualProofs:React.RefObject<Map<string,string>>
   cache:ReturnType<typeof storyPreviewCache>|null; warm:boolean; onReady:(key:string)=>void
-  reload:number; active:boolean; nearby:boolean
+  reload:number; active:boolean; nearby:boolean; buffer:boolean
 }){
   const { allMembers } = useTeam()
   const router = useRouter()
@@ -387,7 +391,7 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
         {(active || nearby) && <div className={css.slide}>
           {clips.map((clip,k)=>
                 <StoryPreview key={JSON.stringify([clip.key,clip.attached,reload])} story={clip} active={active && k===0}
-                  standby={k>0} peek={nearby || k>0} cache={cache} onReady={onReady}
+                  standby={k>0} peek={nearby || k>0} buffer={buffer} cache={cache} onReady={onReady}
                   onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}}/>)}
         </div>}
         {admin && token && story.kind==='video' && <button className={css.hideVideo} type="button" disabled={hiding}
