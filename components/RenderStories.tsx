@@ -175,19 +175,12 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       frame=0
       const center=row.getBoundingClientRect().top+Math.min(row.clientHeight/2,(stages[0]?.clientHeight ?? 0)/2+122)
       let nearest=0, distance=Infinity
-      const tops:number[]=[]
       stages.forEach((stage,index)=>{
         const rect=stage.getBoundingClientRect()
-        tops.push(rect.top)
         const delta=Math.abs(rect.top+rect.height/2-center)
         if(delta<distance){nearest=index;distance=delta}
       })
-      // Two cards can share a row. Respect the user's choice within it.
-      select(current=>{
-        const index=posts.findIndex(p=>p.key===current)
-        if(index>=0 && tops[index]===tops[nearest])return current
-        return posts[nearest]?.key ?? null
-      })
+      select(posts[nearest]?.key ?? null)
     }
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure)}
     const observer=new ResizeObserver(schedule)
