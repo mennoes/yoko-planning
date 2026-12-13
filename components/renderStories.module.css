@@ -92,7 +92,7 @@
 .feed { overflow-y:auto; scrollbar-width:thin; }
 .feed:has(article) { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:8px; background:var(--bg-primary,#141518); }
 .feed article { container-type:inline-size; background:var(--bg-card); }
-@container (min-width:800px) {
+@container (min-width:740px) {
   .feed:has(article + article) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 }
 .pending { position:relative; display:grid; place-items:center; }
