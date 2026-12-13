@@ -321,7 +321,7 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
     setActionError('')
   }
   async function removeVideo(){
-    if(!latest || hiding || !window.confirm('Weet je zeker dat je “'+latest.title+'” en alle eerdere versies voor iedereen uit Stories wilt halen? De bestanden blijven in Dropbox.'))return
+    if(!latest || hiding || !window.confirm('“'+story.title+'” inclusief alle versies voor iedereen uit Stories halen?\n\nAndere video’s van dit project blijven zichtbaar. De bestanden blijven in Dropbox.'))return
     const key=videoKey(latest)
     setHiding(true);setActionError('')
     try{
@@ -367,8 +367,6 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
               <a href={story.link} target="_blank" rel="noreferrer">Open in Dropbox ↗</a>
             </div>}
           </div>
-          {admin && token && story.kind==='video' && <button className={css.hideVideo} type="button" disabled={hiding}
-            aria-label="Video uit stories halen" title="Video uit stories halen" onClick={removeVideo}>×</button>}
         </div>
         {!story.standalone && <button className={css.status} data-status={story.status?.startsWith('Working on')?'Working on':story.status || (story.done?'Done':'')}
             title={(story.status || (story.done?'Done':'Geen status'))+' · Open item om de status te wijzigen'} onClick={()=>open(story)}>
@@ -384,6 +382,8 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
                   standby={k>0} peek={nearby || k>0} cache={cache} onReady={onReady}
                   onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}}/>)}
         </div>}
+        {admin && token && story.kind==='video' && <button className={css.hideVideo} type="button" disabled={hiding}
+          aria-label={'Video uit Stories halen: '+story.title} title="Deze video en alle versies uit Stories halen" onClick={removeVideo}>×</button>}
         {post.renders.length > 1 && <div className={css.clipButtons}>
           {[-1,1].map(delta=><button key={delta} type="button"
             aria-label={delta<0?'Vorige video':'Volgende video'} onClick={()=>moveClip(delta)}>
