@@ -58,6 +58,26 @@
 .viewBar button:first-child { flex:1; }
 .viewBar .sizeButton { font-size:14px; font-weight:500; color:var(--text-secondary); }
 .viewBar button:hover { background:var(--bg-hover); }
+.viewBar .suggestionTab { padding:0 10px; font-size:14px; gap:6px; color:var(--text-primary); }
+.suggestionTab span { padding:2px 6px; background:var(--yellow); color:#191919; border-radius:12px; font-size:12px; }
+.suggestionTab[aria-pressed=true] { box-shadow:inset 0 -3px var(--yellow); }
+.suggestions { border-top:1px solid var(--border-light); color:var(--text-primary); }
+.suggestions p { padding:0 16px; }
+.suggestionHead,.browse,.reviewActions { display:flex; align-items:center; gap:8px; }
+.suggestionHead { padding:12px 14px; justify-content:space-between; }
+.suggestionHead strong { display:block; font-size:clamp(16px,3.8cqw,22px); overflow-wrap:anywhere; }
+.browse { flex:none; font-size:13px; font-variant-numeric:tabular-nums; }
+.suggestions button { cursor:pointer; padding:0 10px; min-height:40px; min-width:38px; border-radius:8px; border:1px solid var(--border); background:var(--bg-hover); color:inherit; }
+.browse button { font-size:24px; }
+.suggestions button:disabled { opacity:.5; cursor:default; }
+.reviewLink { display:block; margin:12px 16px; color:var(--text-secondary); font-size:14px; overflow-wrap:anywhere; }
+.reviewActions { padding:0 14px 14px; }
+.reviewActions button { flex:1; font-size:14px; font-weight:650; }
+.reviewActions button:last-child { background:var(--accent); color:var(--accent-text,#141518); border:none; }
+@container (max-width:370px) {
+  .viewBar button,.viewBar .suggestionTab,.viewBar .sizeButton { font-size:13px; padding-inline:6px; gap:4px; }
+  .browse { gap:4px; }
+}
 .feed,.pending { height:calc(56.25cqw + 106px); }
 .card[data-large=true] :is(.feed,.pending) { height:max(calc(56.25cqw + 218px),72svh); }
 @media (min-width:769px) {

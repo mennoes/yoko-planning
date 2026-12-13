@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { accountAccessAdmin } from '@/lib/accountAccess'
-import { reviewExports, hiddenVideos, hideVideo, preparePlayback } from '@/lib/studioDropbox'
+import { reviewExports, reviewPreview, hiddenVideos, hideVideo, preparePlayback } from '@/lib/studioDropbox'
 import { activate, playable, automatic, discover, roots, verified, catalog, folderOf, prepare, readConnection, saveConnection, temporaryLink } from '@/lib/studioDropbox'
 import { renderFamily, storyLifetime } from '@/lib/renderStories'
 
@@ -45,8 +45,13 @@ export async function POST(req:Request){
       if(typeof body.key!=='string'|| !/^[a-f0-9]{16}$/.test(body.key))return json({},400)
       return json({until:await hideVideo(body.key)})
     }
-    if(body.action==='review' || body.action==='decide'){
+    if(body.action==='review' || body.action==='decide' || body.action==='reviewPreview'){
       if(!admin || !user.email_confirmed_at || user.email?.toLowerCase()!=='menno@studioyoko.nl')return json({},403)
+      if(body.action==='reviewPreview'){
+        if(typeof body.key!=='string')return json({},400)
+        const preview=await reviewPreview(c,body.key,req.signal)
+        return preview?json(preview):json({},404)
+      }
       const decide=body.action==='decide'
       if(decide && (typeof body.key!=='string' || typeof body.show!=='boolean'))return json({},400)
       const pending=await reviewExports(c,decide?{key:body.key,show:body.show}:undefined)

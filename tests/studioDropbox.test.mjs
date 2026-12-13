@@ -200,7 +200,10 @@ for(const show of [true,false])test('private review of a new unmatched revision:
   assert.equal((await request('phone','stream',{id:'loose'})).status,404)
   assert.deepEqual((await (await request('phone','feed')).json()).files.map(f=>f.id),['id:one'])
   const key=pending[0].key
+  assert.equal((await request('admin','reviewPreview',{key})).status,200)
+  assert.equal((await request('admin','reviewPreview',{key:'fake'})).status,404)
   for(const user of ['phone','anotherAdmin']){
+    assert.equal((await request(user,'reviewPreview',{key})).status,403)
     assert.equal((await request(user,'review')).status,403)
     assert.equal((await request(user,'decide',{key,show:true})).status,403)
   }
@@ -208,6 +211,7 @@ for(const show of [true,false])test('private review of a new unmatched revision:
   assert.equal((await list()).some(f=>f.id==='loose'),false)
   assert.equal((await request('admin','decide',{key,show})).status,200)
   assert.deepEqual(await review(),[])
+  assert.equal((await request('admin','reviewPreview',{key})).status,404)
   const file=(await list()).find(f=>f.id==='loose')
   assert.equal(!!file,show)
   if(show){

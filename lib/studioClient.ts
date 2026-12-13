@@ -3,7 +3,7 @@ import type { ExportFile } from './renderStories'
 type Result = {automatic:{ok:true};discover:{files:(ExportFile & {proof:string})[]};status:{allDropbox:boolean;automatic:boolean;roots?:string[];admin:boolean;connected:boolean;folders?:string[]};prepare:{folders:string[];ticket:string};activate:{ok:true};disconnect:{ok:true};feed:{files:(ExportFile & {proof:string})[]};versions:{files:ExportFile[]};stream:{link:string;original?:string}}
 export type ExportReview={key:string;name:string;path:string;modified:string;suggestion?:string}
 type StudioResult=Result & Record<'review'|'decide',{pending:ExportReview[]}> &
-  {hideVideo:{until:number};status:{hidden:Record<string,number>}}
+  {hideVideo:{until:number};status:{hidden:Record<string,number>};reviewPreview:Result['stream']}
 export async function studio<K extends keyof StudioResult>(action:K, args:Record<string,unknown>={},signal?:AbortSignal):Promise<StudioResult[K]> {
   const token=(await supabase?.auth.getSession())?.data.session?.access_token
   if(!token)throw Error('login')

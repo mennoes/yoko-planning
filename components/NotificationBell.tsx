@@ -6,10 +6,6 @@ import { createPortal } from 'react-dom'
 import { useProfile } from './ProfileContext'
 import { useTeamPhotos } from './TeamPhotosContext'
 import { IconBell } from './Icon'
-import { studio, type ExportReview } from '@/lib/studioClient'
-import { scheduleStories } from '@/lib/storySchedule'
-import { dropboxPath } from '@/lib/renderStories'
-import { supabase } from '@/lib/supabase'
 import teamData from '@/data/team.json'
 import {
   loadNotifications, markAllRead, markRead, deleteAll, onNotificationsChange,
@@ -49,46 +45,6 @@ export function NotificationBell({ label }: { label?: string } = {}) {
   const memberId     = profile?.memberId
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<Notification[]>([])
-  const [reviews,setReviews]=useState<ExportReview[]>([])
-  const [saving,setSaving]=useState(false)
-  const [reviewError,setReviewError]=useState('')
-  const [scanFailed,setScanFailed]=useState(false)
-  const [reviewKey,setReviewKey]=useState('')
-  const reviewIndex=Math.max(0,reviews.findIndex(r=>r.key===reviewKey))
-  const currentReview=memberId==='menno'?reviews[reviewIndex]:undefined
-  const generation=useRef(0)
-  useEffect(()=>{
-    if(!supabase || memberId!=='menno'){setReviews([]);return}
-    const ac=new AbortController()
-    async function refresh(){
-      if(document.hidden)return
-      const request=++generation.current
-      try{
-        const {pending}=await studio('review',{},ac.signal)
-        if(!ac.signal.aborted && request===generation.current){
-          setReviews(pending);setScanFailed(false)
-        }
-      }catch(e){
-        if(!ac.signal.aborted && request===generation.current){
-          setReviews([]);setScanFailed(!(e instanceof Error && e.message==='unlinked'))
-        }
-      }
-    }
-    const stop=scheduleStories(refresh)
-    return ()=>{ac.abort();stop()}
-  },[memberId])
-  async function decide(show:boolean){
-    if(!currentReview || saving)return
-    setSaving(true);setReviewError('')
-    try{
-      const {pending}=await studio('decide',{key:currentReview.key,show})
-      generation.current++
-      setReviewKey(pending[reviewIndex]?.key ?? '')
-      setReviews(pending)
-      if(show)window.dispatchEvent(new Event('studio-export-approved'))
-    }catch{setReviewError('Keuze niet bevestigd. Ververs en probeer opnieuw.')}
-    finally{setSaving(false)}
-  }
   const wrapRef = useRef<HTMLDivElement>(null)
   const btnRef  = useRef<HTMLButtonElement>(null)
   const [popPos, setPopPos] = useState<{ top: number; left: number } | null>(null)
@@ -164,7 +120,7 @@ export function NotificationBell({ label }: { label?: string } = {}) {
   }, [open])
 
   if (!memberId) return null
-  const unread = items.filter(i => !i.read).length + (currentReview?reviews.length:0)
+  const unread = items.filter(i => !i.read).length
 
   return (
     <div ref={wrapRef} style={{ position: 'relative' }}>
@@ -233,22 +189,7 @@ export function NotificationBell({ label }: { label?: string } = {}) {
               )}
             </div>
           </div>
-          {scanFailed && memberId==='menno' && <p role="status" style={{paddingInline:12,fontSize:13}}>Nieuwe exports konden niet worden gecontroleerd.</p>}
-          {currentReview && <section style={{padding:12,borderBottom:'1px solid var(--border-light)',fontSize:14,overflowWrap:'anywhere'}}>
-            <strong>In stories tonen?{reviews.length>1?' · '+(reviewIndex+1)+' van '+reviews.length:''}</strong>
-            {reviews.length>1 && <button className="yoko-control-button" disabled={saving} style={{marginLeft:8,padding:'6px 10px'}}
-              onClick={()=>{setReviewError('');setReviewKey(reviews[(reviewIndex+1)%reviews.length].key)}}>Volgende ›</button>}
-            {currentReview.suggestion && <div style={{marginTop:8}}>Suggestie uit map: <strong>{currentReview.suggestion}</strong></div>}
-            <p style={{margin:'6px 0',color:'var(--text-secondary)'}}>Geen agendaitem gevonden. Na akkoord ziet iedereen met een plannerlogin deze versie.</p>
-            <a href={dropboxPath(currentReview.path)} target="_blank" rel="noreferrer" style={{color:'var(--text-primary)'}}>{currentReview.name} ↗</a>
-            <small style={{display:'block',margin:'4px 0 10px',color:'var(--text-muted)'}}>
-              {new Date(currentReview.modified).toLocaleDateString('nl-NL')} · {currentReview.path.slice(0,currentReview.path.lastIndexOf('/'))}
-            </small>
-            <button disabled={saving} className="yoko-primary-button" style={{padding:'9px 12px'}} onClick={()=>decide(true)}>Toon in stories</button>
-            <button disabled={saving} className="yoko-control-button" style={{padding:'9px 12px',marginLeft:8}} onClick={()=>decide(false)}>Overslaan</button>
-            {reviewError && <p role="alert">{reviewError}</p>}
-          </section>}
-          {items.length === 0 && !currentReview ? (
+          {items.length === 0 ? (
             <p style={{ padding: '14px 12px', fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>
               Geen meldingen — even kalm.
             </p>

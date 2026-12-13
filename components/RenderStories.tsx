@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase'
 import { exportStories, storyCarousel, videoKey, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
 import { StoryPreview, StorySpinner } from './StoryPreview'
+import { StorySuggestions, useSuggestions } from './StorySuggestions'
 import { addRenderComment, applaudPost, loadCommentsFor, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
 import { useRouter } from 'next/navigation'
 import css from './renderStories.module.css'
@@ -58,6 +59,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     return ()=>{document.removeEventListener('visibilitychange',check);connection?.removeEventListener('change',check)}
   },[])
   const [admin,setAdmin]=useState(false)
+  const queue=useSuggestions(!!supabase && admin && automatic && viewer==='menno')
+  const reviewing=queue.open && !collapsed
   const manualProofs=useRef(new Map<string,string>())
   const cache=useMemo(()=>token ? storyPreviewCache(async(key,signal)=>{
     if(!supabase)return {link:await streamUrl(token,key,signal)}
@@ -164,7 +167,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   // Playback follows the viewport. Never reposition the feed to select a project.
   useEffect(()=>{
     const row=feed.current
-    if(!row || collapsed)return
+    if(!row || collapsed || reviewing)return
     let frame=0
     const stages=Array.from(row.querySelectorAll<HTMLElement>('.'+css.stage))
     const measure=()=>{
@@ -185,19 +188,24 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     row.addEventListener('scroll',schedule,{passive:true})
     schedule()
     return ()=>{observer.disconnect();row.removeEventListener('scroll',schedule);cancelAnimationFrame(frame)}
-  },[posts,collapsed])
+  },[posts,collapsed,reviewing])
   const warm=allowWarm && !!preparedFor
   const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:setPreparedFor,reload,versions}
   return <section className={css.card} aria-label="Studio stories" data-large={large}>
     <div className={css.viewBar}>
-      <button aria-expanded={!collapsed} onClick={()=>resize(!collapsed,large)}>
+      <button aria-expanded={!collapsed} onClick={()=>{if(reviewing)queue.setOpen(false);else resize(!collapsed,large)}}>
         <span aria-hidden>{collapsed?'▸':'▾'}</span> Stories
       </button>
-      {!collapsed && <button className={css.sizeButton} onClick={()=>resize(false,!large)}>
+      {(queue.count>0 || queue.error || reviewing) && <button className={css.suggestionTab} aria-pressed={reviewing}
+        onClick={()=>{if(collapsed)resize(false,large);queue.setOpen(!reviewing)}}>
+        Suggesties <span>{queue.count || (queue.error?'!':0)}</span>
+      </button>}
+      {!collapsed && !reviewing && <button className={css.sizeButton} onClick={()=>resize(false,!large)}>
         <span aria-hidden>↕</span> {large?'Compacter':'Hoger'}
       </button>}
     </div>
-    <div hidden={collapsed}>
+    {reviewing && <StorySuggestions queue={queue}/>}
+    <div hidden={collapsed || reviewing}>
     {loading ? <div className={css.pending} aria-busy="true"><StorySpinner /></div> :
     posts.length ? <div ref={feed} className={css.feed} tabIndex={0}
           onPointerDown={e=>{
@@ -218,7 +226,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           onPointerUp={()=>{dragStart.current=null}}
           onClickCapture={e=>{if(dragged.current && e.detail){e.stopPropagation();dragged.current=false}}}>
       {posts.map((post,index)=><StoryPost key={post.key} {...shared} post={post}
-        active={!collapsed && index===i} nearby={!collapsed && warm && Math.abs(index-i)===1} />)}
+        active={!collapsed && !reviewing && index===i} nearby={!collapsed && !reviewing && warm && Math.abs(index-i)===1} />)}
     </div> : !notice && working.length ? <div className={css.feed}>
       {working.map(fallback=><div key={JSON.stringify([fallback.board,fallback.itemId])} className={css.projectStory}>
       <small>{fallback.done ? 'Recent afgerond' : 'Nu in productie'} · {fallback.board}</small>

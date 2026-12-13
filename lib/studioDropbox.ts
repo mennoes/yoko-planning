@@ -350,10 +350,19 @@ function reviewContext(path:string){
   const meaningful=parts.slice(0,boundary).filter(s=>! /^(?:build|projecten|projects|klanten|clients|done|productie|production)$/i.test(s))
   return [...new Set([meaningful[0],meaningful.at(-1)].filter(Boolean))].join(' · ')
 }
-export async function reviewExports(c:Connection,choice?:{key:string;show:boolean}){
+async function pendingReviews(c:Connection){
   const {unmatched}=await scanned(c)
   const seen=await decisions(c)
-  const pending=unmatched.filter(f=>!approvedSeries(f) && !seen.has(marker(c,f,'show')) && !seen.has(marker(c,f,'skip')))
+  return unmatched.filter(f=>!approvedSeries(f) && !seen.has(marker(c,f,'show')) && !seen.has(marker(c,f,'skip')))
+}
+export async function reviewPreview(c:Connection,key:string,signal:AbortSignal){
+  const file=(await pendingReviews(c)).find(f=>marker(c,f,'review')===key)
+  if(!file || !eligible(c,file))return null
+  // Recheck the live path and revision without issuing a team playback proof.
+  return temporaryLink(c,{...file,standalone:true},signal)
+}
+export async function reviewExports(c:Connection,choice?:{key:string;show:boolean}){
+  const pending=await pendingReviews(c)
   if(choice){
     const f=pending.find(file=>marker(c,file,'review')===choice.key)
     if(!f || !eligible(c,f))return null
