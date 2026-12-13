@@ -1576,7 +1576,7 @@ export default function HomePage() {
     sectionOrder.indexOf('overload') === sectionOrder.indexOf('deadlines') + 1
   const storyCard = memberId && <RenderStories key={memberId} viewer={memberId} {...studioFeed} open={s => setHomeDetail({ boardId: s.board, parentItemId: s.itemId, subitemId: s.subId })} />
   return (
-    <div style={{ maxWidth: 1800, padding: isMobile ? '16px 16px 60px' : '28px clamp(20px, 2vw, 36px) 80px' }}>
+    <div style={{ padding: isMobile ? '16px 16px 60px' : '16px clamp(16px, 1.5vw, 32px) 80px' }}>
 
       {isMobile && <HomePullRefresh />}
       <div className={storyCss.hero}>

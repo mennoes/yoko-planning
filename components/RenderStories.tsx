@@ -162,6 +162,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     .sort((a,b) => Number(a.done) - Number(b.done) || (b.start ?? '').localeCompare(a.start ?? '')).slice(0,8), [projects, today, from])
   const loading=!posts.length && !notice && (!checked || (token && (manual===null || (automatic && extra===null))))
   const feed=useRef<HTMLDivElement>(null)
+  const [visible,setVisible]=useState<Set<number>>(()=>new Set())
   const dragStart=useRef<{y:number;top:number}|null>(null)
   const dragged=useRef(false)
   // Playback follows the viewport. Never reposition the feed to select a project.
@@ -172,22 +173,41 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     const stages=Array.from(row.querySelectorAll<HTMLElement>('.'+css.stage))
     const measure=()=>{
       frame=0
-      const center=row.getBoundingClientRect().top+Math.min(row.clientHeight/2,row.clientWidth*.28125+122)
+      const center=row.getBoundingClientRect().top+Math.min(row.clientHeight/2,(stages[0]?.clientHeight ?? 0)/2+122)
       let nearest=0, distance=Infinity
+      const tops:number[]=[]
       stages.forEach((stage,index)=>{
         const rect=stage.getBoundingClientRect()
+        tops.push(rect.top)
         const delta=Math.abs(rect.top+rect.height/2-center)
         if(delta<distance){nearest=index;distance=delta}
       })
-      select(posts[nearest]?.key ?? null)
+      // Two cards can share a row. Respect the user's choice within it.
+      select(current=>{
+        const index=posts.findIndex(p=>p.key===current)
+        if(index>=0 && tops[index]===tops[nearest])return current
+        return posts[nearest]?.key ?? null
+      })
     }
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure)}
     const observer=new ResizeObserver(schedule)
+    const inView=new IntersectionObserver(entries=>{
+      setVisible(previous=>{
+        const next=new Set(previous)
+        for(const entry of entries){
+          const index=stages.indexOf(entry.target as HTMLElement)
+          if(entry.isIntersecting)next.add(index)
+          else next.delete(index)
+        }
+        return next.size===previous.size && [...next].every(index=>previous.has(index)) ? previous : next
+      })
+    },{root:row})
+    stages.forEach(stage=>inView.observe(stage))
     observer.observe(row)
     for(const article of row.children)observer.observe(article)
     row.addEventListener('scroll',schedule,{passive:true})
     schedule()
-    return ()=>{observer.disconnect();row.removeEventListener('scroll',schedule);cancelAnimationFrame(frame)}
+    return ()=>{observer.disconnect();inView.disconnect();row.removeEventListener('scroll',schedule);cancelAnimationFrame(frame)}
   },[posts,collapsed,reviewing])
   // Resolve nearby links immediately, but prioritize playback before buffering ahead.
   const warm=allowWarm
@@ -229,8 +249,9 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
           onPointerUp={()=>{dragStart.current=null}}
           onClickCapture={e=>{if(dragged.current && e.detail){e.stopPropagation();dragged.current=false}}}>
       {posts.map((post,index)=><StoryPost key={post.key} {...shared} post={post}
-        active={!collapsed && !reviewing && index===i} nearby={!collapsed && !reviewing && warm && Math.abs(index-i)===1}
-        buffer={preparedFor===currentPost && index>=i} />)}
+        active={!collapsed && !reviewing && index===i} activate={()=>select(post.key)}
+        nearby={!collapsed && !reviewing && index!==i && (visible.has(index) || (warm && Math.abs(index-i)===1))}
+        buffer={warm && preparedFor===currentPost && (index===i || index===i+1)} />)}
     </div> : !notice && working.length ? <div className={css.feed}>
       {working.map(fallback=><div key={JSON.stringify([fallback.board,fallback.itemId])} className={css.projectStory}>
       <small>{fallback.done ? 'Recent afgerond' : 'Nu in productie'} · {fallback.board}</small>
@@ -249,14 +270,14 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
 }
 
 type Carousel=ReturnType<typeof storyCarousel>
-function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady,reload,active,nearby,buffer}:{
+function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady,reload,active,nearby,buffer,activate}:{
   post:Carousel['posts'][number]; versions:Carousel['versions']
   viewer:string; admin:boolean; token:string|null; open:React.ComponentProps<typeof RenderStories>['open']
   files:ExportFile[]; older:ExportFile[]; setOlder:React.Dispatch<React.SetStateAction<ExportFile[]>>
   setHidden:React.Dispatch<React.SetStateAction<Record<string,number>>>
   proofs:React.RefObject<Map<string,string>>; manualProofs:React.RefObject<Map<string,string>>
   cache:ReturnType<typeof storyPreviewCache>|null; warm:boolean; onReady:(key:string)=>void
-  reload:number; active:boolean; nearby:boolean; buffer:boolean
+  reload:number; active:boolean; nearby:boolean; buffer:boolean; activate:()=>void
 }){
   const { allMembers } = useTeam()
   const router = useRouter()
@@ -333,14 +354,15 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
     setActionError('')
   }
   async function removeVideo(){
-    if(!latest || hiding || !window.confirm('“'+story.title+'” inclusief alle versies voor iedereen uit Stories halen?\n\nAndere video’s van dit project blijven zichtbaar. De bestanden blijven in Dropbox.'))return
+    const versions=story.kind==='video'?' inclusief alle versies':''
+    if(!latest || hiding || !window.confirm('“'+story.title+'”'+versions+' voor iedereen uit Stories halen?\n\nDe andere renders blijven zichtbaar. De bestanden blijven in Dropbox.'))return
     const key=videoKey(latest)
     setHiding(true);setActionError('')
     try{
       const {until}=await studio('hideVideo',{key})
       setHidden(prev=>({...prev,[key]:until}))
       setMenu('');setVersion('');selectClip('')
-    }catch{setActionError('Video niet verborgen. Probeer opnieuw.')}
+    }catch{setActionError('Render niet verborgen. Probeer opnieuw.')}
     finally{setHiding(false)}
   }
   function makeSocial() {
@@ -358,7 +380,9 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
   }
   const names = story?.owners.map(id => allMembers.find(m => m.id === id)?.name || id).join(' · ')
   const clips=active && warm && nextClip?.kind==='video' ? [story,nextClip] : [story]
-  return <article aria-label={story.project}>
+  return <article aria-label={story.project} onClickCapture={e=>{
+    if(!active && (e.target as Element).closest('.'+css.clipButtons+',.'+css.dots+',.'+css.versions))activate()
+  }}>
     <header>
       <div className={css.heading} aria-live="polite">
         <div className={css.titleRow}>
@@ -394,8 +418,10 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
                   standby={k>0} peek={nearby || k>0} buffer={buffer} cache={cache} onReady={onReady}
                   onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}}/>)}
         </div>}
-        {admin && token && story.kind==='video' && <button className={css.hideVideo} type="button" disabled={hiding}
-          aria-label={'Video uit Stories halen: '+story.title} title="Deze video en alle versies uit Stories halen" onClick={removeVideo}>×</button>}
+        {!active && story.kind==='video' && <button className={css.play} aria-label={'Afspelen: '+story.project} onClick={activate}><span>▶</span></button>}
+        {admin && token && <button className={css.hideVideo} type="button" disabled={hiding}
+          aria-label={(story.kind==='video'?'Video':'Afbeelding')+' uit Stories halen: '+story.title}
+          title={story.kind==='video'?'Deze video en alle versies uit Stories halen':'Deze afbeelding uit Stories halen'} onClick={removeVideo}>×</button>}
         {post.renders.length > 1 && <div className={css.clipButtons}>
           {[-1,1].map(delta=><button key={delta} type="button"
             aria-label={delta<0?'Vorige video':'Volgende video'} onClick={()=>moveClip(delta)}>

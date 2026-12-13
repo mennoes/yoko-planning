@@ -8,6 +8,15 @@ const exports = {}
 runInNewContext(js,{exports,URL})
 const project = {project:'Documentaire: Dolfijnen Marineland', board:'studio', itemId:'a',owners:['m'],done:false}
 const file = {id:'id:test',path_display:'/Documentaire/04 Marineland/03 Exports/client/v01.mp4',name:'v01.mp4',server_modified:'2026-12-10T12:23:44Z'}
+test('een afbeelding verbergen laat de andere renders in hetzelfde project staan',()=>{
+  const [video]=exports.exportStories([file],[project])
+  const image={...video,key:'image',fileId:'image',kind:'image',title:'sheet v01.jpg'}
+  const other={...image,key:'other',fileId:'other',title:'sheet v02.jpg'}
+  assert.equal(exports.storyCarousel([video,image,other],{},video.attached).posts[0].renders.length,3)
+  const hidden={[exports.videoKey(image)]:video.attached}
+  const {posts}=exports.storyCarousel([video,image,other],hidden,video.attached)
+  assert.deepEqual(new Set(posts[0].renders),new Set([video,other]))
+})
 test('16:9 opent eerst bij gelijke tijd, zonder versies kwijt te raken',()=>{
   const make=(name,attached,dimensions)=>{
     const [story]=exports.exportStories([{...file,id:name,name,dimensions,path_display:file.path_display.replace('v01.mp4',name)}],[project])
