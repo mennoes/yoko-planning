@@ -38,6 +38,22 @@ test('Hearst: apostrof, aantallen en submappen, maar geen andere opdracht of dub
   }
   assert.equal(match(path,titles).length,0)
 })
+test('Booking heeft één carrousel met drie losse renders en versies per render',()=>{
+  const names=['Person + graphics.mp4','Motion 01 _ Occupancy · ADR · RevPAR _ 1080p _ 55s.mp4','B1.4.03 Rough cut v01 · mentor.mp4','B1.4.03 Rough cut v02 · mentor.mp4']
+  const files=names.map((name,i)=>({...file,id:String(i),name,standalone:true,seriesTitle:'Booking Skills Academy',
+    path_display:'/Booking/03 Build/03 Exports/'+(i>=2?'Edit person/':'')+name}))
+  const {posts,versions}=exports.storyCarousel(exports.exportStories(files,[]),{},Date.parse(file.server_modified))
+  assert.equal(posts.length,1)
+  assert.equal(posts[0].renders.length,3)
+  assert.ok(posts[0].renders.every(r=>r.project==='Booking Skills Academy'))
+  assert.equal(versions.get(exports.videoKey(posts[0].renders.find(r=>r.title===names[3]))).length,2)
+})
+test('herkent een uniek project boven Build maar niet alleen een klant of een dubbel project',()=>{
+  const clip={...file,path_display:'/Documentaire/Marineland/03 Build/Exports/v01.mp4'}
+  assert.equal(exports.exportStories([clip],[project]).length,1)
+  assert.equal(exports.exportStories([clip],[project,{...project,itemId:'other'}]).length,0)
+  assert.equal(exports.exportStories([clip],[{...project,project:'Documentaire'}]).length,0)
+})
 test('een goedgekeurde losse export krijgt geen fictieve agendakoppeling',()=>{
   const [story]=exports.exportStories([{...file,standalone:true}],[])
   assert.equal(story.standalone,true)

@@ -5,7 +5,7 @@ export type RenderStory = {
   owners: string[]; done: boolean; status?: string; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string; widescreen?: boolean
 }
 
-export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; renderedAt?:string|null; rev?:string; standalone?:boolean; matchedProject?:string; dimensions?: {width:number; height:number} }
+export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; renderedAt?:string|null; rev?:string; standalone?:boolean; seriesTitle?:string; matchedProject?:string; dimensions?: {width:number; height:number} }
 
 export function dropboxPath(path:string){
   return 'https://www.dropbox.com/home'+path.split('/').map(encodeURIComponent).join('/')
@@ -116,7 +116,8 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     const kind = /\.(mp4|webm|m4v)$/i.test(file.name) ? 'video' : /\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ? 'image' : null
     if (!kind || !Number.isFinite(Date.parse(file.server_modified))) continue
     if(file.standalone){
-      result.push({board:'studio-exports',itemId:file.id,project:file.name.replace(/\.[^.]+$/,''),
+      result.push({board:'studio-exports',itemId:file.seriesTitle ? 'series:'+file.seriesTitle : file.id,
+        project:file.seriesTitle || file.name.replace(/\.[^.]+$/,''),
         standalone:true,owners:[],done:false,key:file.id,fileId:file.id,title:file.name,kind,preview:'',
         attached:Date.parse(file.renderedAt ?? file.server_modified),link:dropboxPath(file.path_display)})
       continue
@@ -124,6 +125,9 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     const boundary=parts.findIndex(p=>/^(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)$/i.test(p))
     if(boundary<1 || boundary===parts.length-1)continue
     const path=parts.slice(0,boundary)
+    // A production phase is not a project. Never fall back to the client alone.
+    while(path.length>2 && /^(?:\d+[\s._-]*)?(?:build|productie|production|post[ -]?production|montage|edit)$/i.test(path.at(-1)!))path.pop()
+    const viaParent=path.length<boundary
     const folder=new Set(words(path.join(' ')))
     const nearest=new Set(words(path.at(-1) ?? ''))
     const tokens=new Set(words(parts.join(' ')))
@@ -141,6 +145,7 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
       if((show && family && show!==family) || (episodes.length && code!==episodes[0]))return []
       const hits=keys.filter(k=>folder.has(k))
       const local=hits.filter(k=>nearest.has(k))
+      if(viaParent && (hits.length<2 || !local.some(topic)))return []
       // A client folder alone is not evidence for a new project underneath it.
       if(!local.length || (code && !folder.has(code)))return []
       // An episode can be renumbered. Don't trust its number over conflicting titles.

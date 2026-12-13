@@ -100,7 +100,7 @@ test('only smaller proxies of accessible sources are served, with original fallb
     assert.notEqual((await a.request('phone','stream',{id:'id:one'})).status,200)
   }
 })
-test('pre-activation Booking exports require individual review across the rolling 30 days',async()=>{
+test('Booking Skills Academy shares only approved export locations and keeps other proposals private',async()=>{
   const a=app()
   await a.request('admin','activate',{ticket:a.ticket,folders:[a.folder]})
   await a.request('admin','automatic',{enabled:true,allDropbox:true})
@@ -111,6 +111,10 @@ test('pre-activation Booking exports require individual review across the rollin
     '/Studio/Skills Academy/03 Build/Exports/Cut.mp4',
     '/Booking/Archief/Exports/Cut.mp4','/Booking/Exports/test.mp4','/Booking/Aangeleverd/Exports/Cut.mp4',
     '/Booking/Exports/Expired.mp4','/Studio/Project/Exports/PrivateReview.mp4',
+    '/Booking/03 Build/03 Exports/Other project/Teaser.mp4',
+    '/Booking/03 Build/03 Exports/Private cut.mp4',
+    '/Booking/03 Build/03 Exports/Old.mp4',
+    '/Booking/03 Build/03 Exports/Edit person/test.mp4',
   ]
   const entries=paths.map((path_display,i)=>({
     '.tag':'file',id:'file:'+i,name:path_display.split('/').pop(),path_display,path_lower:path_display.toLowerCase(),rev:'rev'+i,
@@ -121,14 +125,16 @@ test('pre-activation Booking exports require individual review across the rollin
   a.advance()
   const server=a.restart(), c=await server.readConnection()
   const pending=await server.reviewExports(c)
-  assert.deepEqual(Array.from(pending,f=>f.path),[...paths.slice(0,4),paths[8]])
-  assert.deepEqual(Array.from(pending,f=>f.suggestion),['Booking','Booking','Booking','Studio · Skills Academy','Studio · Project'])
+  assert.deepEqual(Array.from(pending,f=>f.path),[paths[3],paths[8],paths[9]])
+  assert.deepEqual(Array.from(pending,f=>f.suggestion),['Studio · Skills Academy','Studio · Project','Booking'])
   assert.equal((await server.catalog(c)).some(f=>paths.includes(f.path_display)),false)
-  assert.equal((await server.discover(c)).some(f=>paths.includes(f.path_display)),false)
+  const shared=(await server.discover(c)).filter(f=>paths.includes(f.path_display))
+  assert.deepEqual(Array.from(shared,f=>f.path_display),paths.slice(0,3))
+  assert.ok(shared.every(f=>f.standalone && f.seriesTitle==='Booking Skills Academy' && f.proof))
   await server.reviewExports(c,{key:pending[0].key,show:true})
   await server.reviewExports(c,{key:pending[1].key,show:false})
-  assert.deepEqual(Array.from((await server.discover(c)).filter(f=>f.standalone),f=>f.path_display),[paths[0]])
-  assert.equal((await server.reviewExports(c)).length,3)
+  assert.deepEqual(Array.from((await server.discover(c)).filter(f=>f.standalone),f=>f.path_display),paths.slice(0,4))
+  assert.equal((await server.reviewExports(c)).length,1)
 })
 test('a Dropbox update is not a new render: old and undated videos never enter review',async()=>{
   const a=app()

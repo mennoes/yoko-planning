@@ -145,7 +145,7 @@ async function load(c:Connection){
   if(!since)return files
   // Do not leak new unmatched filenames through the older manual feed,
   // versions or id-only stream endpoints. Approved extras travel via discover.
-  const incoming=files.filter(f=>!excluded.test(f.path_display))
+  const incoming=await respectSkips(c,files.filter(f=>!excluded.test(f.path_display) && !approvedSeries(f)))
   const matches=new Map(exportStories(incoming,await plannerProjects()).map(s=>[s.fileId,JSON.stringify([s.board,s.itemId])]))
   return incoming.filter(f=>matches.has(f.id) || (!f.rev && Date.parse(f.server_modified)<since))
     .map(f=>({...f,matchedProject:matches.get(f.id)}))
@@ -268,10 +268,15 @@ function indexed(c:Connection){
   }
   return indexCache.files
 }
+// Explicitly approved delivery locations, not the entire client's Dropbox.
+function approvedSeries(file:ExportFile){
+  if(/^\/Booking\/03 Build\/03 Exports(?:\/Edit person)?$/i.test(folderOf(file.path_display))
+    && /\.(?:mp4|m4v|webm)$/i.test(file.name))return 'Booking Skills Academy'
+}
 async function scan(c:Connection){
   const [files,projects]=await Promise.all([indexed(c),plannerProjects()])
-  const candidates=files.filter(f=>eligible(c,f))
-  const matches=new Map(exportStories(candidates,projects).map(s=>[s.fileId,JSON.stringify([s.board,s.itemId])]))
+  const candidates=await respectSkips(c,files.filter(f=>eligible(c,f)))
+  const matches=new Map(exportStories(candidates.filter(f=>!approvedSeries(f)),projects).map(s=>[s.fileId,JSON.stringify([s.board,s.itemId])]))
   const matched=candidates.filter(f=>matches.has(f.id) && !c.folders.includes(folderOf(f.path_display)))
     .map(f=>playable(c,{...f,matchedProject:matches.get(f.id)}))
   const unmatched=candidates.filter(f=>!matches.has(f.id) && f.rev && f.renderedAt &&
@@ -309,6 +314,12 @@ async function markerNames(prefix:string){
   }
 }
 const decisions=(c:Connection)=>markerNames('reviews/'+c.revision)
+// A stronger folder match must not override a decision on this exact revision.
+async function respectSkips(c:Connection, files:ExportFile[]){
+  if(!files.some(f=>f.rev))return files
+  const seen=await decisions(c)
+  return files.filter(f=>!f.rev || !seen.has(marker(c,f,'skip')))
+}
 export async function hiddenVideos(){
   const hidden:Record<string,number>={}
   for(const name of await markerNames('hidden-videos')){
@@ -329,8 +340,8 @@ export async function discover(c:Connection){
   const {matched,unmatched}=await scanned(c)
   if(!unmatched.length)return matched
   const seen=await decisions(c).catch(()=>new Set<string>())
-  return [...matched,...unmatched.filter(f=>seen.has(marker(c,f,'show')) && !seen.has(marker(c,f,'skip')))
-    .map(f=>playable(c,{...f,standalone:true}))]
+  return [...matched,...unmatched.filter(f=>(approvedSeries(f) || seen.has(marker(c,f,'show'))) && !seen.has(marker(c,f,'skip')))
+    .map(f=>playable(c,{...f,standalone:true,seriesTitle:approvedSeries(f)}))]
 }
 // Folder hints are private context for the reviewer, never permission to publish.
 function reviewContext(path:string){
@@ -342,7 +353,7 @@ function reviewContext(path:string){
 export async function reviewExports(c:Connection,choice?:{key:string;show:boolean}){
   const {unmatched}=await scanned(c)
   const seen=await decisions(c)
-  const pending=unmatched.filter(f=>!seen.has(marker(c,f,'show')) && !seen.has(marker(c,f,'skip')))
+  const pending=unmatched.filter(f=>!approvedSeries(f) && !seen.has(marker(c,f,'show')) && !seen.has(marker(c,f,'skip')))
   if(choice){
     const f=pending.find(file=>marker(c,file,'review')===choice.key)
     if(!f || !eligible(c,f))return null
