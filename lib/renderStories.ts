@@ -116,6 +116,12 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     const kind = /\.(mp4|webm|m4v)$/i.test(file.name) ? 'video' : /\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ? 'image' : null
     if (!kind || !Number.isFinite(Date.parse(file.server_modified))) continue
     if(file.standalone){
+      const linked=file.matchedProject && projects.find(p=>JSON.stringify([p.board,p.itemId])===file.matchedProject)
+      if(linked){
+        result.push({...linked,key:file.id,fileId:file.id,title:file.name,kind,preview:'',
+          widescreen:widescreen(file.path_display,file.dimensions),attached:Date.parse(file.renderedAt ?? file.server_modified),link:dropboxPath(file.path_display)})
+        continue
+      }
       result.push({board:'studio-exports',itemId:file.seriesTitle ? 'series:'+file.seriesTitle : file.id,
         project:file.seriesTitle || file.name.replace(/\.[^.]+$/,''),
         standalone:true,owners:[],done:false,key:file.id,fileId:file.id,title:file.name,kind,preview:'',

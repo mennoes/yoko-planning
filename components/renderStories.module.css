@@ -70,6 +70,24 @@
 .suggestions button { cursor:pointer; padding:0 10px; min-height:40px; min-width:38px; border-radius:8px; border:1px solid var(--border); background:var(--bg-hover); color:inherit; }
 .browse button { font-size:24px; }
 .suggestions button:disabled { opacity:.5; cursor:default; }
+.choice { display:grid; gap:8px; padding:0 16px 14px; grid-template-columns:minmax(0,1fr); }
+.choice span { font-size:14px; color:var(--text-secondary); }
+.choice input,.choice select { width:100%; min-width:0; color:inherit; font:inherit; background:var(--bg-hover); border:1px solid var(--border); padding:10px; border-radius:6px; }
+.choice .reviewActions { padding:0; }
+.choice .loose { background:none; color:var(--text-secondary); border:0; }
+.legend { display:none; }
+@media(min-width:769px) {
+  .suggestions { max-height:calc(100dvh - 76px); overflow-y:auto; }
+  .suggestions .stage { max-height:44dvh; width:100%; }
+  @container (min-width:660px) {
+    .timeline:has(.legend) { display:grid; grid-template-columns:minmax(0,1fr) clamp(164px,24cqw,240px); }
+    .legend { position:relative; display:block; height:calc(100dvh - 76px); overflow:auto; border-left:1px solid var(--border-light); }
+    .legend button { display:block; width:100%; padding:13px 12px; text-align:left; font:inherit; font-size:14px; color:var(--text-secondary); background:none; border:0; border-left:3px solid transparent; overflow-wrap:anywhere; cursor:pointer; }
+    .legend button:hover { background:var(--bg-hover); }
+    .legend button[aria-current=true] { background:var(--bg-hover); border-color:var(--yellow); color:var(--text-primary); font-weight:700; }
+    .timeline:has(.legend) .feed::after { content:''; height:max(0px,calc(100dvh - 76px - 56.25cqw * .76 - 80px)); }
+  }
+}
 .reviewLink { display:block; margin:12px 16px; color:var(--text-secondary); font-size:14px; overflow-wrap:anywhere; }
 .reviewActions { padding:0 14px 14px; }
 .reviewActions button { flex:1; font-size:14px; font-weight:650; }

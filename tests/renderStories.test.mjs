@@ -8,6 +8,14 @@ const exports = {}
 runInNewContext(js,{exports,URL})
 const project = {project:'Documentaire: Dolfijnen Marineland', board:'studio', itemId:'a',owners:['m'],done:false}
 const file = {id:'id:test',path_display:'/Documentaire/04 Marineland/03 Exports/client/v01.mp4',name:'v01.mp4',server_modified:'2026-12-10T12:23:44Z'}
+test('a reviewed export opens its chosen project even when the file name is unrelated',()=>{
+  const linked={...file,standalone:true,matchedProject:JSON.stringify(['studio','a'])}
+  const [story]=exports.exportStories([linked],[project])
+  assert.equal(story.itemId,'a')
+  assert.equal(story.board,'studio')
+  assert.ok(!story.standalone)
+  assert.ok(exports.exportStories([linked],[])[0].standalone)
+})
 test('een afbeelding verbergen laat de andere renders in hetzelfde project staan',()=>{
   const [video]=exports.exportStories([file],[project])
   const image={...video,key:'image',fileId:'image',kind:'image',title:'sheet v01.jpg'}

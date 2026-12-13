@@ -13,6 +13,8 @@ export async function POST(req:Request){
   const {data:{user},error}=await supabaseAdmin.auth.getUser(auth.slice(7))
   if(error || !user || user.is_anonymous)return json({error:'login'},401)
   const admin=accountAccessAdmin(user.app_metadata)
+  const reviewer=!!user.email_confirmed_at && (user.email?.toLowerCase()==='vincent@studioyoko.nl' ||
+    (admin && user.email?.toLowerCase()==='menno@studioyoko.nl'))
   const body=await req.json().catch(()=>null)
   if(!body || typeof body.action!=='string')return json({error:'request'},400)
   try {
@@ -37,7 +39,7 @@ export async function POST(req:Request){
       }
       return json({ok:true})
     }
-    if(body.action==='status')return json({admin,hidden:c?await hiddenVideos():{},connected:!!c,allDropbox:!!c?.allDropbox,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
+    if(body.action==='status')return json({admin,reviewer,hidden:c?await hiddenVideos():{},connected:!!c,allDropbox:!!c?.allDropbox,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
     if(!c)return json({error:'unlinked'},409)
     if(body.action==='feed')preparePlayback(c)
     if(body.action==='hideVideo'){
@@ -46,7 +48,7 @@ export async function POST(req:Request){
       return json({until:await hideVideo(body.key)})
     }
     if(body.action==='review' || body.action==='decide' || body.action==='reviewPreview'){
-      if(!admin || !user.email_confirmed_at || user.email?.toLowerCase()!=='menno@studioyoko.nl')return json({},403)
+      if(!reviewer)return json({},403)
       if(body.action==='reviewPreview'){
         if(typeof body.key!=='string')return json({},400)
         const preview=await reviewPreview(c,body.key,req.signal)
@@ -54,7 +56,7 @@ export async function POST(req:Request){
       }
       const decide=body.action==='decide'
       if(decide && (typeof body.key!=='string' || typeof body.show!=='boolean'))return json({},400)
-      const pending=await reviewExports(c,decide?{key:body.key,show:body.show}:undefined)
+      const pending=await reviewExports(c,decide?{key:body.key,show:body.show,project:body.project}:undefined,body.includeShared===true)
       return pending?json({pending}):json({},409)
     }
     if(body.action==='automatic'){

@@ -3,7 +3,7 @@ import { supabaseAdmin } from './supabaseAdmin'
 import { readMovieDate } from './renderDate'
 import { nextStoryRefresh } from './storySchedule'
 import { folderVersions, recentExports, latestCursor, changesSince, type DropboxChange } from './dropboxStoriesClient'
-import { storyLifetime, exportStories, storyCarousel, type ExportFile, type StudioProject } from './renderStories'
+import { storyLifetime, exportStories, storyCarousel, videoKey, type ExportFile, type StudioProject } from './renderStories'
 
 const bucket = 'studio-stories-private'
 const filename = 'connection.bin'
@@ -282,14 +282,14 @@ async function scan(c:Connection){
   const unmatched=candidates.filter(f=>!matches.has(f.id) && f.rev && f.renderedAt &&
     Date.parse(f.renderedAt)>=Date.now()-storyLifetime && Date.parse(f.renderedAt)<=Date.now()+300000)
     .sort((a,b)=>Date.parse(b.renderedAt!)-Date.parse(a.renderedAt!))
-  return {matched,unmatched}
+  return {matched,unmatched,projects}
 }
 export function playable(c:Connection,file:ExportFile){
   return {...file,proof:seal({file,revision:c.revision,expires:Date.now()+3600000},'export')}
 }
 let discovery:{revision:string;until:number;files:ReturnType<typeof scan>}|undefined
 async function scanned(c:Connection){
-  if(!c.automaticSince)return {matched:[],unmatched:[]}
+  if(!c.automaticSince)return {matched:[],unmatched:[],projects:[]}
   if(!discovery || discovery.revision!==c.revision || discovery.until<=Date.now()){
     const files=scan(c)
     discovery={revision:c.revision,until:Math.min(nextStoryRefresh(),Date.now()+240000),files}
@@ -336,12 +336,32 @@ export async function hideVideo(id:string){
   if(error)throw error
   return until
 }
+const projectId=(p:StudioProject)=>JSON.stringify([p.board,p.itemId])
+const projectHash=(id:string)=>createHmac('sha256',key()).update('project:'+id).digest('hex')
+async function classified(c:Connection){
+  const {matched,unmatched,projects}=await scanned(c)
+  const seen=unmatched.length?await decisions(c):new Set<string>()
+  const links=new Map<string,string>()
+  for(const name of seen){
+    const [show,target]=name.split('.')
+    if(target)links.set(show,target)
+  }
+  const ids=new Map(links.size?projects.map(p=>[projectHash(projectId(p)),projectId(p)] as const):[])
+  const rows=unmatched.filter(f=>!seen.has(marker(c,f,'skip'))).map(file=>{
+    const show=marker(c,file,'show')
+    const target=links.get(show)
+    const seriesTitle=approvedSeries(file)
+    const exact=seriesTitle?projects.filter(p=>p.project.trim().toLowerCase()===seriesTitle.toLowerCase()):[]
+    const matchedProject=target?ids.get(target):exact.length===1?projectId(exact[0]):undefined
+    const shared=!!seriesTitle || seen.has(show) || !!target
+    return {file,shared,matchedProject,seriesTitle,loose:target==='loose'}
+  })
+  return {matched,rows}
+}
 export async function discover(c:Connection){
-  const {matched,unmatched}=await scanned(c)
-  if(!unmatched.length)return matched
-  const seen=await decisions(c).catch(()=>new Set<string>())
-  return [...matched,...unmatched.filter(f=>(approvedSeries(f) || seen.has(marker(c,f,'show'))) && !seen.has(marker(c,f,'skip')))
-    .map(f=>playable(c,{...f,standalone:true,seriesTitle:approvedSeries(f)}))]
+  const {matched,rows}=await classified(c)
+  return [...matched,...rows.filter(r=>r.shared).map(({file,seriesTitle,matchedProject})=>
+    playable(c,{...file,standalone:true,seriesTitle,matchedProject}))]
 }
 // Folder hints are private context for the reviewer, never permission to publish.
 function reviewContext(path:string){
@@ -350,28 +370,39 @@ function reviewContext(path:string){
   const meaningful=parts.slice(0,boundary).filter(s=>! /^(?:build|projecten|projects|klanten|clients|done|productie|production)$/i.test(s))
   return [...new Set([meaningful[0],meaningful.at(-1)].filter(Boolean))].join(' · ')
 }
-async function pendingReviews(c:Connection){
-  const {unmatched}=await scanned(c)
-  const seen=await decisions(c)
-  return unmatched.filter(f=>!approvedSeries(f) && !seen.has(marker(c,f,'show')) && !seen.has(marker(c,f,'skip')))
+async function pendingReviews(c:Connection,includeShared=false){
+  const {rows}=await classified(c)
+  const hidden=includeShared?await hiddenVideos():{}
+  return rows.filter(r=>{
+    if(!r.shared)return true
+    if(!includeShared || r.matchedProject || r.loose)return false
+    const [story]=exportStories([{...r.file,standalone:true,seriesTitle:r.seriesTitle}],[])
+    return story && story.attached>(hidden[videoKey(story)]??0)
+  })
+    .map(r=>({...r.file,shared:r.shared}))
 }
 export async function reviewPreview(c:Connection,key:string,signal:AbortSignal){
-  const file=(await pendingReviews(c)).find(f=>marker(c,f,'review')===key)
+  const file=(await pendingReviews(c,true)).find(f=>marker(c,f,'review')===key)
   if(!file || !eligible(c,file))return null
   // Recheck the live path and revision without issuing a team playback proof.
   return temporaryLink(c,{...file,standalone:true},signal)
 }
-export async function reviewExports(c:Connection,choice?:{key:string;show:boolean}){
-  const pending=await pendingReviews(c)
+export async function reviewExports(c:Connection,choice?:{key:string;show:boolean;project?:string},includeShared=false){
+  const pending=await pendingReviews(c,includeShared)
   if(choice){
     const f=pending.find(file=>marker(c,file,'review')===choice.key)
     if(!f || !eligible(c,f))return null
-    const name=marker(c,f,choice.show?'show':'skip')
+    if(f.shared && !choice.show)return null
+    if(choice.project!==undefined && (!choice.show || typeof choice.project!=='string' ||
+      !(await plannerProjects()).some(p=>projectId(p)===choice.project)))return null
+    // Keep folder names and project IDs out of storage keys. Permission stays
+    // scoped to this file revision, even when the project is later renamed.
+    const name=choice.show?marker(c,f,'show')+'.'+(choice.project?projectHash(choice.project):'loose'):marker(c,f,'skip')
     const {error}=await supabaseAdmin!.storage.from(bucket).upload('reviews/'+c.revision+'/'+name,
       Buffer.from('1'),{upsert:false,contentType:'application/octet-stream'})
     if(error)throw error
   }
-  return pending.map(f=>({key:marker(c,f,'review'),name:f.name,path:f.path_display,modified:f.renderedAt!,suggestion:reviewContext(f.path_display)}))
+  return pending.map(f=>({key:marker(c,f,'review'),shared:f.shared,name:f.name,path:f.path_display,modified:f.renderedAt!,suggestion:approvedSeries(f)||reviewContext(f.path_display)}))
     .filter(row=>row.key!==choice?.key)
 }
 export function verified(c:Connection,id:string,proof:string){

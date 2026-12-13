@@ -59,7 +59,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     return ()=>{document.removeEventListener('visibilitychange',check);connection?.removeEventListener('change',check)}
   },[])
   const [admin,setAdmin]=useState(false)
-  const queue=useSuggestions(!!supabase && admin && automatic && viewer==='menno')
+  const [reviewer,setReviewer]=useState(false)
+  const queue=useSuggestions(!!supabase && reviewer && automatic)
   const reviewing=queue.open && !collapsed
   const manualProofs=useRef(new Map<string,string>())
   const cache=useMemo(()=>token ? storyPreviewCache(async(key,signal)=>{
@@ -86,6 +87,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         const status=await studio('status',{},ac.signal)
         if(ac.signal.aborted)return
         setAdmin(status.admin)
+        setReviewer(status.reviewer)
         setHidden(prev=>{
           const next={...prev}
           for(const [id,time] of Object.entries(status.hidden))next[id]=Math.max(time,next[id]??0)
@@ -162,6 +164,14 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     .sort((a,b) => Number(a.done) - Number(b.done) || (b.start ?? '').localeCompare(a.start ?? '')).slice(0,8), [projects, today, from])
   const loading=!posts.length && !notice && (!checked || (token && (manual===null || (automatic && extra===null))))
   const feed=useRef<HTMLDivElement>(null)
+  const legend=useRef<HTMLElement>(null)
+  useEffect(()=>{
+    const list=legend.current, entry=list?.children[i] as HTMLElement|undefined
+    if(!list || !entry)return
+    if(entry.offsetTop<list.scrollTop)list.scrollTop=entry.offsetTop
+    else if(entry.offsetTop+entry.offsetHeight>list.scrollTop+list.clientHeight)
+      list.scrollTop=entry.offsetTop+entry.offsetHeight-list.clientHeight
+  },[i,collapsed,reviewing])
   const [visible,setVisible]=useState<Set<number>>(()=>new Set())
   const dragStart=useRef<{y:number;top:number}|null>(null)
   const dragged=useRef(false)
@@ -214,16 +224,16 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       </button>
       {(queue.count>0 || queue.error || reviewing) && <button className={css.suggestionTab} aria-pressed={reviewing}
         onClick={()=>{if(collapsed)resize(false,large);queue.setOpen(!reviewing)}}>
-        Suggesties <span>{queue.count || (queue.error?'!':0)}</span>
+        Project koppelen <span>{queue.count || (queue.error?'!':0)}</span>
       </button>}
       {!collapsed && !reviewing && <button className={css.sizeButton} onClick={()=>resize(false,!large)}>
         <span aria-hidden>↕</span> {large?'Compacter':'Hoger'}
       </button>}
     </div>
-    {reviewing && <StorySuggestions queue={queue} warm={warm}/>}
+    {reviewing && <StorySuggestions queue={queue} warm={warm} projects={projects}/>}
     <div hidden={collapsed || reviewing}>
     {loading ? <div className={css.pending} aria-busy="true"><StorySpinner /></div> :
-    posts.length ? <div ref={feed} className={css.feed} tabIndex={0}
+    posts.length ? <div className={css.timeline}><div ref={feed} className={css.feed} tabIndex={0}
           onPointerDown={e=>{
             dragged.current=false
             const target=e.target as Element
@@ -245,6 +255,15 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         active={!collapsed && !reviewing && index===i} activate={()=>select(post.key)}
         nearby={!collapsed && !reviewing && index!==i && (visible.has(index) || (warm && Math.abs(index-i)===1))}
         buffer={warm && preparedFor===currentPost && (index===i || index===i+1)} />)}
+    </div>
+    {posts.length>1 && <nav ref={legend} className={css.legend} aria-label="Projecten in Stories">
+      {posts.map(({key,renders},index)=><button key={key} aria-current={index===i} onClick={()=>{
+        const row=feed.current, article=row?.children[index]
+        if(!row || !article)return
+        row.scrollTop+=article.getBoundingClientRect().top-row.getBoundingClientRect().top
+        select(key)
+      }}>{renders[0].project}</button>)}
+    </nav>}
     </div> : !notice && working.length ? <div className={css.feed}>
       {working.map(fallback=><div key={JSON.stringify([fallback.board,fallback.itemId])} className={css.projectStory}>
       <small>{fallback.done ? 'Recent afgerond' : 'Nu in productie'} · {fallback.board}</small>

@@ -48,7 +48,7 @@ function app(proxySize=0){
   const loose={...fresh,id:'loose',rev:'a',path_display:folder+'/Other.mp4',name:'Other.mp4',server_modified:new Date(Date.now()+5000).toISOString()}
   let replacement=false, newUpload=false
   const db={
-    auth:{getUser:async id=>({data:{user:id==='bad'?null:{id,email:id==='admin'?'menno@studioyoko.nl':'other@example.org',email_confirmed_at:'confirmed',app_metadata:{team_role:'team',accounts_access:true,accounts_admin:['admin','anotherAdmin'].includes(id)}}}})},
+    auth:{getUser:async id=>({data:{user:id==='bad'?null:{id,email:id==='admin'?'menno@studioyoko.nl':id.startsWith('vincent')?'vincent@studioyoko.nl':'other@example.org',email_confirmed_at:id==='vincent-unverified'?null:'confirmed',app_metadata:{team_role:'team',accounts_access:true,accounts_admin:['admin','anotherAdmin'].includes(id)}}}})},
     from:()=>({select(){return this},eq(){return this},is(){return this},order(){return this},
       range(){return {data:[{id:'p',board_id:'b',name:'Nieuw avontuur'}]}},maybeSingle(){return {data:{user_id:'ok'}}}}),
     storage:{listBuckets:async()=>({data:[]}),createBucket:async()=>({}),from:()=>({
@@ -186,6 +186,25 @@ test('cold starts resume the saved cursor, retry incomplete pages and remove mov
   a.advance()
   assert.ok((await read()).some(f=>f.id==='id:fresh'))
   assert.equal(a.listings(),initial+1)
+})
+test('Vincent can link a private suggestion to an existing planner project without admin access',async()=>{
+  const {request,folder,ticket,incoming}=app()
+  await request('admin','activate',{ticket,folders:[folder]})
+  incoming()
+  await request('admin','automatic',{enabled:true})
+  const status=await (await request('vincent','status')).json()
+  assert.equal(status.reviewer,true)
+  assert.equal(status.admin,false)
+  assert.equal((await request('vincent-unverified','review')).status,403)
+  const {pending}=await (await request('vincent','review',{includeShared:true})).json()
+  const {key}=pending[0]
+  assert.equal((await request('vincent','reviewPreview',{key})).status,200)
+  assert.equal((await request('vincent','decide',{key,show:true,project:'missing'})).status,409)
+  const project=JSON.stringify(['b','p'])
+  assert.equal((await request('vincent','decide',{key,show:true,project})).status,200)
+  assert.deepEqual((await (await request('admin','review',{includeShared:true})).json()).pending,[])
+  const {files}=await (await request('phone','discover')).json()
+  assert.equal(files.find(f=>f.id==='loose').matchedProject,project)
 })
 for(const show of [true,false])test('private review of a new unmatched revision: '+(show?'approve':'skip'),async()=>{
   const {request,folder,ticket,replace,incoming}=app()
