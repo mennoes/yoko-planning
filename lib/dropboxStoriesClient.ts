@@ -58,12 +58,12 @@ export async function recentExports(token: string, signal: AbortSignal, firstVid
   // Search actual files by recency, not modification dates of their parent
   // folders (which would miss a fresh version deep in a long-running project).
   const cutoff = Date.now() - storyLifetime
-  const batches = await Promise.all(['mp4','png','jpg','webm','jpeg','webp','m4v'].map(async ext => {
+  const batches = await Promise.all(['mp4','png','jpg','webm','jpeg','webp','m4v','gif','avif'].map(async ext => {
     const files: ExportFile[] = []
     let response = await rpc(token, 'search_v2', { query: ext, options: { filename_only: true, file_extensions: [ext],
       order_by: 'last_modified_time', max_results: 100 } }, signal)
-    const pages = ['mp4','webm','m4v'].includes(ext) ? 6 : 3
-    for (let page = 0; page < pages; page++) {
+    const cursors = new Set<string>()
+    for (let page = 0; ; page++) {
       for (const m of response.matches || []) {
         const f = m.metadata?.metadata
         if (f?.['.tag'] === 'file' && f.path_display && f.server_modified) files.push({
@@ -73,7 +73,9 @@ export async function recentExports(token: string, signal: AbortSignal, firstVid
         })
       }
       if (ext==='mp4' && page===0 && !signal.aborted) firstVideos?.(files.filter(f=>Date.parse(f.server_modified)>=cutoff))
-      if (!response.has_more || !response.cursor || page === pages-1 || (files.length && Date.parse(files[files.length - 1].server_modified) < cutoff)) break
+      if (!response.has_more || (files.length && Date.parse(files[files.length - 1].server_modified) < cutoff)) break
+      if (!response.cursor || cursors.has(response.cursor)) throw Error('incomplete Dropbox search')
+      cursors.add(response.cursor)
       response = await rpc(token, 'search/continue_v2', { cursor: response.cursor }, signal)
     }
     return files.filter(f => Date.parse(f.server_modified) >= cutoff)

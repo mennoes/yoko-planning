@@ -78,7 +78,7 @@ export default function StoriesCallback(){
           <strong>Nieuwe projecten · {automatic?'automatisch':'handmatig'}</strong>
           <div><label><input type="checkbox" checked={allDropbox} disabled={automatic} onChange={e=>setAllDropbox(e.target.checked)}/> Hele gekoppelde Dropbox doorzoeken, ook nieuwe klanten</label></div>
           <p>Iedereen met een plannerlogin ziet bij automatisch zoeken ook media van de afgelopen 30 dagen in Exports, Renders en Outputs (inclusief submappen) bij een unieke projectmatch {allDropbox?'in de hele gekoppelde Dropbox':'onder: '+roots.join(', ')}.</p>
-          <p>Home controleert bij openen en elke vijf minuten zolang je kijkt. Bewaar vertrouwelijk werk buiten deze mappen.</p>
+          <p>Zonder duidelijke match krijgt Menno een voorstel voor renders met een bevestigde renderdatum in de afgelopen 30 dagen, ook van vóór het inschakelen. Bewaar vertrouwelijk werk buiten deze mappen.</p>
           <button style={button} onClick={toggle}>Automatisch zoeken {automatic?'uitschakelen':'inschakelen'}</button>
         </section>}
         {linked && <><strong>Gekoppelde mappen</strong>{folders.map(f=><p key={f}>{f}</p>)}</>}

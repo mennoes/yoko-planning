@@ -145,10 +145,9 @@ async function load(c:Connection){
   if(!since)return files
   // Do not leak new unmatched filenames through the older manual feed,
   // versions or id-only stream endpoints. Approved extras travel via discover.
-  const incoming=files.filter(f=>Date.parse(f.server_modified)>=since)
-  if(!incoming.length)return files
+  const incoming=files.filter(f=>!excluded.test(f.path_display))
   const matches=new Map(exportStories(incoming,await plannerProjects()).map(s=>[s.fileId,JSON.stringify([s.board,s.itemId])]))
-  return files.filter(f=>Date.parse(f.server_modified)<since || matches.has(f.id))
+  return incoming.filter(f=>matches.has(f.id) || (!f.rev && Date.parse(f.server_modified)<since))
     .map(f=>({...f,matchedProject:matches.get(f.id)}))
 }
 export async function catalog(c:Connection){
@@ -276,7 +275,7 @@ async function scan(c:Connection){
   const matched=candidates.filter(f=>matches.has(f.id) && !c.folders.includes(folderOf(f.path_display)))
     .map(f=>playable(c,{...f,matchedProject:matches.get(f.id)}))
   const unmatched=candidates.filter(f=>!matches.has(f.id) && f.rev && f.renderedAt &&
-    Date.parse(f.renderedAt)>=c.automaticSince! && Date.parse(f.renderedAt)<=Date.now()+300000)
+    Date.parse(f.renderedAt)>=Date.now()-storyLifetime && Date.parse(f.renderedAt)<=Date.now()+300000)
     .sort((a,b)=>Date.parse(b.renderedAt!)-Date.parse(a.renderedAt!))
   return {matched,unmatched}
 }
@@ -333,6 +332,13 @@ export async function discover(c:Connection){
   return [...matched,...unmatched.filter(f=>seen.has(marker(c,f,'show')) && !seen.has(marker(c,f,'skip')))
     .map(f=>playable(c,{...f,standalone:true}))]
 }
+// Folder hints are private context for the reviewer, never permission to publish.
+function reviewContext(path:string){
+  const parts=folderOf(path).split('/').filter(Boolean).map(s=>s.replace(/^\d+[\s._-]+/,''))
+  const boundary=parts.findIndex(s=>/^(?:exports?|renders?|outputs?)$/i.test(s))
+  const meaningful=parts.slice(0,boundary).filter(s=>! /^(?:build|projecten|projects|klanten|clients|done|productie|production)$/i.test(s))
+  return [...new Set([meaningful[0],meaningful.at(-1)].filter(Boolean))].join(' · ')
+}
 export async function reviewExports(c:Connection,choice?:{key:string;show:boolean}){
   const {unmatched}=await scanned(c)
   const seen=await decisions(c)
@@ -345,7 +351,7 @@ export async function reviewExports(c:Connection,choice?:{key:string;show:boolea
       Buffer.from('1'),{upsert:false,contentType:'application/octet-stream'})
     if(error)throw error
   }
-  return pending.map(f=>({key:marker(c,f,'review'),name:f.name,path:f.path_display,modified:f.renderedAt!}))
+  return pending.map(f=>({key:marker(c,f,'review'),name:f.name,path:f.path_display,modified:f.renderedAt!,suggestion:reviewContext(f.path_display)}))
     .filter(row=>row.key!==choice?.key)
 }
 export function verified(c:Connection,id:string,proof:string){

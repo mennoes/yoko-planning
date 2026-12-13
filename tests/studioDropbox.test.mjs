@@ -6,6 +6,23 @@ import crypto from 'node:crypto'
 import ts from 'typescript'
 import {nextStoryRefresh} from '../lib/storySchedule.ts'
 
+test('initial search continues past six video pages until the 30-day cutoff',async()=>{
+  const src=readFileSync(new URL('../lib/dropboxStoriesClient.ts',import.meta.url),'utf8')
+  const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+  const exports={}
+  runInNewContext(js,{exports,process:{env:{}},require:()=>({storyLifetime:30*86400000}),fetch:async(_,options)=>{
+    const {query,cursor}=JSON.parse(options.body)
+    if(query && query!=='mp4')return Response.json({matches:[],has_more:false})
+    const page=Number(cursor||1)
+    assert.ok(page<=8)
+    const metadata={'.tag':'file',id:String(page),name:'Clip.mp4',path_display:'/Booking/Exports/Clip.mp4',
+      server_modified:new Date(Date.now()-page*4*86400000).toISOString()}
+    return Response.json({matches:[{metadata:{metadata}}],has_more:true,cursor:String(page+1)})
+  }})
+  const files=await exports.recentExports('token',new AbortController().signal)
+  assert.equal(files.length,7)
+  assert.equal(files.at(-1).id,'7')
+})
 test('three daily Amsterdam checks, including both daylight-saving changes',()=>{
   for(const [now,next] of [
     ['2026-12-12T07:59:59Z','2026-12-12T08:00:00Z'],
@@ -82,6 +99,36 @@ test('only smaller proxies of accessible sources are served, with original fallb
     a.move()
     assert.notEqual((await a.request('phone','stream',{id:'id:one'})).status,200)
   }
+})
+test('pre-activation Booking exports require individual review across the rolling 30 days',async()=>{
+  const a=app()
+  await a.request('admin','activate',{ticket:a.ticket,folders:[a.folder]})
+  await a.request('admin','automatic',{enabled:true,allDropbox:true})
+  const paths=[
+    '/Booking/03 Build/03 Exports/Person + graphics.mp4',
+    '/Booking/03 Build/03 Exports/Motion 01 _ Occupancy · ADR · RevPAR _ 1080p _ 55s.mp4',
+    '/Booking/03 Build/03 Exports/Edit person/B1.4.03 Rough cut v01 · mentor.mp4',
+    '/Studio/Skills Academy/03 Build/Exports/Cut.mp4',
+    '/Booking/Archief/Exports/Cut.mp4','/Booking/Exports/test.mp4','/Booking/Aangeleverd/Exports/Cut.mp4',
+    '/Booking/Exports/Expired.mp4','/Studio/Project/Exports/PrivateReview.mp4',
+  ]
+  const entries=paths.map((path_display,i)=>({
+    '.tag':'file',id:'file:'+i,name:path_display.split('/').pop(),path_display,path_lower:path_display.toLowerCase(),rev:'rev'+i,
+    server_modified:new Date(Date.now()-86400000).toISOString(),
+    media_info:{metadata:{time_taken:new Date(Date.now()-(i===7?31:4+i)*86400000).toISOString()}},
+  }))
+  a.changes.push(()=>({cursor:'end',has_more:false,entries}))
+  a.advance()
+  const server=a.restart(), c=await server.readConnection()
+  const pending=await server.reviewExports(c)
+  assert.deepEqual(Array.from(pending,f=>f.path),[...paths.slice(0,4),paths[8]])
+  assert.deepEqual(Array.from(pending,f=>f.suggestion),['Booking','Booking','Booking','Studio · Skills Academy','Studio · Project'])
+  assert.equal((await server.catalog(c)).some(f=>paths.includes(f.path_display)),false)
+  assert.equal((await server.discover(c)).some(f=>paths.includes(f.path_display)),false)
+  await server.reviewExports(c,{key:pending[0].key,show:true})
+  await server.reviewExports(c,{key:pending[1].key,show:false})
+  assert.deepEqual(Array.from((await server.discover(c)).filter(f=>f.standalone),f=>f.path_display),[paths[0]])
+  assert.equal((await server.reviewExports(c)).length,3)
 })
 test('a Dropbox update is not a new render: old and undated videos never enter review',async()=>{
   const a=app()

@@ -53,7 +53,9 @@ export function NotificationBell({ label }: { label?: string } = {}) {
   const [saving,setSaving]=useState(false)
   const [reviewError,setReviewError]=useState('')
   const [scanFailed,setScanFailed]=useState(false)
-  const currentReview=memberId==='menno'?reviews[0]:undefined
+  const [reviewKey,setReviewKey]=useState('')
+  const reviewIndex=Math.max(0,reviews.findIndex(r=>r.key===reviewKey))
+  const currentReview=memberId==='menno'?reviews[reviewIndex]:undefined
   const generation=useRef(0)
   useEffect(()=>{
     if(!supabase || memberId!=='menno'){setReviews([]);return}
@@ -81,6 +83,7 @@ export function NotificationBell({ label }: { label?: string } = {}) {
     try{
       const {pending}=await studio('decide',{key:currentReview.key,show})
       generation.current++
+      setReviewKey(pending[reviewIndex]?.key ?? '')
       setReviews(pending)
       if(show)window.dispatchEvent(new Event('studio-export-approved'))
     }catch{setReviewError('Keuze niet bevestigd. Ververs en probeer opnieuw.')}
@@ -232,7 +235,10 @@ export function NotificationBell({ label }: { label?: string } = {}) {
           </div>
           {scanFailed && memberId==='menno' && <p role="status" style={{paddingInline:12,fontSize:13}}>Nieuwe exports konden niet worden gecontroleerd.</p>}
           {currentReview && <section style={{padding:12,borderBottom:'1px solid var(--border-light)',fontSize:14,overflowWrap:'anywhere'}}>
-            <strong>In stories tonen?{reviews.length>1?' · '+reviews.length+' te beoordelen':''}</strong>
+            <strong>In stories tonen?{reviews.length>1?' · '+(reviewIndex+1)+' van '+reviews.length:''}</strong>
+            {reviews.length>1 && <button className="yoko-control-button" disabled={saving} style={{marginLeft:8,padding:'6px 10px'}}
+              onClick={()=>{setReviewError('');setReviewKey(reviews[(reviewIndex+1)%reviews.length].key)}}>Volgende ›</button>}
+            {currentReview.suggestion && <div style={{marginTop:8}}>Suggestie uit map: <strong>{currentReview.suggestion}</strong></div>}
             <p style={{margin:'6px 0',color:'var(--text-secondary)'}}>Geen agendaitem gevonden. Na akkoord ziet iedereen met een plannerlogin deze versie.</p>
             <a href={dropboxPath(currentReview.path)} target="_blank" rel="noreferrer" style={{color:'var(--text-primary)'}}>{currentReview.name} ↗</a>
             <small style={{display:'block',margin:'4px 0 10px',color:'var(--text-muted)'}}>

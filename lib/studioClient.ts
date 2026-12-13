@@ -1,7 +1,7 @@
 import { supabase } from './supabase'
 import type { ExportFile } from './renderStories'
 type Result = {automatic:{ok:true};discover:{files:(ExportFile & {proof:string})[]};status:{allDropbox:boolean;automatic:boolean;roots?:string[];admin:boolean;connected:boolean;folders?:string[]};prepare:{folders:string[];ticket:string};activate:{ok:true};disconnect:{ok:true};feed:{files:(ExportFile & {proof:string})[]};versions:{files:ExportFile[]};stream:{link:string;original?:string}}
-export type ExportReview={key:string;name:string;path:string;modified:string}
+export type ExportReview={key:string;name:string;path:string;modified:string;suggestion?:string}
 type StudioResult=Result & Record<'review'|'decide',{pending:ExportReview[]}> &
   {hideVideo:{until:number};status:{hidden:Record<string,number>}}
 export async function studio<K extends keyof StudioResult>(action:K, args:Record<string,unknown>={},signal?:AbortSignal):Promise<StudioResult[K]> {
