@@ -61,10 +61,13 @@
 .feed,.pending { height:calc(56.25cqw + 106px); }
 .card[data-large=true] :is(.feed,.pending) { height:max(calc(56.25cqw + 218px),72svh); }
 @media (min-width:769px) {
-  /* Use the height alongside the greeting for more of the next post. */
-  .hero .feed,.hero .pending { height:calc(56.25cqw + 300px); }
+  .hero { grid-template-columns:minmax(0, min(49%, 740px)) minmax(0, 1fr); }
+  .hero .stack:last-child { align-self:stretch; }
+  .hero .stack:last-child .card { position:sticky; top:min(16px, calc(100svh - 56.25cqw - 400px)); }
+  .hero .stack .card :is(.feed,.pending) {
+    height:clamp(calc(56.25cqw + 340px), calc(100svh - 96px), calc(84cqw + 240px));
+  }
   .viewBar .sizeButton { display:none; }
-  .hero .card[data-large=true] :is(.feed,.pending) { height:calc(56.25cqw + 300px); }
 }
 .feed { overflow-y:auto; scrollbar-width:thin; }
 .feed article + article { border-top:8px solid var(--bg-primary,#141518); }

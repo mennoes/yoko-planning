@@ -1576,7 +1576,7 @@ export default function HomePage() {
     sectionOrder.indexOf('overload') === sectionOrder.indexOf('deadlines') + 1
   const storyCard = memberId && <RenderStories key={memberId} viewer={memberId} {...studioFeed} open={s => setHomeDetail({ boardId: s.board, parentItemId: s.itemId, subitemId: s.subId })} />
   return (
-    <div style={{ maxWidth: 1680, marginInline:'auto', padding: isMobile ? '16px 16px 60px' : '40px clamp(20px, 2.5vw, 44px) 100px' }}>
+    <div style={{ maxWidth: 1800, padding: isMobile ? '16px 16px 60px' : '28px clamp(20px, 2vw, 36px) 80px' }}>
 
       {isMobile && <HomePullRefresh />}
       <div className={storyCss.hero}>
@@ -1729,14 +1729,14 @@ export default function HomePage() {
       )}
 
       {!isMobile && sectionOrder.includes('werkdruk') && sections.werkdruk}
+      {!isMobile && weekCards}
+      {!isMobile && sectionOrder.includes('team') && sections.team}
+      {!isMobile && sectionOrder.includes('paginas') && sections.paginas}
       </div>
       <div className={storyCss.stack}>
       {storyCard}
-      {!isMobile && weekCards}
-      {!isMobile && sectionOrder.includes('team') && sections.team}
       </div>
       </div>
-      {!isMobile && sectionOrder.includes('paginas') && sections.paginas}
       {isMobile && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {sectionOrder.filter(id => id !== 'taken' && !(pairWeeks && id === 'overload')).map((id, i, visible) => (

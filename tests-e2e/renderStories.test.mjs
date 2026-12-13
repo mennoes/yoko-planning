@@ -61,7 +61,11 @@ test('Home vindt exports via Dropbox, toont team en project en speelt alleen de 
     const desktopFeed=await feed.boundingBox()
     const greeting=await page.getByRole('heading',{level:1,name:/Goedemorgen|Goedemiddag|Goedenavond/}).boundingBox()
     assert.ok(desktopFeed.y<=greeting.y+1 && desktopFeed.y<desktopSummary.y)
-    assert.ok(desktopFeed.height>=stage.height+336,'extra ruimte naast de begroeting zit in de tijdlijn')
+    assert.ok(desktopFeed.height>=stage.height+380,'extra ruimte naast de begroeting zit in de tijdlijn')
+    for (const name of ['Deadlines inklappen','Overbelast inklappen','Team vandaag', "Pagina's inklappen"]) {
+      const box=await page.getByRole('button',{name:new RegExp(name,'i')}).first().boundingBox()
+      assert.ok(box && box.x<desktopFeed.x && box.y>desktopSummary.y,name+' links onder de begroeting')
+    }
     assert.ok((await page.getByRole('button',{name:'Meer acties',exact:true}).first().boundingBox()).x<desktopFeed.x)
     assert.ok(stage.x>=desktopSummary.x+desktopSummary.width)
     assert.ok(title.y+title.height<=stage.y)
