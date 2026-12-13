@@ -1,6 +1,6 @@
 .hero { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.06fr); align-items:start; gap:clamp(14px,1.5vw,24px); margin-bottom:20px; }
 .stack { display:grid; min-width:0; align-content:start; gap:16px; container-type:inline-size; }
-.weekCards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.weekCards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:14px; }
 .weekCards > :only-child { grid-column:1/-1; }
 @container (max-width:333px) {
   .weekCards { grid-template-columns:minmax(0,1fr); }

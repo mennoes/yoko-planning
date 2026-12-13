@@ -1,4 +1,5 @@
 'use client'
+import { useCategories } from '@/components/useCategories'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { getBoards, onBoardsRegistryUpdate } from '@/lib/boardsRegistry'
@@ -11,6 +12,7 @@ const calendarDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterd
 const shortDate = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 
 export function TodoTeamProjects() {
+  const folds = useCategories('todo-projects')
   const [lists, setLists] = useState<TeamProjectLists | null>(null)
   useEffect(() => {
     let today = ''
@@ -30,7 +32,7 @@ export function TodoTeamProjects() {
       const current = key === 'current'
       const rows = lists?.[key]
       return <section key={key} className={styles.group}>
-        <h2>{current ? 'Lopende projecten' : 'Start volgende week'} {rows && <small>{rows.length}</small>}</h2>
+        <h2 className={folds.header(key)}>{folds.button(key,current ? 'Lopende projecten' : 'Start volgende week',current ? 'Lopende projecten' : 'Start volgende week')} {rows && <small>{rows.length}</small>}</h2>
         {rows?.length ? <ul>{rows.map(row => <li key={JSON.stringify([row.board,row.id])}>
           <Link prefetch={false} href={'/projects/' + encodeURIComponent(row.board) + '?focus=' + encodeURIComponent(row.id)}>
             <span>{row.name}</span><small>{row.agenda}{!current && row.start && ' · ' + shortDate.format(new Date(row.start + 'T12:00:00Z'))}</small>

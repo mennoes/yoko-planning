@@ -1,0 +1,17 @@
+/* Only siblings below this header, never actions inside the header. */
+.closed ~ * { display: none !important; }
+.closed:first-child { border-bottom-color: transparent !important; }
+.toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-width: 28px; min-height: 28px; padding: 0 4px; margin: -3px -4px;
+  border: 0; border-radius: 5px; background: transparent; color: inherit;
+  font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left;
+  vertical-align: middle; cursor: pointer;
+}
+.toggle svg { flex: none; opacity: .8; }
+.toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
+.toggle:hover { background: var(--bg-hover); }
+.toggle:focus-visible { outline: 2px solid var(--accent); }
+@media (pointer:coarse) {
+  .toggle { min-width: 34px; min-height: 34px; }
+}

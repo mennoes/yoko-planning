@@ -1,4 +1,5 @@
 'use client'
+import { useCategories } from '@/components/useCategories'
 
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { usePathname } from 'next/navigation'
@@ -260,7 +261,8 @@ function ContactGroup({ group, onChange }: {
   group: Group
   onChange: (g: Group) => void
 }) {
-  const [collapsed, setCollapsed] = useState(false)
+  const folds = useCategories('contacts:'+group.id)
+  const collapsed = folds.closed('contacts')
   const [inactiveOpen, setInactiveOpen] = useState(false)
   const activeContacts = group.contacts.filter(c => !c.inactive)
   const inactiveContacts = group.contacts.filter(c => c.inactive)
@@ -282,7 +284,7 @@ function ContactGroup({ group, onChange }: {
         display: 'flex', alignItems: 'center', gap: 8,
         padding: '8px 14px', borderLeft: `4px solid ${group.color}`,
         background: 'var(--overlay-subtle)', cursor: 'pointer',
-      }} onClick={() => { setCollapsed(c => !c); setInactiveOpen(false) }}>
+      }} onClick={() => { folds.setClosed('contacts',!collapsed); setInactiveOpen(false) }}>
         <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{collapsed ? '▶' : '▼'}</span>
         <span style={{ fontSize: 14, fontWeight: 700, color: group.color }}>{group.name}</span>
         <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{activeContacts.length} actief{inactiveContacts.length > 0 ? ` · ${inactiveContacts.length} inactief` : ''}</span>
@@ -447,6 +449,7 @@ function InlineField({ value, placeholder, onSave, style, type = 'text' }: {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function TeamPage() {
+  const folds = useCategories('team')
   // /demo draait exact deze pagina. De stores weten zelf al dat ze dan
   // naar 'yoko-demo-*'-sleutels moeten schrijven en hun Supabase-calls
   // moeten overslaan (zie lib/demoRoute.ts). Wat hier nog moet: niet
@@ -697,10 +700,10 @@ export default function TeamPage() {
           })
 
           const sectieKop = (sectionId: string, naam: string, aantal: number, kleur?: string) => (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 10.5, fontWeight: 700,
+            <div className={folds.header(sectionId)} style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 10.5, fontWeight: 700,
               textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', margin: '4px 0 10px' }}>
               {kleur && <span style={{ width: 9, height: 9, borderRadius: '50%', background: kleur, flexShrink: 0 }} />}
-              <span>{naam} · {aantal}</span>
+              {folds.button(sectionId,naam,naam+' · '+aantal)}
               <span style={{ display: 'flex', gap: 2 }}>{sectieKnoppen(sectionId)}</span>
             </div>
           )

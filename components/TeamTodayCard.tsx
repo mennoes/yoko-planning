@@ -1,4 +1,5 @@
 'use client'
+import { useCategories } from '@/components/useCategories'
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -20,7 +21,8 @@ export function TeamTodayCard({ members, sections, statusFor }: {
   const storageKey = `yoko-team-today-group-visibility:${profile?.memberId ?? 'anonymous'}`
   const [saved, setSaved] = useState<{ key: string; values: Record<string, boolean> }>({ key: '', values: {} })
   const [editing, setEditing] = useState(false)
-  const [collapsed, setCollapsed] = useState(false)
+  const folds = useCategories('home-team')
+  const collapsed = folds.closed('all')
   const [error, setError] = useState('')
   const visibility = saved.key === storageKey ? saved.values : {}
   useEffect(() => {
@@ -46,7 +48,7 @@ export function TeamTodayCard({ members, sections, statusFor }: {
     <section aria-label="Team vandaag" style={{ background: 'var(--bg-card)', borderRadius: 14, overflow: 'hidden', boxShadow: 'var(--surface-shadow)' }}>
       <div style={{ padding: '14px 18px 12px', borderBottom: '1px solid var(--border-light)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', background: 'var(--overlay-faint)' }}>
         <h2 style={{ margin: 0, flex: 1 }}>
-          <button type="button" className={css.toggle} aria-expanded={!collapsed} onClick={() => {setCollapsed(!collapsed); setEditing(false)}}>
+          <button type="button" className={css.toggle} aria-expanded={!collapsed} onClick={() => {folds.setClosed('all',!collapsed); setEditing(false)}}>
             Team vandaag
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>({available(shownMembers)}/{shownMembers.length})</span>
           </button>
@@ -69,8 +71,8 @@ export function TeamTodayCard({ members, sections, statusFor }: {
       {!collapsed && <div style={{ padding: '6px 0 10px', containerType:'inline-size' }}>
         {shown.length === 0 && <p style={{ padding: '0 18px', fontSize: 13, color: 'var(--text-muted)' }}>Niemand zichtbaar. Kies groepen via Zichtbaarheid.</p>}
         {shown.map(section => <div key={section.id}>
-          <h3 style={{ display: 'flex', gap: 8, margin: '2px 0 0', padding: '6px 18px 2px', fontSize: 11, color: 'var(--text-muted)' }}>
-            <span style={{ textTransform: 'uppercase', letterSpacing: '0.07em' }}>{section.name}</span>
+          <h3 className={folds.header(section.id)} style={{ display: 'flex', alignItems:'center', gap: 8, margin: '2px 0 0', padding: '6px 18px 2px', fontSize: 11, color: 'var(--text-muted)' }}>
+            <span style={{ textTransform: 'uppercase', letterSpacing: '0.07em' }}>{folds.button(section.id,section.name,section.name)}</span>
             <span style={{ fontWeight: 400 }}>· {available(section.members)}/{section.members.length}</span>
           </h3>
           <div className={css.grid}>{section.members.map(member => {

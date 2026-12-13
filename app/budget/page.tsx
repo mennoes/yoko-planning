@@ -1,4 +1,5 @@
 'use client'
+import { useCategories } from '@/components/useCategories'
 
 import { useState, useEffect, useMemo } from 'react'
 import { useProfile } from '@/components/ProfileContext'
@@ -140,14 +141,15 @@ function QuarterBarChart({ quarters, byQuarterMember, members }: {
   byQuarterMember: Record<string, Record<string, number>>
   members: { id: string; name: string; color: string }[]
 }) {
+  const folds = useCategories('budget-chart')
   const maxVal = Math.max(1, ...quarters.flatMap(q => members.map(m => byQuarterMember[q]?.[m.id] ?? 0)))
   const CHART_H = 180
   const patternId = 'budget-stripe'
 
   return (
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12, padding: '18px 20px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Omzet per kwartaal</div>
+      <div className={folds.header('main')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{folds.button('main','Omzet per kwartaal','Omzet per kwartaal')}</div>
         {/* Legende — altijd aanwezig bij 2+ series, tekst blijft in tekst-kleur */}
         <div style={{ display: 'flex', gap: 16 }}>
           {members.map((m, i) => (
@@ -256,11 +258,12 @@ function PatternsSection({ groups, templates, onSetDefault }: {
   templates: Map<string, RevenueTemplate>
   onSetDefault: (g: PatternGroup, amount: number) => void
 }) {
+  const folds = useCategories('budget-patterns')
   if (groups.length === 0) return null
   return (
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12, padding: '18px 20px' }}>
-      <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
-        Herkende patronen
+      <div className={folds.header('main')} style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
+        {folds.button('main','Herkende patronen','Herkende patronen')}
       </div>
       <p style={{ fontSize: 11.5, color: 'var(--text-muted)', margin: '0 0 14px' }}>
         Terugkerende reeksen — één bedrag hier telt automatisch als schatting voor elk item in de reeks (incl. toekomstige), tenzij je een item hieronder een eigen bedrag geeft.
@@ -301,6 +304,7 @@ function ProjectRevenueTable({ projects, revenueByItem, templates, members, onSe
   onSetAmount: (p: ForecastProject, amount: number) => void
   onToggleConfirmed: (p: ForecastProject) => void
 }) {
+  const folds = useCategories('budget-projects')
   const memberById = new Map(members.map(m => [m.id, m]))
   const withQuarter = projects.filter(p => p.endDate)
   const withoutQuarter = projects.filter(p => !p.endDate)
@@ -395,8 +399,8 @@ function ProjectRevenueTable({ projects, revenueByItem, templates, members, onSe
 
   return (
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 12, padding: '18px 20px' }}>
-      <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
-        Projecten &amp; verwachte omzet
+      <div className={folds.header('main')} style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
+        {folds.button('main','Projecten & verwachte omzet','Projecten & verwachte omzet')}
       </div>
       <p style={{ fontSize: 11.5, color: 'var(--text-muted)', margin: '0 0 14px' }}>
         Kwartaal = einddatum van het project. Bedragen tellen mee in de grafiek hierboven.
@@ -406,16 +410,16 @@ function ProjectRevenueTable({ projects, revenueByItem, templates, members, onSe
       )}
       {sortedQuarters.map(q => (
         <div key={q} style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: 6 }}>
-            {quarterLabel(q)}
+          <div className={folds.header(q)} style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: 6 }}>
+            {folds.button(q,quarterLabel(q),quarterLabel(q))}
           </div>
           {quarterGroups.get(q)!.map(renderRow)}
         </div>
       ))}
       {withoutQuarter.length > 0 && (
         <div>
-          <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: 6 }}>
-            Geen datum
+          <div className={folds.header('undated')} style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: 6 }}>
+            {folds.button('undated','Geen datum','Geen datum')}
           </div>
           {withoutQuarter.map(renderRow)}
         </div>
@@ -478,6 +482,7 @@ function EntryList({ entries, members, onDelete }: {
   members: { id: string; name: string; color: string }[]
   onDelete: (id: string) => void
 }) {
+  const folds = useCategories('budget-entries')
   const memberById = new Map(members.map(m => [m.id, m]))
   const quarters = [...new Set(entries.map(e => e.quarter))].sort().reverse()
   if (quarters.length === 0) {
@@ -489,8 +494,8 @@ function EntryList({ entries, members, onDelete }: {
         const rows = entries.filter(e => e.quarter === q).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         return (
           <div key={q} style={{ marginBottom: 18 }}>
-            <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: 6 }}>
-              {quarterLabel(q)}
+            <div className={folds.header(q)} style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', marginBottom: 6 }}>
+              {folds.button(q,quarterLabel(q),quarterLabel(q))}
             </div>
             {rows.map(r => {
               const m = memberById.get(r.memberId)
@@ -519,6 +524,7 @@ function EntryList({ entries, members, onDelete }: {
 
 // ─── Page ───────────────────────────────────────────────────────────────────
 export default function BudgetPage() {
+  const folds = useCategories('budget')
   const { profile } = useProfile()
   const { members: teamMembers } = useTeam()
   const [entries, setEntries]     = useState<BudgetEntry[]>([])
@@ -709,7 +715,7 @@ export default function BudgetPage() {
           onSetAmount={handleSetAmount} onToggleConfirmed={handleToggleConfirmed} />
       </div>
 
-      <h2 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 10px' }}>Losse omzet-regels</h2>
+      <h2 className={folds.header('main')} style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 10px' }}>{folds.button('main','Losse omzet-regels','Losse omzet-regels')}</h2>
       <p style={{ fontSize: 11.5, color: 'var(--text-muted)', margin: '0 0 10px' }}>
         Voor omzet die niet aan één specifiek project hangt.
       </p>

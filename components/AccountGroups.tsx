@@ -1,4 +1,5 @@
 'use client'
+import { useCategories } from '@/components/useCategories'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { supabase } from '@/lib/supabase'
 import { accountCategory, DEFAULT_ACCOUNT_LAYOUT, moveAccount, readAccountLayout, type AccountLayout } from '@/lib/accountLayout'
@@ -12,7 +13,7 @@ export function AccountGroups({ accounts, renderCard }: { accounts: Account[]; r
  const [error,setError]=useState('')
  const [query,setQuery]=useState('')
  const [name,setName]=useState('')
- const [folded,setFolded]=useState<string[]>([])
+ const folds=useCategories('accounts')
  const [drag,setDrag]=useState<{kind:'account'|'category';id:string}|null>(null)
  const [over,setOver]=useState<string|null>(null)
  useEffect(()=> { let alive=true; supabase?.auth.getSession().then(({data,error})=> { if(!alive)return; if(error){setError('Indeling kon niet worden geladen. Vernieuw de pagina.');return} setLayout(readAccountLayout(data.session?.user?.user_metadata?.account_layout));setReady(true) });return()=>{alive=false} },[])
@@ -63,12 +64,12 @@ export function AccountGroups({ accounts, renderCard }: { accounts: Account[]; r
    const all=byCategory.get(category.id) ?? []
    const rows=all.filter(a=>[a.account,a.url,a.username,a.licensedBy].some(v=>v.toLowerCase().includes(query.toLowerCase())))
    if(query&&!rows.length)return null
-   const collapsed=folded.includes(category.id)&&!query
+   const collapsed=folds.closed(category.id)&&!query
    return <section key={category.id} aria-label={category.name} onDragOver={e=>{if(drag){e.preventDefault();setOver(category.id)}}} onDrop={e=>{e.preventDefault();drop(category.id)}}
     style={{minWidth:0,border:'1px solid var(--border)',background:'var(--bg-base)',outline:over===category.id?'2px solid var(--accent)':undefined}}>
     <div style={{display:'flex',alignItems:'center',gap:5,padding:'10px 9px',background:'var(--bg-card)',borderLeft:`2px solid ${category.color}`,borderBottom:collapsed?undefined:'1px solid var(--border)'}}>
      <button className="account-drag-handle" draggable={ready&&!busy} onDragStart={e=>{e.dataTransfer.setData('text/plain',category.id);setDrag({kind:'category',id:category.id})}} onDragEnd={()=>{setDrag(null);setOver(null)}} title="Categorie verslepen" aria-label={`${category.name} verslepen`} style={{border:0,background:'transparent',color:'var(--text-muted)',cursor:'grab',fontSize:14,padding:'3px 4px'}}>⠿</button>
-     <button aria-label={`${category.name} ${collapsed?'uitklappen':'inklappen'}`} onClick={()=>setFolded(v=>v.includes(category.id)?v.filter(id=>id!==category.id):[...v,category.id])} style={{background:'none',border:0,color:'var(--text-muted)',cursor:'pointer'}}>{collapsed?'▸':'▾'}</button>
+     {!query && folds.button(category.id,category.name)}
      <input key={category.name} aria-label={`Categorienaam ${category.name}`} defaultValue={category.name} disabled={busy||!ready} onBlur={e=>{const name=e.target.value.trim();if(name&&name!==category.name)void save({...layout,categories:layout.categories.map(c=>c.id===category.id?{...c,name}:c)});else e.target.value=category.name}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} style={{width:0,minWidth:0,flex:1,background:'transparent',border:0,color:'var(--text-primary)',fontSize:17,fontWeight:600}}/>
      <span style={{color:'var(--text-secondary)',padding:'0 4px',fontSize:14,fontVariantNumeric:'tabular-nums'}}>{all.length}</span>
      {category.id!=='other'&&<button disabled={busy||!ready} title="Categorie verwijderen; accounts gaan naar Overig" aria-label={`${category.name} verwijderen`} onClick={()=>{const assignments={...layout.assignments};all.forEach(a=>assignments[a.id]='other');void save({...layout,assignments,categories:layout.categories.filter(c=>c.id!==category.id)})}} style={{marginLeft:'auto',background:'none',border:0,color:'var(--text-muted)',cursor:'pointer'}}>×</button>}

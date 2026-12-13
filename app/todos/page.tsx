@@ -1,4 +1,5 @@
 'use client'
+import { useCategories } from '@/components/useCategories'
 import { completeLinkedTask, completionTargetForProject } from '@/lib/personalCompletionClient'
 import { completionState } from '@/lib/personalCompletion'
 import { loadGroups, pullBoardFromRemote } from '@/lib/boardStore'
@@ -455,15 +456,6 @@ function TodoCard({
     const d = new Date(iso)
     return Math.round((d.getTime() - thisWeekStart.getTime()) / (7 * 86400000))
   }
-  // User-override per bucket-iso: false = expliciet ingeklapt door user,
-  // true = expliciet opengeklapt. Ontbreekt de iso, dan valt-ie terug op
-  // de default (open <2 weken, dicht ≥2 weken).
-  const [weekToggle, setWeekToggle] = useState<Record<string, boolean>>({})
-  const isBucketExpanded = (iso: string): boolean => {
-    const defaultCollapsed = weeksFromThis(iso) >= 2
-    const override = weekToggle[iso]
-    return override === undefined ? !defaultCollapsed : override
-  }
 
   // Editable header — handmatige (niet-member) secties: klik op emoji of
   // titel om te bewerken. Member-secties tonen avatar + member-naam zoals
@@ -472,6 +464,7 @@ function TodoCard({
   const [titleDraft, setTitleDraft] = useState(section.title)
   const [editEmoji, setEditEmoji] = useState(false)
   const [emojiDraft, setEmojiDraft] = useState(section.emoji)
+  const folds = useCategories('todo-card:'+section.id)
   const [headerHover, setHeaderHover] = useState(false)
   function commitTitle() {
     const next = titleDraft.trim() || section.title
@@ -517,9 +510,11 @@ function TodoCard({
       style={{ background: 'var(--bg-card)', borderRadius: 12, border: '1px solid var(--border)', outline: itemDropHover ? '2px solid var(--accent)' : undefined, overflow: 'hidden' }}>
       {/* Header */}
       <div
+        className={folds.header('items')}
         onMouseEnter={() => setHeaderHover(true)}
         onMouseLeave={() => setHeaderHover(false)}
         style={{ padding: compact ? '8px 12px 7px' : '13px 16px 11px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: compact ? 7 : 9 }}>
+        {folds.button('items',displayTitle || section.title)}
         {/* Drag-handle voor section-reorder — verschijnt bij hover op
             de header zodat 't een rustige standaard-view blijft. */}
         {onDragStartCard && (
@@ -620,27 +615,23 @@ function TodoCard({
           Buckets ≥2 weken vooruit klappen standaard in (clickable). */}
       <ul style={{ listStyle: 'none', padding: '4px 0 0', margin: 0 }}>
         {showWeekSplit ? weekBuckets.map(bucket => {
-          const collapsible = weeksFromThis(bucket.iso) >= 2
-          const expanded    = isBucketExpanded(bucket.iso)
+          const id = 'week:'+bucket.iso
+          const future = weeksFromThis(bucket.iso)>=2
           // Is dit de énige bucket en gaat 'ie over de huidige week, dan
           // zegt 'Deze week · W42' niets extra's: de weekkiezer bovenaan
           // staat al op die week. Pas zodra er meerdere weken in de kaart
           // zitten heb je het label nodig om ze uit elkaar te houden.
           const hideLabel = weekBuckets.length === 1 && weeksFromThis(bucket.iso) <= 0
+          const expanded = hideLabel || !folds.closed(id,future)
           return (
             <li key={bucket.iso || 'now'} style={{ listStyle: 'none', padding: 0, margin: 0 }}>
               <div
-                onClick={collapsible ? () => setWeekToggle(t => ({ ...t, [bucket.iso]: !expanded })) : undefined}
                 style={{
                   ...weekHeaderStyle,
-                  cursor: collapsible ? 'pointer' : 'default',
                   display: hideLabel ? 'none' : 'flex', alignItems: 'center', gap: 5,
                 }}
               >
-                {collapsible && (
-                  <span style={{ fontSize: 8, lineHeight: 1, transform: expanded ? 'rotate(90deg)' : 'none', transition: 'transform 0.12s', color: 'var(--text-muted)' }}>▶</span>
-                )}
-                <span>{bucket.label}</span>
+                {folds.button(id,bucket.label,bucket.label,future)}
                 <span style={{ fontWeight: 500, opacity: 0.7 }}>· {bucket.items.length}</span>
               </div>
               {expanded && (
@@ -1126,6 +1117,7 @@ function TodoCommentModal({ todoId, todoText, onClose }: {
 
 // ─── Page ──────────────────────────────────────────────────────────────────────
 export default function TodosPage() {
+  const folds = useCategories('todo-people')
   const { pushUndo } = useUndo()
   const isMobile     = useIsMobile()
   const { profile: currentProfile } = useProfile()
@@ -1806,7 +1798,8 @@ export default function TodosPage() {
                 const member = liveTeam.find(item => item.id === section.id)
                 const additions = extrasOnly(section)
                 return <section key={section.id}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 9 }}>
+                  <div className={folds.header(section.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 9 }}>
+                    {folds.button(section.id,member?.name ?? section.title)}
                     <MemberAvatar memberId={section.id} size={34} />
                     <div><strong style={{ color: 'var(--text-primary)', fontSize: 16 }}>{member?.name ?? section.title}</strong><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{memberCapacity(section.id)}u per week</div></div>
                   </div>
@@ -1919,7 +1912,8 @@ export default function TodosPage() {
                 const member = liveTeam.find(item => item.id === section.id)
                 const additions = extrasOnly(section)
                 return <section key={section.id} data-personal-todo-column data-member-id={section.id} style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                  <div className={folds.header(section.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                    {folds.button(section.id,member?.name ?? section.title)}
                     <MemberAvatar memberId={section.id} size={32} />
                     <div style={{ minWidth: 0 }}>
                       <strong style={{ color: 'var(--text-primary)', fontSize: 16, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{member?.name ?? section.title}</strong>

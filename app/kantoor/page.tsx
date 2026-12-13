@@ -1,4 +1,5 @@
 'use client'
+import { useCategories } from '@/components/useCategories'
 
 import { useState, useEffect } from 'react'
 import { IconBuilding } from '@/components/Icon'
@@ -143,6 +144,7 @@ function InfoRowComp({ row, onUpdate, onDelete }: {
 function InfoBlockComp({ block, onUpdate, onDelete }: {
   block: InfoBlockData; onUpdate: (b: InfoBlockData) => void; onDelete: () => void
 }) {
+  const folds = useCategories('office-block:'+block.id)
   const [hover, setHover] = useState(false)
 
   function updateRow(id: string, r: InfoRowData) { onUpdate({ ...block, rows: (block.rows ?? []).map(x => x.id === id ? r : x) }) }
@@ -156,13 +158,14 @@ function InfoBlockComp({ block, onUpdate, onDelete }: {
   return (
     <div style={{ marginBottom: 20, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}
       onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div style={{ padding: '7px 14px', background: 'var(--bg-hover)', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div className={folds.header('content')} style={{ padding: '7px 14px', background: 'var(--bg-hover)', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        {folds.button('content',block.label)}
         <EditableText value={block.label} onSave={v => onUpdate({ ...block, label: v })}
           style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)' }} />
         {hover && (
           <div style={{ display: 'flex', gap: 3 }}>
             <button onClick={toggleMode} title={block.rows ? 'Naar vrije tekst' : 'Naar rijen'} style={iconBtn}>{block.rows ? '¶' : '☰'}</button>
-            {block.rows && <button onClick={addRow} title="Rij toevoegen" style={iconBtn}>+</button>}
+            {block.rows && <button onClick={()=>{folds.setClosed('content',false);addRow()}} title="Rij toevoegen" style={iconBtn}>+</button>}
             <button onClick={onDelete} title="Blok verwijderen" style={iconBtn}
               onMouseEnter={e => (e.currentTarget.style.color = '#e2445c')}
               onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}>×</button>
@@ -187,17 +190,19 @@ function InfoBlockComp({ block, onUpdate, onDelete }: {
 function SectionComp({ section, onUpdate, onDelete }: {
   section: SectionData; onUpdate: (s: SectionData) => void; onDelete: () => void
 }) {
+  const folds = useCategories('office:'+section.id)
   function updateBlock(id: string, b: InfoBlockData) { onUpdate({ ...section, blocks: section.blocks.map(x => x.id === id ? b : x) }) }
   function deleteBlock(id: string)                   { onUpdate({ ...section, blocks: section.blocks.filter(x => x.id !== id) }) }
   function addBlock() { onUpdate({ ...section, blocks: [...section.blocks, { id: genId(), label: 'Nieuw blok', rows: [] }] }) }
 
   return (
     <section style={{ marginBottom: 40 }}>
-      <div style={{ margin: '0 0 16px', paddingBottom: 10, borderBottom: '2px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
+      <div className={folds.header('content')} style={{ margin: '0 0 16px', paddingBottom: 10, borderBottom: '2px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
+        {folds.button('content',section.title)}
         <EditableText value={section.emoji} onSave={v => onUpdate({ ...section, emoji: v })} style={{ fontSize: 20 }} />
         <EditableText value={section.title} onSave={v => onUpdate({ ...section, title: v })}
           style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', flex: 1 }} />
-        <button onClick={addBlock} style={{ ...iconBtn, fontSize: 13 }}>+ blok</button>
+        <button onClick={()=>{folds.setClosed('content',false);addBlock()}} style={{ ...iconBtn, fontSize: 13 }}>+ blok</button>
         <button onClick={onDelete} style={iconBtn}
           onMouseEnter={e => (e.currentTarget.style.color = '#e2445c')}
           onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}>×</button>

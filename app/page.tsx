@@ -1,4 +1,5 @@
 'use client'
+import { useCategories } from '@/components/useCategories'
 import { getBoardIds, onBoardsRegistryUpdate } from '@/lib/boardsRegistry'
 import { completeLinkedTask, completionTargetForProject, loadPersonalCompletion } from '@/lib/personalCompletionClient'
 import { onCommentsUpdate } from '@/lib/commentsStore'
@@ -263,6 +264,7 @@ const cardLink: React.CSSProperties = {
 }
 
 export default function HomePage() {
+  const folds = useCategories('home')
   const { profile }    = useProfile()
   const { members: liveTeam } = useTeam()
   const { sections: teamSections } = useTeamGroups()
@@ -295,10 +297,6 @@ export default function HomePage() {
   const [todoSections, setTodoSections] = useState<TodoSection[]>([])
   const [ideas,        setIdeas]        = useState<IdeaItem[]>([])
   const [newTodoText,  setNewTodoText]  = useState('')
-  // Per-bucket-iso user-override voor de week-collapse op de home-widget.
-  // false=expliciet ingeklapt, true=expliciet open, missing=default (open
-  // voor <2 weken vooruit, dicht voor 2+ weken).
-  const [homeWeekToggle, setHomeWeekToggle] = useState<Record<string, boolean>>({})
   const [weekHours,    setWeekHours]    = useState(0)
   const [weekCapacity, setWeekCapacity] = useState(40)
   const [weekItems,    setWeekItems]    = useState<{ id: string; rawItemId: string; name: string; board: string; hours: number; day: number; startDate: string | null; endDate: string | null; startTime?: string | null; endTime?: string | null; source?: 'manual' | 'google'; externalLink?: string; meetLink?: string; done: boolean }[]>([])
@@ -1164,8 +1162,8 @@ export default function HomePage() {
   const sections: Record<SectionId, React.ReactNode> = {
     taken: (
       <div style={card}>
-        <div style={cardHeader}>
-          <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}><IconCheckList size={isMobile ? 17 : 15} />Jouw taken</h2>
+        <div className={folds.header('taken')} style={cardHeader}>
+          <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>{folds.button('taken','Jouw taken',<><IconCheckList size={isMobile ? 17 : 15} />Jouw taken</>)}</h2>
           <Link href="/todos" style={cardLink}>Alle →</Link>
         </div>
         {memberId ? (
@@ -1173,25 +1171,19 @@ export default function HomePage() {
             {openTodos.length === 0 ? (
               <p style={{ padding: '10px 20px', fontSize: 13, color: 'var(--text-muted)', margin: 0, fontStyle: 'italic' }}>Geen open taken 🎉</p>
             ) : homeBuckets.map(bucket => {
-              const weeksOut    = homeWeeksFromThis(bucket.iso)
-              const collapsible = weeksOut >= 2
-              const override    = homeWeekToggle[bucket.iso]
-              const expanded    = override === undefined ? !collapsible : override
+              const id = 'week:'+bucket.iso
+              const future = homeWeeksFromThis(bucket.iso)>=2
+              const expanded = !folds.closed(id,future)
               return (
                 <div key={bucket.iso} style={{ marginBottom: 2 }}>
                   <div
-                    onClick={collapsible ? () => setHomeWeekToggle(t => ({ ...t, [bucket.iso]: !expanded })) : undefined}
                     style={{
                       padding: '4px 20px 2px', fontSize: 10, fontWeight: 600,
                       color: 'var(--text-muted)', textTransform: 'uppercase',
                       letterSpacing: '0.06em', userSelect: 'none',
-                      cursor: collapsible ? 'pointer' : 'default',
                       display: 'flex', alignItems: 'center', gap: 5,
                     }}>
-                    {collapsible && (
-                      <span style={{ fontSize: 8, lineHeight: 1, transform: expanded ? 'rotate(90deg)' : 'none', transition: 'transform 0.12s', color: 'var(--text-muted)' }}>▶</span>
-                    )}
-                    <span>{bucket.label}</span>
+                    {folds.button(id,bucket.label,bucket.label,future)}
                     <span style={{ fontWeight: 500, opacity: 0.7 }}>· {bucket.items.length}</span>
                   </div>
                   {expanded && bucket.items.map(t => (
@@ -1272,11 +1264,11 @@ export default function HomePage() {
     ),
     werkdruk: (
       <div style={card}>
-        <div style={{ ...cardHeader, alignItems: 'center', flexWrap: 'nowrap' }}>
+        <div className={folds.header('werkdruk')} style={{ ...cardHeader, alignItems: 'center', flexWrap: 'nowrap' }}>
           <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'baseline', gap: 8, whiteSpace: 'nowrap' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <IconHourglass size={isMobile ? 17 : 15} />
-              To do&apos;s
+              {folds.button('werkdruk',"To do's",<><IconHourglass size={isMobile ? 17 : 15} />To do&apos;s</>)}
+
               {/* Snel bij een collega kijken: avatar aanklikken en je ziet
                   diens week. Afvinken blijft voorbehouden aan je eigen
                   lijst — andermans taken wegstrepen hoort niet hier. */}
@@ -1458,8 +1450,8 @@ export default function HomePage() {
     })(),
     deadlines: (
       <div role="region" aria-label="Deadlines" style={{ ...card, containerType: 'inline-size' }}>
-        <div style={cardHeader}>
-          <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}><IconClock size={isMobile ? 17 : 15} />Deadlines {weekOffset===0?'deze week':weekRange(6)}</h2>
+        <div className={folds.header('deadlines')} style={cardHeader}>
+          <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>{folds.button('deadlines','Deadlines',<><IconClock size={isMobile ? 17 : 15} />Deadlines {weekOffset===0?'deze week':weekRange(6)}</>)}</h2>
         </div>
         <div style={{ padding: '6px 0 10px', maxHeight:360, overflowY:'auto' }}>
           {deadlineItems.length === 0 ? (
@@ -1502,14 +1494,14 @@ export default function HomePage() {
     ),
     overload: (
       <div style={{ ...card, containerType: 'inline-size' }}>
-        <div className={storyCss.loadHeader} style={{ ...cardHeader, flexWrap: 'wrap', gap: 8 }}>
+        <div className={storyCss.loadHeader+' '+folds.header('overload')} style={{ ...cardHeader, flexWrap: 'wrap', gap: 8 }}>
           {/* Krappe kop: titel, weekkeuze, percentage. Het losse
               datumbereik stond ernaast te breken over drie regels en het
               aantal uren stond er dubbelop naast het percentage — die
               twee zitten nu in de weekknop en in de tooltip. */}
           <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
-            <IconAlert size={isMobile ? 17 : 15} />
-            Overbelast
+            {folds.button('overload','Overbelast',<><IconAlert size={isMobile ? 17 : 15} />Overbelast</>)}
+
           </h2>
           <div className={storyCss.loadWeek} style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', flexShrink: 0 }}>
             <button onClick={() => setWeekOffset(o => o - 1)} title="Vorige week"
@@ -1551,14 +1543,14 @@ export default function HomePage() {
     ),
     paginas: (
       <div style={card}>
-        <div style={cardHeader}>
-          <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>📑 Pagina&apos;s</h2>
+        <div className={folds.header('paginas')} style={cardHeader}>
+          <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 14, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>{folds.button('paginas',"Pagina's","📑 Pagina's")}</h2>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', rowGap: 10, padding: '10px 0 12px' }}>
           {QUICK_LINKS.groups.map(g => (
             <div key={g.name}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', padding: '4px 18px 4px' }}>
-                {g.name}
+              <div className={folds.header('page:'+g.name)} style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', padding: '4px 18px 4px' }}>
+                {folds.button('page:'+g.name,g.name,g.name)}
               </div>
               {g.items.map(item => (
                 <Link key={item.href} href={item.href}

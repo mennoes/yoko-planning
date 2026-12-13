@@ -1,4 +1,5 @@
 'use client'
+import { useCategories } from '@/components/useCategories'
 
 import { FormEvent, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useProfile } from '@/components/ProfileContext'
@@ -209,6 +210,7 @@ export default function IdeasPage() {
     refresh()
     return onCommentsUpdate(refresh)
   }, [])
+  const folds = useCategories('ideas')
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active')
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -324,6 +326,7 @@ export default function IdeasPage() {
     if (!ideaId || !ideas.some(idea => idea.id === ideaId)) return
     setCategoryFilter('all')
     setStatusFilter('active')
+    folds.setClosed(ideas.find(i=>i.id===ideaId)!.category,false)
     setHighlighted(ideaId)
     const scrollTimer = window.setTimeout(() => focusNote(ideaId), 30)
     const clearTimer = window.setTimeout(() => setHighlighted(null), 2600)
@@ -368,6 +371,7 @@ export default function IdeasPage() {
     const selectedCategory = creatingCategory ? newCategory.trim() : category
     const selectedGoal = creatingGoal ? newGoal.trim() : goal
     if (!title.trim() || !selectedCategory || saving) return
+    folds.setClosed(selectedCategory,false)
     setSaving(true)
     await createIdea({
       title,
@@ -423,6 +427,7 @@ export default function IdeasPage() {
     const chosen = options[Math.floor(Math.random() * options.length)]
     setCategoryFilter('all')
     setStatusFilter('active')
+    folds.setClosed(chosen.category,false)
     setHighlighted(chosen.id)
     window.setTimeout(() => focusNote(chosen.id), 30)
     window.setTimeout(() => setHighlighted(null), 2600)
@@ -682,6 +687,7 @@ export default function IdeasPage() {
           <section className={styles.categoryLane} key={section.value} aria-labelledby={`idea-category-${laneIndex}`}
             style={{ translate: `${offset.x}px ${offset.y}px`, zIndex: draggingId === laneId || section.ideas.some(i => i.id === draggingId) ? 5 : undefined }}>
             <header className={styles.categoryHeading}>
+              {folds.button(section.value,section.label)}
               <h2 id={`idea-category-${laneIndex}`}>
                 <button type="button" className={styles.laneHandle} aria-label={`Categorie ${section.label} verplaatsen`}
                   title="Sleep de hele categorie of gebruik de pijltjestoetsen"
@@ -693,7 +699,7 @@ export default function IdeasPage() {
               </h2>
               <button type="button" onClick={() => addToCategory(section.value)} title={`Idee toevoegen aan ${section.label}`} aria-label={`Idee toevoegen aan ${section.label}`}>+</button>
             </header>
-            <div className={styles.categoryNotes}>
+            <div className={styles.categoryNotes} style={{display:folds.closed(section.value)?'none':undefined}}>
           {section.ideas.map(idea => {
           const index = visible.findIndex(entry => entry.id === idea.id)
           const comments = replies.get(idea.id) ?? []
