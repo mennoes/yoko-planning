@@ -9,6 +9,10 @@ export async function studio<K extends keyof StudioResult>(action:K, args:Record
   if(!token)throw Error('login')
   const response=await fetch('/api/studio-stories',{method:'POST',signal,cache:'no-store',
     headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...args,action})})
-  if(!response.ok)throw Error(response.status===409?'unlinked':action==='stream' && response.status===404?'missing':'unavailable')
+  if(!response.ok){
+    if(action==='decide' && response.status===422)throw Error('missing_project')
+    if(action==='decide' && response.status===409 && (await response.json()).error==='stale_review')throw Error('stale_review')
+    throw Error(response.status===409?'unlinked':action==='stream' && response.status===404?'missing':'unavailable')
+  }
   return response.json()
 }

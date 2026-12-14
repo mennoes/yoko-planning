@@ -14,11 +14,12 @@ export function useSuggestions(enabled:boolean){
   const [open,setOpen]=useState(false)
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState('')
+  const [notice,setNotice]=useState('')
   const [retry,setRetry]=useState(0)
   const generation=useRef(0)
   const busy=useRef(false)
   useEffect(()=>{
-    if(!enabled){setItems([]);setOpen(false);setError('');return}
+    if(!enabled){setItems([]);setOpen(false);setError('');setNotice('');return}
     const ac=new AbortController()
     const stop=scheduleStories(async()=>{
       if(busy.current)return
@@ -43,18 +44,31 @@ export function useSuggestions(enabled:boolean){
     if(!item || busy.current)return
     busy.current=true
     generation.current++
-    setSaving(true);setError('')
+    setSaving(true);setError('');setNotice('')
     try{
       const {pending}=await studio('decide',{key:item.key,show,project,includeShared:true})
       setItems(pending)
       select(pending[index]?.key ?? '')
       if(show)window.dispatchEvent(new Event('studio-export-approved'))
       if(!pending.length)setOpen(false)
-    }catch{setError('Keuze niet bevestigd. Controleer de lijst opnieuw.')}
+    }catch(e){
+      const reason=e instanceof Error?e.message:''
+      if(reason==='stale_review'){
+        setNotice(item.name+' is gewijzigd of al verwerkt. Je keuze is niet toegepast.')
+        setItems(previous=>previous.filter(row=>row.key!==item.key))
+        setRetry(n=>n+1)
+        window.dispatchEvent(new Event('studio-export-approved'))
+      }else if(reason==='missing_project')setError('Dit agenda-item is niet beschikbaar. Kies een ander project of herlaad Home.')
+      else setError('Opslaan niet bevestigd. Controleer je verbinding en probeer opnieuw.')
+    }
     finally{busy.current=false;setSaving(false)}
   }
   const next=items.length>1 ? items[(index+1)%items.length] : undefined
-  return {item,next,index,count:items.length,open:enabled && open,setOpen,move,decide,saving,error,refresh:()=>setRetry(n=>n+1)}
+  function toggle(value:boolean){
+    setOpen(value)
+    if(value && !busy.current){setNotice('');setRetry(n=>n+1)}
+  }
+  return {item,next,index,count:items.length,open:enabled && open,setOpen:toggle,move,decide,saving,error,notice,retry,refresh:()=>setRetry(n=>n+1)}
 }
 
 const noop=()=>{}
@@ -88,6 +102,7 @@ export function StorySuggestions({queue,warm,projects}:{queue:ReturnType<typeof 
   const cache=useMemo(()=>storyPreviewCache((key,signal)=>studio('reviewPreview',{key},signal)),[])
   useEffect(()=>()=>cache.clear(),[cache])
   return <section aria-label="Privésuggesties" className={css.suggestions}>
+    {queue.notice && <p role="status">{queue.notice}</p>}
     {error && <p role="alert">{error} <button onClick={refresh}>Opnieuw</button></p>}
     {item ? <>
       <div className={css.suggestionHead}>
@@ -112,7 +127,7 @@ export function StorySuggestions({queue,warm,projects}:{queue:ReturnType<typeof 
           if(Math.abs(dx)>45 && Math.abs(dx)>Math.abs(p.clientY-start.y)*1.5)move(dx<0?1:-1)
         }}>
         <div className={css.slide}>
-          {clips.map((clip,k)=><StoryPreview key={clip.key} active={k===0} standby={k>0} buffer={prepared===item.key}
+          {clips.map((clip,k)=><StoryPreview key={clip.key+':'+queue.retry} active={k===0} standby={k>0} buffer={prepared===item.key}
             cache={cache} onReady={setPrepared} onEnd={noop}
             story={{key:clip.key,fileId:clip.key,board:'review',itemId:clip.key,project:clip.suggestion || '',title:clip.name,
               owners:[],done:false,attached:Date.parse(clip.modified),kind:/\.(mp4|m4v|webm)$/i.test(clip.name)?'video':'image',

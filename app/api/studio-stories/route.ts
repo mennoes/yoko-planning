@@ -57,7 +57,8 @@ export async function POST(req:Request){
       const decide=body.action==='decide'
       if(decide && (typeof body.key!=='string' || typeof body.show!=='boolean'))return json({},400)
       const pending=await reviewExports(c,decide?{key:body.key,show:body.show,project:body.project}:undefined,body.includeShared===true)
-      return pending?json({pending}):json({},409)
+      if(pending==='missing_project')return json({error:pending},422)
+      return pending?json({pending}):json({error:'stale_review'},409)
     }
     if(body.action==='automatic'){
       if(!admin)return json({},403)

@@ -379,30 +379,36 @@ function reviewContext(path:string){
   return [...new Set([meaningful[0],meaningful.at(-1)].filter(Boolean))].join(' · ')
 }
 async function pendingReviews(c:Connection,includeShared=false){
-  const {rows}=await classified(c)
+  const {rows,matched}=await classified(c)
   const hidden=includeShared?await hiddenVideos():{}
-  return rows.filter(r=>{
+  const pending=rows.filter(r=>{
     if(!r.shared)return true
     if(!includeShared || r.matchedProject || r.loose)return false
     const [story]=exportStories([{...r.file,standalone:true,seriesTitle:r.seriesTitle}],[])
     return story && story.attached>(hidden[videoKey(story)]??0)
   })
     .map(r=>({...r.file,shared:r.shared}))
+  return {pending,alreadyLinked:(key:string,project:string)=>
+    matched.some(f=>f.matchedProject===project && marker(c,f,'review')===key) ||
+    rows.some(r=>r.shared && r.matchedProject===project && marker(c,r.file,'review')===key)}
 }
 export async function reviewPreview(c:Connection,key:string,signal:AbortSignal){
-  const file=(await pendingReviews(c,true)).find(f=>marker(c,f,'review')===key)
+  const file=(await pendingReviews(c,true)).pending.find(f=>marker(c,f,'review')===key)
   if(!file || !eligible(c,file))return null
   // Recheck the live path and revision without issuing a team playback proof.
   return temporaryLink(c,{...file,standalone:true},signal)
 }
 export async function reviewExports(c:Connection,choice?:{key:string;show:boolean;project?:string},includeShared=false){
-  const pending=await pendingReviews(c,includeShared)
-  if(choice){
+  const {pending,alreadyLinked}=await pendingReviews(c,includeShared)
+  // Another reviewer or the automatic matcher may have resolved this exact revision.
+  if(choice && !(choice.show && choice.project && alreadyLinked(choice.key,choice.project))){
     const f=pending.find(file=>marker(c,file,'review')===choice.key)
     if(!f || !eligible(c,f))return null
     if(f.shared && !choice.show)return null
-    if(choice.project!==undefined && (!choice.show || typeof choice.project!=='string' ||
-      !(await plannerProjects()).some(p=>projectId(p)===choice.project)))return null
+    if(choice.project!==undefined){
+      if(!choice.show || typeof choice.project!=='string')return null
+      if(!(await plannerProjects()).some(p=>projectId(p)===choice.project))return 'missing_project'
+    }
     // Keep folder names and project IDs out of storage keys. Permission stays
     // scoped to this file revision, even when the project is later renamed.
     const name=choice.show?marker(c,f,'show')+'.'+(choice.project?projectHash(choice.project):'loose'):marker(c,f,'skip')
