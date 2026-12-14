@@ -21,11 +21,15 @@ export function teamProjectLists(boards: { id: string; name: string; groups: Boa
   const lists: TeamProjectLists = { today, current: [], next: [] }
   const day = new Date(today + 'T12:00:00Z')
   day.setUTCDate(day.getUTCDate() + 1 - (day.getUTCDay() || 7) + weekOffset * 7)
-  const selected = day.toISOString().slice(0, 10)
-  day.setUTCDate(day.getUTCDate() + 7)
-  const monday = day.toISOString().slice(0, 10)
-  day.setUTCDate(day.getUTCDate() + 7)
-  const until = day.toISOString().slice(0, 10)
+  const dateAt = (offset: number) => {
+    const date = new Date(day)
+    date.setUTCDate(day.getUTCDate() + offset)
+    return date.toISOString().slice(0, 10)
+  }
+  const selected = dateAt(0)
+  const selectedEnd = dateAt(4)
+  const monday = dateAt(7)
+  const nextEnd = dateAt(11)
   for (const board of boards) for (const group of board.groups) {
     if (isDoneGroupName(group.name) || /^(afgerond|archief|meetings?)\b/i.test(group.name.trim()) || isVrijGroup(group.name)) continue
     for (const item of group.items) {
@@ -40,17 +44,16 @@ export function teamProjectLists(boards: { id: string; name: string; groups: Boa
       const open = work.filter(s => s.status !== 'Done')
       const period = itemDatums({ ...item, subitems: open })
       const {startDate: start, endDate: end} = period
-      const current = start && end ? start < monday && end >= selected : weekOffset === 0 && [item, ...open].some(active)
-      if (!current && !(start && start >= monday && start < until)) continue
+      const current = start && end ? start <= selectedEnd && end >= selected : weekOffset === 0 && [item, ...open].some(active)
+      if (!current && !(start && end && start > selectedEnd && start <= nextEnd && end >= monday)) continue
       const from = current ? selected : monday
-      const to = current ? monday : until
+      const to = current ? selectedEnd : nextEnd
       const parent = assigned(item.ownerIds)
       const tasks = open.filter(s => {
-        const first = s.startDate || s.endDate || s.deadline
-        const last = s.endDate || s.startDate || s.deadline
-        const now = current && weekOffset === 0
-        const due = s.deadline && s.deadline < to && (now || s.deadline >= from)
-        return due || (now && active(s)) || (first && last && first < to && last >= from)
+        const first = s.startDate || s.endDate
+        const last = s.endDate || s.startDate
+        if (first && last) return first <= to && last >= from
+        return (current && weekOffset === 0 && active(s)) || (s.deadline && s.deadline >= from && s.deadline <= to)
       }).map(s => {
         const ids = assigned(s.ownerIds)
         return {id: s.id, name: s.name, owners: ids.length ? ids : parent,

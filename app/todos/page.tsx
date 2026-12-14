@@ -1582,7 +1582,6 @@ export default function TodosPage() {
   const strip = useRef<HTMLDivElement>(null)
   const weekNav = (
     <nav className={weeks.nav} aria-label="Projecten en to-do’s per week">
-      <button onClick={() => { setWeekOffset(0); centerWeek() }} title="Naar deze week">Deze week</button>
       <button onClick={() => setWeekOffset(offset => offset - 1)} aria-label="Vorige week">‹</button>
       <div className={weeks.strip} ref={strip}>
         {Array.from({ length: 41 }, (_, index) => {
@@ -1591,27 +1590,32 @@ export default function TodosPage() {
           start.setDate(start.getDate() + offset * 7)
           const end = new Date(start)
           end.setDate(start.getDate() + 4)
-          const fmt = (date: Date) => date.toLocaleDateString('nl-NL', {day:'numeric', month:'short'})
+          const fmt = (date: Date) => date.toLocaleDateString('nl-NL', {day:'numeric', month:offset === 0 ? 'long' : 'short'})
+          const range = (start.getMonth() === end.getMonth() ? start.getDate() : fmt(start)) + ' – ' + fmt(end)
           return <button key={offset} aria-pressed={offset === weekOffset} aria-current={offset === 0 ? 'date' : undefined}
             title={fmt(start) + ' – ' + fmt(end) + ' ' + end.getFullYear()}
-            onClick={() => { setWeekOffset(offset); centerWeek() }}>
-            <span>W{isoWeekNumber(start)}</span>
-            {start.getMonth() === end.getMonth() ? start.getDate() : fmt(start)} – {fmt(end)}
+            onClick={() => { if (offset === weekOffset) alignWeek(); else setWeekOffset(offset) }}>
+            <span>W{isoWeekNumber(start)}</span>{' '}{offset === 0 && 'Deze week · '}{range}
           </button>
         })}
       </div>
       <button onClick={() => setWeekOffset(offset => offset + 1)} aria-label="Volgende week">›</button>
     </nav>
   )
-  function centerWeek() {
+  function alignWeek() {
     const rail = strip.current
-    if (rail) rail.scrollLeft = (rail.scrollWidth - rail.clientWidth) / 2
+    const selected = rail?.querySelector<HTMLElement>('[aria-pressed=true]')
+    if (!rail || !selected) return
+    const current = rail.querySelector<HTMLElement>('[aria-current=date]')
+    const first = current && selected.offsetLeft >= current.offsetLeft &&
+      selected.offsetLeft + selected.offsetWidth <= current.offsetLeft + rail.clientWidth ? current : selected
+    rail.scrollLeft = first.offsetLeft
   }
   useLayoutEffect(() => {
     const rail = strip.current
     if (!rail) return
-    centerWeek()
-    const observer = new ResizeObserver(centerWeek)
+    alignWeek()
+    const observer = new ResizeObserver(alignWeek)
     observer.observe(rail)
     return () => observer.disconnect()
   }, [weekOffset, isMobile, hydrated])
@@ -1732,7 +1736,7 @@ export default function TodosPage() {
 
   return (
     <MoveTodoContext.Provider value={moveTodo}>
-    <div data-todo-page style={{ position: 'relative', maxWidth: 1900, padding: isMobile ? '60px 16px 60px' : '44px 36px 80px' }}>
+    <div style={{ maxWidth: 1900, padding: isMobile ? '60px 16px 60px' : '44px 36px 80px' }}>
       {/* Mobiel: geen paginakop. Het menu zegt al waar je bent, en de
           titel + losse knoppen kostten een kwart scherm. Alleen de
           weeknavigatie blijft staan; de rest zit achter '…'. */}

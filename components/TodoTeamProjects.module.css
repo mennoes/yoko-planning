@@ -11,7 +11,6 @@
   .overview:has(> [data-todo-section]) > [data-phase=current] { grid-column: 1 / -1; }
 }
 .group {
-  container: projects / inline-size;
   border: 1px solid var(--border);
   background: var(--bg-card);
   border-radius: 12px;
@@ -33,24 +32,25 @@
 .group ul { list-style: none; padding: 0; margin: 0; }
 .group li + li { border-top: 1px solid var(--border-light); }
 
-.head, .project, .title, .crew, .task, .crew > span { display: flex; align-items: center; }
-.head { padding-right: 6px; }
-.project, .task, .pin {
+.agenda h3 {
+  display: flex; align-items: center; gap: 10px;
+  margin: 0; padding: 3px 14px; color: var(--text-secondary);
+  font-size: 12px; font-weight: 400;
+}
+.agenda h3::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.agenda h3 button { min-height: 24px; }
+.agenda h3 svg { width: 11px; }
+.agenda:last-child { padding-bottom: 5px; }
+.project, .title, .crew, .task, .crew > span { display: flex; align-items: center; }
+.project, .task {
   background: transparent; color: var(--text-primary); border: none; cursor: pointer;
   text-align: left; font-size: 15px; font-weight: 400;
 }
-.project { flex: 1; min-width: 0; gap: 8px; padding: 10px 8px 10px 14px; }
-.project small { margin-left: auto; font-size: 12px; overflow-wrap: anywhere; }
+.project { width: 100%; gap: 8px; padding: 5px 14px; min-height: 34px; }
 .date { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; text-align: right; }
 .date[data-urgency=due] { color: var(--red); }
 .date[data-urgency=soon] { color: #da801e; }
-.task .date { margin-left: auto; }
-.group .task { padding-right: 46px; }
-.head:not(:has(.pin)) { padding-right: 38px; }
-@container projects (max-width: 410px) {
-  .project:has(time) small { display: none; }
-  .project .date { margin-left: auto; }
-}
+.date { margin-left: auto; }
 .title { gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .project::before {
   content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--project); flex: none;
@@ -59,22 +59,22 @@
 .crew:empty { display: none; }
 .crew > span { border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-card); }
 .crew > span + span { margin-left: -5px; }
-.pin { display: grid; place-items: center; width: 32px; height: 34px; color: var(--text-muted); }
-.pin[aria-pressed=true], .pin:hover { color: var(--project); }
 .task {
-  width: 100%; padding: 4px 14px 4px 38px; min-height: 32px; gap: 8px;
+  width: 100%; padding: 2px 14px 2px 38px; min-height: 27px; gap: 8px;
   position: relative; font-size: 14px; color: var(--text-secondary);
 }
-.task:last-child { margin-bottom: 6px; }
+.task:last-child { margin-bottom: 3px; }
 .task::before {
   content: ''; position: absolute; left: 18px; top: -1px; bottom: 50%; width: 13px;
   border: solid var(--project); border-width: 0 0 1px 1px; border-bottom-left-radius: 7px; opacity: .7;
 }
-.head + .task::before { top: -16px; }
+.project + .task::before { top: -12px; }
 .task:not(:last-child)::after {
   content: ''; position: absolute; left: 18px; top: calc(50% - 7px); bottom: 0;
   border-left: 1px solid var(--project); opacity: .7;
 }
-.head:has(.project:hover), .task:hover, .pin:hover { background: var(--bg-hover); }
+.project:hover, .task:hover { background: var(--bg-hover); }
 .group button:focus-visible { outline-offset: -3px; }
-.lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; opacity: .8; }
+@media (pointer: coarse) {
+  .project, .task, .agenda h3 button { min-height: 36px; }
+}

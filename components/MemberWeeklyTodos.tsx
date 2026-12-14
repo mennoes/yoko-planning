@@ -194,8 +194,7 @@ export function MemberWeeklyTodos({
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
                   {dayRows.map(row => {
                     const category = categoryOf(row)
-                    return <li key={row.id} data-todo-parent={row.completionParentItemId} data-todo-board={row.board}
-                      data-todo-sub={row.completionSubitemId} data-todo-member={memberId}
+                    return <li key={row.id}
                       style={{ display: 'flex', alignItems: 'center', gap: compact ? 5 : 8, minHeight: compact ? 26 : 24 }}>
                       <input type="checkbox" checked={row.done} onChange={event => void toggle(row, event.target.checked)} style={{ width: 14, height: 14, accentColor: 'var(--accent)', cursor: 'pointer', flexShrink: 0 }} />
                       <button type="button" onClick={() => router.push(`/projects/${row.board}?focus=${encodeURIComponent(row.rawItemId)}&drawer=${encodeURIComponent(row.rawItemId)}`)}
