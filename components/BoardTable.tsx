@@ -2688,11 +2688,12 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
   // Daardoor zweven Owners, Est time en Verdeling niet meer als drie losse
   // kaarten door het venster.
   const planningPropertyKeys = new Set(['status', 'timeline', 'deadline'])
-  const primaryPropertyKeys = new Set(['ownerIds', 'status', 'timeline', 'deadline', 'estHours'])
+  const primaryPropertyKeys = new Set(['ownerIds', 'status', 'timeline', 'deadline', 'estHours', 'dagen'])
   const planningPropertyCols = propertyCols.filter(col => planningPropertyKeys.has(col.key))
   const secondaryPropertyCols = propertyCols.filter(col => !primaryPropertyKeys.has(col.key))
   const ownerColumn = propertyCols.find(col => col.key === 'ownerIds')
   const estHoursColumn = propertyCols.find(col => col.key === 'estHours')
+  const daysColumn = propertyCols.find(col => col.key === 'dagen')
   const [subSort, setSubSort] = useState<'active' | 'asc' | 'desc'>('active')
   const detailSubitems = parentItemId ? [] : visibleRecurringSubitems(item.source, item.subitems ?? [])
   const activeRank = (sub: SubItem) => /^(Working on|Doorlopend)/i.test(sub.status) ? 0 : 1
@@ -2866,7 +2867,7 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
                 renderStatus={(value, onChange, disabled) => <StatusCell value={value} onChange={onChange} disabled={disabled} ariaLabel="Jouw status" />} />}
             </details>}
 
-            {(ownerColumn || estHoursColumn) && (
+            {(ownerColumn || estHoursColumn || daysColumn) && (
               <details open data-testid="item-team-hours" className={detail.teamGroup}>
                 <summary className={detail.heading}>
                   Team &amp; uren <span>{Math.round(volledig.totaal * 10) / 10}u</span>
@@ -2874,21 +2875,21 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
                 <div className={showDistribution ? detail.team : undefined}>
                   <div className={detail.fields}>
                     {ownerColumn && (
-                      <div style={{ minWidth: 0 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Teamleden</div>
                         <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center' }}>
                           <Cell item={vensterItem} col={ownerColumn} onUpdate={onUpdate} avatarSize={isMobile ? 27 : 30} />
                         </div>
                       </div>
                     )}
-                    {estHoursColumn && (
-                      <div style={{ minWidth: 88 }}>
-                        <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Totaaluren</div>
+                    {[estHoursColumn, daysColumn].map(col => col && (
+                      <div key={col.key} style={{ flex: col.key === 'dagen' ? '0 0 48px' : '0 0 88px' }}>
+                        <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>{col.key === 'dagen' ? 'Dagen' : 'Totaaluren'}</div>
                         <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center', fontSize: isMobile ? 13 : 14 }}>
-                          <Cell item={vensterItem} col={estHoursColumn} onUpdate={onUpdate} />
+                          <Cell item={vensterItem} col={col} onUpdate={onUpdate} />
                         </div>
                       </div>
-                    )}
+                    ))}
                   </div>
                   {showDistribution && (
                     <OwnerDistributionSection

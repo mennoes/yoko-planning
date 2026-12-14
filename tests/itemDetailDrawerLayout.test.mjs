@@ -12,7 +12,8 @@ test('the Home item popup makes its source agenda immediately visible', () => {
 
 test('the item popup groups planning separately from team and hours', () => {
   assert.match(board, /const planningPropertyKeys = new Set\(\['status', 'timeline', 'deadline'\]\)/)
-  assert.match(board, /const primaryPropertyKeys = new Set\(\['ownerIds', 'status', 'timeline', 'deadline', 'estHours'\]\)/)
+  assert.match(board, /const primaryPropertyKeys = new Set\(\['ownerIds', 'status', 'timeline', 'deadline', 'estHours', 'dagen'\]\)/)
+  assert.match(board, /detail\.fields[\s\S]*?Teamleden[\s\S]*?\[estHoursColumn, daysColumn\]/)
   assert.match(board, /data-testid="item-detail-summary"/)
   assert.match(board, /data-testid="item-team-hours"/)
   assert.match(board, /Team &amp; uren/)

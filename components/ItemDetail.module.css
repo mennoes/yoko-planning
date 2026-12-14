@@ -30,8 +30,8 @@
   margin-left: auto;
 }
 .fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 100px;
+  display: flex;
+  min-width: 0;
   gap: 10px;
 }
 .team {
