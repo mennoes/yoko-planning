@@ -56,7 +56,7 @@ import { useTeam } from '@/components/TeamContext'
 import { upsertTeamMember } from '@/lib/teamStore'
 import { DistributionPie } from '@/components/DistributionPie'
 import { normalizeOwnerHours, rebalanceOwnerHours } from '@/lib/ownerHours'
-import { effectiveDetailOwners, relevantOwnerHours } from '@/lib/relevantOwners'
+import { effectiveDetailOwners, planningOwnerSuggestions, relevantOwnerHours } from '@/lib/relevantOwners'
 import { useIsMobile }   from '@/lib/useIsMobile'
 import { downloadIcs }   from '@/lib/ical'
 import { logActivity }   from '@/lib/activityLog'
@@ -824,7 +824,9 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
   // Outline rond multi-owner bars zodat je de volle bar-extent ook door
   // de faded segmenten heen ziet — anders zou de faded helft visueel
   // 'wegvallen' tegen achtergronden van andere bars.
-  const multiOwnerBorder = multiOwnerGradient ? `1px solid ${color}` : undefined
+  const ownTrack = !!canPlace
+  const ownTrackFill = ownTrack ? `color-mix(in srgb, ${color} 75%, var(--bg-card))` : undefined
+  const multiOwnerBorder = multiOwnerGradient ? `1px solid ${ownTrackFill ?? color}` : undefined
   // Gezichtjes in ieders eigen stuk van de balk. De gradient verdeelt de
   // balk al naar rato van de uren; met alleen een '3p'-pill zie je wél
   // dát het gedeeld is maar niet mét wie, en al helemaal niet wiens stuk
@@ -1064,7 +1066,6 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
   const maxShift   = Math.max(0, g.width - 90)
   // Pas hier bekend: de balk kan tijdens het slepen breder of smaller
   // zijn dan de oorspronkelijke geometrie.
-  const ownTrack = !!canPlace
   const gezichten = ownTrack ? [] : gezichtjesVoor(g.width)
   const stripHeight = Math.max(12, Math.min(24, barH - 32))
   const titleInk = ownTrack ? 'var(--text-primary)' : ink
@@ -1141,7 +1142,7 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
         onMouseEnter={() => setHoverBar(true)}
         onMouseLeave={() => setHoverBar(false)}
         style={{ position: 'absolute', top: barTop, left: g.left + 2, width: g.width, height: barH,
-          background: ownTrack ? `color-mix(in srgb, ${color} 16%, var(--bg-card))` : multiOwnerGradient ?? color, borderRadius: 4, display: 'flex', alignItems: 'center',
+          background: ownTrackFill ?? multiOwnerGradient ?? color, borderRadius: 4, display: 'flex', alignItems: 'center',
           overflow: 'hidden', fontSize: small ? 9.5 : 10.5, fontWeight: 650, color: ink,
           cursor: ghost ? 'grabbing' : 'grab', userSelect: 'none',
           pointerEvents: 'auto',
@@ -3367,6 +3368,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
     }
     return Array.from(byId.values())
   }, [liveTeam])
+  const ownerSuggestions = useMemo(() => planningOwnerSuggestions(team, allGroups), [team, allGroups])
   const rawProjectId = project.id.slice(project.board.length + 2).replace(/__vrij_\d{4}-\d{2}-\d{2}$/, '')
   const rawSubMatch = rawProjectId.match(/^(.+)__si(\d+)$/)
   const rawParent = allGroups[project.board]?.flatMap(g => g.items).find(i => i.id === (rawSubMatch?.[1] ?? rawProjectId))
@@ -4002,7 +4004,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
                   background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10,
                   padding: 6, minWidth: 220, maxHeight: 280, overflowY: 'auto',
                   boxShadow: '0 14px 40px rgba(0,0,0,0.25)' }}>
-                {team.filter(m => m.id !== 'unassigned').map(m => {
+                {ownerSuggestions.map(m => {
                   const on = ownerIds.includes(m.id)
                   return (
                     <button key={m.id}
@@ -4260,6 +4262,7 @@ function NewItemPopup({ onClose, onCreate, defaultMemberId, defaultStart, defaul
     }
     return Array.from(byId.values())
   }, [liveTeam])
+  const ownerSuggestions = useMemo(() => planningOwnerSuggestions(team, allGroups), [team, allGroups])
   const today = new Date().toISOString().slice(0, 10)
   // Werkdagen × 8 uur — zelfde logica als in BoardTable / detail-popup.
   // Default voor 'n nieuw item zodat een 2-daags item meteen 16u toont,
@@ -4380,7 +4383,8 @@ function NewItemPopup({ onClose, onCreate, defaultMemberId, defaultStart, defaul
             <label style={popupLabel}>Owner
               <select value={owner} onChange={e => setOwner(e.target.value)} style={popupSelect}>
                 <option value="">— geen —</option>
-                {team.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                {ownerSuggestions.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                {team.filter(m => m.id === 'unassigned').map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             </label>
             <label style={popupLabel}>Status
