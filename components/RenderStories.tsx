@@ -382,13 +382,13 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
   function makeSocial() {
     if (!story) return
     try {
-      const projectLink = new URL('/projects/' + encodeURIComponent(story.board), location.origin)
-      projectLink.searchParams.set('focus',story.itemId)
+      const projectLink = new URL('/projects/' + encodeURIComponent(story.matchedGroup?.board ?? story.board), location.origin)
+      projectLink.searchParams.set('focus',story.matchedGroup?'group:'+story.matchedGroup.id:story.itemId)
       // Private home links retain each viewer's Dropbox permissions. Never
       // persist a temporary playback URL or copy a shared-link access token.
       const fileLink = story.fileId && story.link.startsWith('https://www.dropbox.com/home/') ? '\n' + story.link : ''
       sessionStorage.setItem('yoko-social-draft',JSON.stringify({title:'Social: ' + story.project,
-        body:story.title + fileLink + (story.standalone?'':'\nProject: ' + projectLink.href)}))
+        body:story.title + fileLink + (story.standalone && !story.matchedGroup?'':'\nProject: ' + projectLink.href)}))
       router.push('/ideas#maak-social')
     } catch { setActionError('Het concept kon niet worden geopend. Probeer het opnieuw.') }
   }
@@ -400,7 +400,10 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
     <header>
       <div className={css.heading} aria-live="polite">
         <div className={css.titleRow}>
-          {story.standalone ? <strong className={css.project} style={{cursor:'default'}}>{story.project}</strong> :
+          {story.matchedGroup ? <button className={css.project}
+            title={(getBoardConfig(story.matchedGroup.board)?.name || story.matchedGroup.board)+' → '+story.matchedGroup.name}
+            onClick={()=>router.push('/projects/'+encodeURIComponent(story.matchedGroup!.board)+'?focus='+encodeURIComponent('group:'+story.matchedGroup!.id))}>{story.project} ↗</button> :
+            story.standalone ? <strong className={css.project} style={{cursor:'default'}}>{story.project}</strong> :
             <button className={css.project} title={story.project} onClick={() => open(story)}>{story.project} ↗</button>}
           <div className={css.picker} ref={picker} onKeyDown={e=>{
             if(e.key==='Escape'){setMenu('');picker.current?.querySelector('button')?.focus()}
@@ -408,7 +411,8 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
             <button className={css.file} title={story.title} aria-label={'Versies: '+story.title} aria-expanded={menuOpen}
               onClick={()=>{setLookup('');setMenu(menuOpen?'':story.key)}}>{label(story)}</button>
             {menuOpen && <div className={css.versions} role="group" aria-label="Versies en renders">
-              <small>{story.standalone?'Losse export':getBoardConfig(story.board)?.name || story.board}
+              <small>{story.matchedGroup ? (getBoardConfig(story.matchedGroup.board)?.name || story.matchedGroup.board)+' → '+story.matchedGroup.name :
+                story.standalone?'Losse export':getBoardConfig(story.board)?.name || story.board}
                 {story.attached>0 && (!id || source?.renderedAt) && ' · '+(id?'Export':'Gekoppeld')+' '+new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}</small>
               {options.map(r=><button key={r.key} title={r.title} aria-current={r===story} onClick={()=>{
                 setMenu('');selectClip(latest.key);setVersion(r===latest?'':r.key);picker.current?.querySelector('button')?.focus()

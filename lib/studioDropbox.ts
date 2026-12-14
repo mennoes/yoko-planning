@@ -273,8 +273,18 @@ function approvedSeries(file:ExportFile){
   if(/^\/Booking\/03 Build\/03 Exports(?:\/Edit person)?$/i.test(folderOf(file.path_display))
     && /\.(?:mp4|m4v|webm)$/i.test(file.name))return 'Booking Skills Academy'
 }
+async function plannerGroups(){
+  const groups:NonNullable<ExportFile['matchedGroup']>[]=[]
+  for(let offset=0;;offset+=500){
+    const {data,error}=await supabaseAdmin!.from('board_groups').select('id,board_id,name')
+      .is('deleted_at',null).order('id').range(offset,offset+499)
+    if(error)throw error
+    for(const row of data)if(row.name)groups.push({board:row.board_id,id:row.id,name:row.name})
+    if(data.length<500)return groups
+  }
+}
 async function scan(c:Connection){
-  const [files,projects]=await Promise.all([indexed(c),plannerProjects()])
+  const [files,projects,groups]=await Promise.all([indexed(c),plannerProjects(),plannerGroups()])
   const candidates=await respectSkips(c,files.filter(f=>eligible(c,f)))
   const matches=new Map(exportStories(candidates.filter(f=>!approvedSeries(f)),projects).map(s=>[s.fileId,JSON.stringify([s.board,s.itemId])]))
   const matched=candidates.filter(f=>matches.has(f.id) && !c.folders.includes(folderOf(f.path_display)))
@@ -282,14 +292,14 @@ async function scan(c:Connection){
   const unmatched=candidates.filter(f=>!matches.has(f.id) && f.rev && f.renderedAt &&
     Date.parse(f.renderedAt)>=Date.now()-storyLifetime && Date.parse(f.renderedAt)<=Date.now()+300000)
     .sort((a,b)=>Date.parse(b.renderedAt!)-Date.parse(a.renderedAt!))
-  return {matched,unmatched,projects}
+  return {matched,unmatched,projects,groups}
 }
 export function playable(c:Connection,file:ExportFile){
   return {...file,proof:seal({file,revision:c.revision,expires:Date.now()+3600000},'export')}
 }
 let discovery:{revision:string;until:number;files:ReturnType<typeof scan>}|undefined
 async function scanned(c:Connection){
-  if(!c.automaticSince)return {matched:[],unmatched:[],projects:[]}
+  if(!c.automaticSince)return {matched:[],unmatched:[],projects:[],groups:[]}
   if(!discovery || discovery.revision!==c.revision || discovery.until<=Date.now()){
     const files=scan(c)
     discovery={revision:c.revision,until:Math.min(nextStoryRefresh(),Date.now()+240000),files}
@@ -339,7 +349,7 @@ export async function hideVideo(id:string){
 const projectId=(p:StudioProject)=>JSON.stringify([p.board,p.itemId])
 const projectHash=(id:string)=>createHmac('sha256',key()).update('project:'+id).digest('hex')
 async function classified(c:Connection){
-  const {matched,unmatched,projects}=await scanned(c)
+  const {matched,unmatched,projects,groups}=await scanned(c)
   const seen=unmatched.length?await decisions(c):new Set<string>()
   const links=new Map<string,string>()
   for(const name of seen){
@@ -361,15 +371,22 @@ async function classified(c:Connection){
     // A folder title can organize an approved clip, never authorize a new one.
     const folder=projectFolder(file.path_display)
     const title=seriesTitle || (folder?.specific?folder.title:undefined)
-    const matchedProject=target?ids.get(target):shared && title?titles.get(normalize(title)) ?? undefined:undefined
-    return {file,shared,matchedProject,seriesTitle,loose:target==='loose'}
+    // Booking is delivered via Itorium (internal board id: dienjaar).
+    // Resolve only shared files; never use a group to grant playback access.
+    const booking=seriesTitle==='Booking Skills Academy'
+    const matchedProject=target?ids.get(target):shared && title && !booking?titles.get(normalize(title)) ?? undefined:undefined
+    const candidates=shared && !target && !matchedProject && title ? groups.filter(g=>
+      booking ? g.board==='dienjaar' && normalize(g.name)==='skillsacademy' :
+        normalize(g.name)===normalize(title) && !titles.has(normalize(title))) : []
+    const matchedGroup=candidates.length===1?candidates[0]:undefined
+    return {file,shared,matchedProject,matchedGroup,seriesTitle,loose:target==='loose'}
   })
   return {matched,rows}
 }
 export async function discover(c:Connection){
   const {matched,rows}=await classified(c)
-  return [...matched,...rows.filter(r=>r.shared).map(({file,seriesTitle,matchedProject})=>
-    playable(c,{...file,standalone:true,seriesTitle,matchedProject}))]
+  return [...matched,...rows.filter(r=>r.shared).map(({file,seriesTitle,matchedProject,matchedGroup})=>
+    playable(c,{...file,standalone:true,seriesTitle,matchedProject,matchedGroup}))]
 }
 // Folder hints are private context for the reviewer, never permission to publish.
 function reviewContext(path:string){
@@ -383,7 +400,7 @@ async function pendingReviews(c:Connection,includeShared=false){
   const hidden=includeShared?await hiddenVideos():{}
   const pending=rows.filter(r=>{
     if(!r.shared)return true
-    if(!includeShared || r.matchedProject || r.loose)return false
+    if(!includeShared || r.matchedProject || r.matchedGroup || r.loose)return false
     const [story]=exportStories([{...r.file,standalone:true,seriesTitle:r.seriesTitle}],[])
     return story && story.attached>(hidden[videoKey(story)]??0)
   })

@@ -49,8 +49,11 @@ function app(proxySize=0){
   let replacement=false, newUpload=false
   const db={
     auth:{getUser:async id=>({data:{user:id==='bad'?null:{id,email:id==='admin'?'menno@studioyoko.nl':id.startsWith('vincent')?'vincent@studioyoko.nl':'other@example.org',email_confirmed_at:id==='vincent-unverified'?null:'confirmed',app_metadata:{team_role:'team',accounts_access:true,accounts_admin:['admin','anotherAdmin'].includes(id)}}}})},
-    from:()=>({select(){return this},eq(){return this},is(){return this},order(){return this},
-      range(){return {data:[{id:'p',board_id:'b',name:'Nieuw avontuur'}]}},maybeSingle(){return {data:{user_id:'ok'}}}}),
+    from:table=>({select(){return this},eq(){return this},is(){return this},order(){return this},
+      range(){return {data:table==='board_groups'?[
+        {id:'skills',board_id:'dienjaar',name:'Skills Academy'},
+        {id:'other',board_id:'yoko',name:'Skills Academy'}
+      ]:[{id:'p',board_id:'b',name:'Nieuw avontuur'}]}},maybeSingle(){return {data:{user_id:'ok'}}}}),
     storage:{listBuckets:async()=>({data:[]}),createBucket:async()=>({}),from:()=>({
       list:async prefix=>({data:[...markers].filter(k=>k.startsWith(prefix+'/')).map(k=>({name:k.split('/').pop()}))}),
       upload:async(path,data)=>{if(path==='connection.bin')stored=data;else if(path==='recent-exports.bin')checkpoint=data;else markers.add(path);return {}},
@@ -131,6 +134,8 @@ test('Booking Skills Academy shares only approved export locations and keeps oth
   const shared=(await server.discover(c)).filter(f=>paths.includes(f.path_display))
   assert.deepEqual(Array.from(shared,f=>f.path_display),paths.slice(0,3))
   assert.ok(shared.every(f=>f.standalone && f.seriesTitle==='Booking Skills Academy' && f.proof))
+  assert.ok(shared.every(f=>f.matchedGroup?.board==='dienjaar' && f.matchedGroup.id==='skills' && !f.matchedProject))
+  assert.deepEqual(Array.from(await server.reviewExports(c,undefined,true),f=>f.path),[paths[3],paths[8],paths[9]])
   await server.reviewExports(c,{key:pending[0].key,show:true})
   await server.reviewExports(c,{key:pending[1].key,show:false})
   assert.deepEqual(Array.from((await server.discover(c)).filter(f=>f.standalone),f=>f.path_display),paths.slice(0,4))

@@ -1,11 +1,12 @@
 import type { BoardGroup } from './boards'
 
 export type RenderStory = {
+  matchedGroup?: {board:string; id:string; name:string}
   key: string; board: string; itemId: string; subId?: string; project: string; title: string; standalone?:boolean
   owners: string[]; done: boolean; status?: string; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string; widescreen?: boolean
 }
 
-export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; renderedAt?:string|null; rev?:string; standalone?:boolean; seriesTitle?:string; matchedProject?:string; dimensions?: {width:number; height:number} }
+export type ExportFile = { id: string; name: string; path_display: string; server_modified: string; renderedAt?:string|null; rev?:string; standalone?:boolean; seriesTitle?:string; matchedProject?:string; matchedGroup?:RenderStory['matchedGroup']; dimensions?: {width:number; height:number} }
 
 export function dropboxPath(path:string){
   return 'https://www.dropbox.com/home'+path.split('/').map(encodeURIComponent).join('/')
@@ -138,7 +139,8 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
         continue
       }
       const folder=projectFolder(file.path_display)
-      result.push({board:'studio-exports',itemId:file.seriesTitle ? 'series:'+file.seriesTitle : folder?'folder:'+folder.id:file.id,
+      const group=file.matchedGroup
+      result.push({board:'studio-exports',matchedGroup:group,itemId:group?JSON.stringify(['group',group.board,group.id]):file.seriesTitle ? 'series:'+file.seriesTitle : folder?'folder:'+folder.id:file.id,
         project:file.seriesTitle || folder?.title || file.name.replace(/\.[^.]+$/,''),
         standalone:true,owners:[],done:false,key:file.id,fileId:file.id,title:file.name,kind,preview:'',
         attached:Date.parse(file.renderedAt ?? file.server_modified),link:dropboxPath(file.path_display)})

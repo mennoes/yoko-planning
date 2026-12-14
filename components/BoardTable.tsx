@@ -4615,7 +4615,8 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
   const lastFocusedRef = useRef<string | null>(null)
   useEffect(() => {
     if (!focusId || lastFocusedRef.current === focusId) return
-    const targetGroup = groups.find(g => g.items.some(i => i.id === focusId))
+    const groupFocus = focusId.startsWith('group:')
+    const targetGroup = groups.find(g => groupFocus ? g.id === focusId.slice(6) : g.items.some(i => i.id === focusId))
     if (!targetGroup) return  // item bestaat nog niet (of staat in een ander bord)
     lastFocusedRef.current = focusId
     if (targetGroup.collapsed) {
@@ -4623,16 +4624,17 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
     }
     // Wacht twee frames zodat de eventueel-uitgeklapte groep gerenderd is.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      const el = document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(focusId)}"]`)
+      const el = document.querySelector<HTMLElement>(groupFocus
+        ? `[data-group-id="${CSS.escape(targetGroup.id)}"]`
+        : `[data-item-id="${CSS.escape(focusId)}"]`)
       if (!el) return
       el.scrollIntoView({ behavior: 'smooth', block: 'center' })
       el.classList.add('yoko-focus-flash')
       setTimeout(() => el.classList.remove('yoko-focus-flash'), 2400)
     }))
-  // We willen alleen reageren op focusId-wijzigingen, niet op groups-changes
-  // die anders een retrigger zouden veroorzaken na het uitklappen.
+  // Groups may arrive after navigation. lastFocusedRef prevents repeated scrolling.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusId])
+  }, [focusId, groups])
 
   function initWidths(): Record<string, number> {
     try {
