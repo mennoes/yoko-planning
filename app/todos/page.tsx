@@ -5,7 +5,8 @@ import { completionState } from '@/lib/personalCompletion'
 import { loadGroups, pullBoardFromRemote } from '@/lib/boardStore'
 import { getBoardIds } from '@/lib/boardsRegistry'
 
-import { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react'
+import { createContext, useContext, useState, useEffect, useMemo, useRef, useLayoutEffect } from 'react'
+import weeks from './weeks.module.css'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useProfile } from '@/components/ProfileContext'
@@ -24,7 +25,7 @@ import { isIdeaTodoSection } from '@/lib/todoTeamProjects'
 import initialData from '@/data/todos.json'
 import teamData    from '@/data/team.json'
 import { BOARD_COLORS } from '@/lib/workload'
-import { getWeekStart, groupsToProjects, type Project } from '@/lib/workload'
+import { getWeekStart, isoWeekNumber, groupsToProjects, type Project } from '@/lib/workload'
 import { loadCapacities, onCapacitiesChange, pullCapacities } from '@/lib/capacitiesStore'
 import type { BoardGroup } from '@/lib/boards'
 import { TextWithItemRefs } from '@/components/ItemRefChip'
@@ -1578,27 +1579,42 @@ export default function TodosPage() {
     updateTeamGroupFilter([...next])
   }
 
-  const visibleWeekStart = new Date(getWeekStart(new Date()))
-  visibleWeekStart.setDate(visibleWeekStart.getDate() + weekOffset * 7)
-  const visibleWeekEnd = new Date(visibleWeekStart)
-  visibleWeekEnd.setDate(visibleWeekEnd.getDate() + 4)
-  const weekRange = `${visibleWeekStart.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })} – ${visibleWeekEnd.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}`
-
-  // De week hoort bij de persoonlijke kolommen: alleen die veranderen
-  // mee. Boven in de paginakop stond 'ie los van waar je 'm voor
-  // gebruikt, met de algemene secties ertussen.
+  const strip = useRef<HTMLDivElement>(null)
   const weekNav = (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
-      <button onClick={() => setWeekOffset(offset => offset - 1)} title="Vorige week"
-        style={{ width: 32, height: 32, borderRadius: 7, border: '1px solid var(--border-light)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 17 }}>‹</button>
-      <button onClick={() => setWeekOffset(0)} title="Naar deze week"
-        style={{ minWidth: 138, height: 32, padding: '0 10px', borderRadius: 7, border: weekOffset === 0 ? '1px solid var(--accent)' : '1px solid var(--border-light)', background: weekOffset === 0 ? 'var(--accent-light)' : 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 11.5, fontWeight: 700 }}>
-        {weekOffset === 0 ? `Deze week · ${weekRange}` : weekOffset === -1 ? `Vorige week · ${weekRange}` : weekOffset === 1 ? `Volgende week · ${weekRange}` : weekRange}
-      </button>
-      <button onClick={() => setWeekOffset(offset => offset + 1)} title="Volgende week"
-        style={{ width: 32, height: 32, borderRadius: 7, border: '1px solid var(--border-light)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 17 }}>›</button>
-    </div>
+    <nav className={weeks.nav} aria-label="Projecten en to-do’s per week">
+      <button onClick={() => { setWeekOffset(0); centerWeek() }} title="Naar deze week">Deze week</button>
+      <button onClick={() => setWeekOffset(offset => offset - 1)} aria-label="Vorige week">‹</button>
+      <div className={weeks.strip} ref={strip}>
+        {Array.from({ length: 41 }, (_, index) => {
+          const offset = weekOffset + index - 20
+          const start = getWeekStart(new Date())
+          start.setDate(start.getDate() + offset * 7)
+          const end = new Date(start)
+          end.setDate(start.getDate() + 4)
+          const fmt = (date: Date) => date.toLocaleDateString('nl-NL', {day:'numeric', month:'short'})
+          return <button key={offset} aria-pressed={offset === weekOffset} aria-current={offset === 0 ? 'date' : undefined}
+            title={fmt(start) + ' – ' + fmt(end) + ' ' + end.getFullYear()}
+            onClick={() => { setWeekOffset(offset); centerWeek() }}>
+            <span>W{isoWeekNumber(start)}</span>
+            {start.getMonth() === end.getMonth() ? start.getDate() : fmt(start)} – {fmt(end)}
+          </button>
+        })}
+      </div>
+      <button onClick={() => setWeekOffset(offset => offset + 1)} aria-label="Volgende week">›</button>
+    </nav>
   )
+  function centerWeek() {
+    const rail = strip.current
+    if (rail) rail.scrollLeft = (rail.scrollWidth - rail.clientWidth) / 2
+  }
+  useLayoutEffect(() => {
+    const rail = strip.current
+    if (!rail) return
+    centerWeek()
+    const observer = new ResizeObserver(centerWeek)
+    observer.observe(rail)
+    return () => observer.disconnect()
+  }, [weekOffset, isMobile, hydrated])
 
   function memberCapacity(memberId: string): number {
     return capacities[memberId]
@@ -1722,14 +1738,7 @@ export default function TodosPage() {
           weeknavigatie blijft staan; de rest zit achter '…'. */}
       {isMobile ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 14 }}>
-          <button onClick={() => setWeekOffset(offset => offset - 1)} aria-label="Vorige week"
-            style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border-light)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 17, flexShrink: 0 }}>‹</button>
-          <button onClick={() => setWeekOffset(0)}
-            style={{ flex: 1, minWidth: 0, height: 34, padding: '0 8px', borderRadius: 8, border: weekOffset === 0 ? '1px solid var(--accent)' : '1px solid var(--border-light)', background: weekOffset === 0 ? 'var(--accent-light)' : 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {weekRange}
-          </button>
-          <button onClick={() => setWeekOffset(offset => offset + 1)} aria-label="Volgende week"
-            style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border-light)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 17, flexShrink: 0 }}>›</button>
+          {weekNav}
           <div data-todos-page-menu style={{ position: 'relative', flexShrink: 0 }}>
             <button onClick={() => setPageMenuOpen(open => !open)} aria-label="Meer opties" aria-expanded={pageMenuOpen}
               style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border-light)', background: editOrder ? 'var(--accent)' : 'var(--bg-card)', color: editOrder ? '#fff' : 'var(--text-primary)', cursor: 'pointer', fontSize: 17, lineHeight: 1 }}>⋯</button>
@@ -1781,7 +1790,8 @@ export default function TodosPage() {
       )}
 
       {syncError && <p role="alert">Wijzigingen zijn nog niet online opgeslagen. We proberen het opnieuw zodra verbinding mogelijk is.</p>}
-      <TodoTeamProjects>
+      {!isMobile && <div style={{marginBottom: 16}}>{weekNav}</div>}
+      <TodoTeamProjects weekOffset={weekOffset}>
         {upcoming && <TodoCard key={upcoming.id} section={upcoming} isMember={false}
           onUpdate={updateSection} allProjects={allProjects} doneProjectKeys={doneProjectKeys}
           editOrder={editOrder} isFirstCard isLastCard onMoveCard={() => {}}
@@ -1885,11 +1895,6 @@ export default function TodosPage() {
                   onDropOnCard={() => dropSectionOn(s.id)} />
               ))}
             </div>}
-            {/* Kop van de persoonlijke sectie: de week staat links, want
-                alleen deze kolommen veranderen ermee, en de groepen staan
-                er direct naast. Eerder stond hier het woord 'Persoonlijk'
-                met de week helemaal rechts en de groepen op een eigen
-                regel eronder — drie regels voor wat op één past. */}
             {/* Let op de voorwaarde: personalBase, niet personal. Kies je
                 een groep waar niemand in zit, dan is personal leeg — en
                 met `personal.length > 0` verdween de hele balk, inclusief
@@ -1897,7 +1902,6 @@ export default function TodosPage() {
                 op een leeg scherm. */}
             {personalBase.length > 0 && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 16 }}>
-                {weekNav}
                 {teamGroupPicker}
                 <div style={{ flex: 1, minWidth: 24, height: 1, background: 'var(--border)' }} />
               </div>

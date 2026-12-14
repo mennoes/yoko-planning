@@ -71,16 +71,10 @@ test('één week-bucket van deze week heeft geen label nodig', () => {
   assert.match(page, /display: hideLabel \? 'none' : 'flex'/)
 })
 
-test('de weekkiezer staat bij de persoonlijke sectie, niet in de paginakop', () => {
-  // Alleen de persoonlijke kolommen veranderen met de week; bovenin stond
-  // de keuzeknop los van waar je 'm voor gebruikt, met de algemene
-  // secties ertussen.
-  assert.match(page, /const weekNav = \(/)
-  const header = page.slice(page.indexOf('<h1 style='), page.indexOf('{syncError &&'))
-  assert.doesNotMatch(header, /Naar deze week/)
-  // De sectiekop toont 'm. Let op personalBase, niet personal: kies je een
-  // groep waar niemand in zit, dan is personal leeg — en dan mag de balk
-  // met de weekkiezer én de groepsknoppen niet verdwijnen, want anders kun
-  // je geen andere groep meer kiezen.
-  assert.match(page, /\{personalBase\.length > 0 && \(\n[\s\S]{0,400}?\{weekNav\}/)
+test('de weekkiezer boven de projecten bedient ook alle persoonlijke lijsten', () => {
+  const overview = page.indexOf('<TodoTeamProjects weekOffset={weekOffset}>')
+  assert.ok(overview > 0)
+  assert.equal(page.slice(0, overview).match(/\{weekNav\}/g)?.length, 2)
+  assert.doesNotMatch(page.slice(overview), /\{weekNav\}/)
+  assert.match(page, /personalBase\.length > 0 && \([\s\S]{0,400}?\{teamGroupPicker\}/)
 })

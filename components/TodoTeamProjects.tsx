@@ -13,6 +13,26 @@ import styles from './TodoTeamProjects.module.css'
 const calendarDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' })
 const shortDate = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 
+function ProjectDate({ task, today, current }: {
+  task: Pick<TeamProjectLists['current'][number], 'start' | 'end' | 'deadline'>
+  today: string
+  current: boolean
+}) {
+  const start = !current && task.start
+  const date = start || task.deadline || task.end
+  if (!date) return null
+  const days = (Date.parse(date) - Date.parse(today)) / 86400000
+  if (!Number.isFinite(days)) return null
+  const formatted = shortDate.format(new Date(date))
+  const kind = start ? 'Start' : task.deadline ? 'Deadline' : 'Einde planning'
+  const urgent = kind === 'Deadline' && days <= 1
+  const text = start ? 'Start ' + formatted : !task.deadline ? 't/m ' + formatted
+    : days === 0 ? 'Vandaag' : days === 1 ? 'Morgen' : formatted
+  const description = kind + ' · ' + formatted + (urgent && days < 0 ? ' · verlopen' : '')
+  return <time dateTime={date} title={description} aria-label={description}
+    className={styles.date} data-urgency={urgent ? days === 1 ? 'soon' : 'due' : undefined}>{text}</time>
+}
+
 const LinkedItemDetailDrawer = dynamic(() => import('./BoardTable').then(m => m.LinkedItemDetailDrawer), { ssr: false })
 
 function TaskLines({ source }: { source: HTMLElement }) {
@@ -69,7 +89,7 @@ function TaskLines({ source }: { source: HTMLElement }) {
   </svg>
 }
 
-export function TodoTeamProjects({ children }: { children?: ReactNode }) {
+export function TodoTeamProjects({ children, weekOffset }: { children?: ReactNode; weekOffset: number }) {
   const { allMembers } = useTeam()
   const [detail, setDetail] = useState<{ boardId: string; parentItemId: string; subitemId?: string } | null>(null)
   const [hover, setHover] = useState<HTMLElement | null>(null)
@@ -81,7 +101,7 @@ export function TodoTeamProjects({ children }: { children?: ReactNode }) {
     let today = ''
     const refresh = () => {
       today = calendarDay.format(new Date())
-      setLists(teamProjectLists(getBoards().map(b => ({ id: b.id, name: b.name, groups: loadGroups(b.id, []) })), today, loadCategoryOverrides()))
+      setLists(teamProjectLists(getBoards().map(b => ({ id: b.id, name: b.name, groups: loadGroups(b.id, []) })), today, loadCategoryOverrides(), weekOffset))
     }
     refresh()
     const offBoards = onBoardsRegistryUpdate(refresh)
@@ -89,14 +109,15 @@ export function TodoTeamProjects({ children }: { children?: ReactNode }) {
     window.addEventListener('yoko-board-update', refresh)
     const timer = window.setInterval(() => { if (today !== calendarDay.format(new Date())) refresh() }, 60_000)
     return () => { offBoards(); offCategories(); window.removeEventListener('yoko-board-update', refresh); window.clearInterval(timer) }
-  }, [])
+  }, [weekOffset])
   return <>
   <section className={styles.overview} aria-label="Projecten van het team">
     {(['current','next'] as const).map(key => {
       const current = key === 'current'
+      const heading = current ? (weekOffset ? 'Projecten die week' : 'Lopende projecten') : (weekOffset ? 'Start week erna' : 'Start volgende week')
       const rows = lists?.[key]
       return <section key={key} className={styles.group} data-phase={key}>
-        <h2 className={folds.header(key)}>{folds.button(key,current ? 'Lopende projecten' : 'Start volgende week',current ? 'Lopende projecten' : 'Start volgende week')} {rows && <small>{rows.length}</small>}</h2>
+        <h2 className={folds.header(key)}>{folds.button(key,heading,heading)} {rows && <small>{rows.length}</small>}</h2>
         {rows?.length ? <ul>{rows.map(row => {
           const label = (name: string, owners: string[]) => <span className={styles.title}>
             <span>{name}</span>
@@ -119,7 +140,8 @@ export function TodoTeamProjects({ children }: { children?: ReactNode }) {
             <div className={styles.head}>
               <button type="button" className={styles.project} aria-haspopup="dialog" {...links()}>
                 {label(row.name, row.owners)}
-                <small>{row.agenda}{!current && row.start && ' · ' + shortDate.format(new Date(row.start + 'T12:00:00Z'))}</small>
+                <small>{row.agenda}</small>
+                {lists && <ProjectDate task={row} today={lists.today} current={current} />}
               </button>
               {!!row.owners.length && <button type="button" className={styles.pin} aria-pressed={pinned}
                 title="Verbindingen met persoonlijke taken vastzetten" aria-label={'Verbindingen van ' + row.name}
@@ -131,9 +153,10 @@ export function TodoTeamProjects({ children }: { children?: ReactNode }) {
             </div>
             {row.tasks.map(task => <button key={task.id} type="button" className={styles.task} aria-haspopup="dialog" {...links(task.id)}>
               {label(task.name, task.owners)}
+              {lists && <ProjectDate task={task} today={lists.today} current={current} />}
             </button>)}
           </li>
-        })}</ul> : <p>{!rows ? 'Projecten laden…' : current ? 'Geen lopende projecten.' : 'Volgende week starten er geen nieuwe projecten.'}</p>}
+        })}</ul> : <p>{!rows ? 'Projecten laden…' : current ? 'Geen lopende projecten.' : 'Geen nieuwe projecten gepland.'}</p>}
       </section>
     })}
     {children}

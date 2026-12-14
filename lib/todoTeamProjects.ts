@@ -5,11 +5,11 @@ import { isDoneGroupName } from './groupMove'
 import { effectiveCategory, isVrijGroup, type WorkloadCategory } from './workloadCategory'
 import { isBirthdayReminder } from './workload'
 
-type Task = { id: string; name: string; owners: string[] }
-export type TeamProjectRow = Task & { board: string; agenda: string; start: string | null; end: string | null; color: string; tasks: Task[] }
+type Task = { id: string; name: string; owners: string[]; deadline: string | null; start: string | null; end: string | null }
+export type TeamProjectRow = Task & { board: string; agenda: string; color: string; tasks: Task[]; firstDeadline: string | null }
 const assigned = (ids: string[] = []) => ids.filter(id => id && id !== 'unassigned')
 const active = (task: {status?: string}) => /^working on|^bezig$/i.test(task.status ?? '')
-export type TeamProjectLists = { current: TeamProjectRow[]; next: TeamProjectRow[] }
+export type TeamProjectLists = { today: string; current: TeamProjectRow[]; next: TeamProjectRow[] }
 
 const ideaSections = new Set(['ideeen', 'socials', 'sales', 'lange termijn', 'kansen', 'sales en lange termijn', 'sales en kansen'])
 export function isIdeaTodoSection(section: { id: string; title: string }) {
@@ -17,10 +17,12 @@ export function isIdeaTodoSection(section: { id: string; title: string }) {
   return ideaSections.has(normalize(section.title)) || ideaSections.has(normalize(section.id))
 }
 
-export function teamProjectLists(boards: { id: string; name: string; groups: BoardGroup[] }[], today: string, overrides: Record<string, WorkloadCategory>): TeamProjectLists {
-  const lists: TeamProjectLists = { current: [], next: [] }
+export function teamProjectLists(boards: { id: string; name: string; groups: BoardGroup[] }[], today: string, overrides: Record<string, WorkloadCategory>, weekOffset = 0): TeamProjectLists {
+  const lists: TeamProjectLists = { today, current: [], next: [] }
   const day = new Date(today + 'T12:00:00Z')
-  day.setUTCDate(day.getUTCDate() + 8 - (day.getUTCDay() || 7))
+  day.setUTCDate(day.getUTCDate() + 1 - (day.getUTCDay() || 7) + weekOffset * 7)
+  const selected = day.toISOString().slice(0, 10)
+  day.setUTCDate(day.getUTCDate() + 7)
   const monday = day.toISOString().slice(0, 10)
   day.setUTCDate(day.getUTCDate() + 7)
   const until = day.toISOString().slice(0, 10)
@@ -38,26 +40,31 @@ export function teamProjectLists(boards: { id: string; name: string; groups: Boa
       const open = work.filter(s => s.status !== 'Done')
       const period = itemDatums({ ...item, subitems: open })
       const {startDate: start, endDate: end} = period
-      const current = start && end ? start <= today && today <= end : [item, ...open].some(active)
+      const current = start && end ? start < monday && end >= selected : weekOffset === 0 && [item, ...open].some(active)
       if (!current && !(start && start >= monday && start < until)) continue
-      const from = current ? today : monday
+      const from = current ? selected : monday
       const to = current ? monday : until
       const parent = assigned(item.ownerIds)
       const tasks = open.filter(s => {
         const first = s.startDate || s.endDate || s.deadline
         const last = s.endDate || s.startDate || s.deadline
-        return (current && active(s)) || (first && last && first < to && last >= from)
+        const now = current && weekOffset === 0
+        const due = s.deadline && s.deadline < to && (now || s.deadline >= from)
+        return due || (now && active(s)) || (first && last && first < to && last >= from)
       }).map(s => {
         const ids = assigned(s.ownerIds)
-        return {id: s.id, name: s.name, owners: ids.length ? ids : parent}
+        return {id: s.id, name: s.name, owners: ids.length ? ids : parent,
+          deadline: s.deadline || null, start: s.startDate, end: s.endDate}
       })
       const owners = [...new Set([...parent, ...tasks.flatMap(s => s.owners)])]
+      const firstDeadline = [item.deadline, ...tasks.map(s => s.deadline)].filter(Boolean).sort()[0] || null
       lists[current ? 'current' : 'next'].push({board: board.id, agenda: board.name, id: item.id,
-        name: item.name, start, end, owners, color: item.color || group.color, tasks})
+        name: item.name, start, end, deadline: item.deadline, firstDeadline, owners, color: item.color || group.color, tasks})
     }
   }
   const byName = (a: TeamProjectRow, b: TeamProjectRow) => a.agenda.localeCompare(b.agenda, 'nl') || a.name.localeCompare(b.name, 'nl')
-  lists.current.sort(byName)
+  lists.current.sort((a,b) => (a.firstDeadline || '9999-12-31').localeCompare(b.firstDeadline || '9999-12-31')
+    || (a.end || '9999-12-31').localeCompare(b.end || '9999-12-31') || byName(a,b))
   lists.next.sort((a,b) => a.start!.localeCompare(b.start!) || byName(a,b))
   return lists
 }

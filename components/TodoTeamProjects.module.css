@@ -11,13 +11,12 @@
   .overview:has(> [data-todo-section]) > [data-phase=current] { grid-column: 1 / -1; }
 }
 .group {
-  --phase: var(--accent);
+  container: projects / inline-size;
   border: 1px solid var(--border);
   background: var(--bg-card);
   border-radius: 12px;
   overflow: hidden;
 }
-.group[data-phase=current] { --phase: #36ba91; }
 .group h2 {
   display: flex;
   gap: 8px;
@@ -29,7 +28,6 @@
   font-size: 17px;
   color: var(--text-primary);
 }
-.group h2::after { content: ''; margin-left: auto; width: 26px; border-top: 3px solid var(--phase); }
 .group small, .group p, .crew { font-size: 13px; font-weight: 400; color: var(--text-secondary); }
 .group p { padding: 18px 14px; margin: 0; }
 .group ul { list-style: none; padding: 0; margin: 0; }
@@ -42,7 +40,17 @@
   text-align: left; font-size: 15px; font-weight: 400;
 }
 .project { flex: 1; min-width: 0; gap: 8px; padding: 10px 8px 10px 14px; }
-.project small { margin-left: auto; font-size: 12px; }
+.project small { margin-left: auto; font-size: 12px; overflow-wrap: anywhere; }
+.date { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; text-align: right; }
+.date[data-urgency=due] { color: var(--red); }
+.date[data-urgency=soon] { color: #da801e; }
+.task .date { margin-left: auto; }
+.group .task { padding-right: 46px; }
+.head:not(:has(.pin)) { padding-right: 38px; }
+@container projects (max-width: 410px) {
+  .project:has(time) small { display: none; }
+  .project .date { margin-left: auto; }
+}
 .title { gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .project::before {
   content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--project); flex: none;
@@ -54,7 +62,7 @@
 .pin { display: grid; place-items: center; width: 32px; height: 34px; color: var(--text-muted); }
 .pin[aria-pressed=true], .pin:hover { color: var(--project); }
 .task {
-  width: 100%; padding: 4px 12px 4px 38px; min-height: 32px;
+  width: 100%; padding: 4px 14px 4px 38px; min-height: 32px; gap: 8px;
   position: relative; font-size: 14px; color: var(--text-secondary);
 }
 .task:last-child { margin-bottom: 6px; }
