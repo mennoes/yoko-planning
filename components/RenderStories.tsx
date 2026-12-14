@@ -354,7 +354,10 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
     refresh()
     return onCommentsUpdate(refresh)
   }, [context])
-  const id = story?.fileId
+  const dateLabel = !story.fileId ? 'Gekoppeld' : story.usedDropboxDate ? 'Gewijzigd in Dropbox' : 'Export'
+  const storyDate = story.attached > 0
+    ? dateLabel + ' ' + new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})
+    : ''
   const nextClip=post?.renders[n+1]
   const dots = useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -413,7 +416,7 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
             {menuOpen && <div className={css.versions} role="group" aria-label="Versies en renders">
               <small>{story.matchedGroup ? (getBoardConfig(story.matchedGroup.board)?.name || story.matchedGroup.board)+' → '+story.matchedGroup.name :
                 story.standalone?'Losse export':getBoardConfig(story.board)?.name || story.board}
-                {story.attached>0 && (!id || source?.renderedAt) && ' · '+(id?'Export':'Gekoppeld')+' '+new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}</small>
+                {storyDate && ' · '+storyDate}</small>
               {options.map(r=><button key={r.key} title={r.title} aria-current={r===story} onClick={()=>{
                 setMenu('');selectClip(latest.key);setVersion(r===latest?'':r.key);picker.current?.querySelector('button')?.focus()
               }}>{r===story?'✓ ':''}{numbered?label(r)+' · '+new Date(r.attached).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):r.title}</button>)}
@@ -460,9 +463,7 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
       <div className={css.caption} aria-live="polite">
         <div className={css.credits}>
           {names && <div className={css.people} title={names}>{story.owners.slice(0,3).map(id => <UserAvatar key={id} memberId={id} size={24} />)}<span>Team: {names}</span></div>}
-          {story.attached>0 && (!id || source?.renderedAt) && <time dateTime={new Date(story.attached).toISOString()}>
-            {id?'Export':'Gekoppeld'} {new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}
-          </time>}
+          {storyDate && <time dateTime={new Date(story.attached).toISOString()}>{storyDate}</time>}
         </div>
         <div className={css.actions}>
           <button disabled={sending || applause.includes(viewer)} aria-label={'Applaus voor ' + story.project}

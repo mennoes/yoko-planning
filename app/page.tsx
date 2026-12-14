@@ -1384,15 +1384,18 @@ export default function HomePage() {
                     })
                     if (dayItems.length === 0) return null
                     const dayTotal = Math.round(dayItems.reduce((s, i) => s + i.hours, 0) * 10) / 10
-                    const isPast = weekOffset === 0 && dayIdx < todayDay
-                    const Day = isPast ? 'details' : 'div'
-                    const Heading = isPast ? 'summary' : 'div'
+                    const dayId = 'todo-day:' + shownWeekMemberId + ':' + (firstDay + dayIdx)
+                    const closed = folds.closed(dayId, weekOffset === 0 && dayIdx < todayDay)
                     return (
-                      <Day key={shownWeekMemberId + ':' + dayIdx} className={isPast ? storyCss.pastDay : undefined}>
-                        <Heading style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: isPast ? 0 : 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <details key={dayId} className={storyCss.todoDay} open={!closed}
+                        onToggle={event => {
+                          const nextClosed = !event.currentTarget.open
+                          if (nextClosed !== closed) folds.setClosed(dayId, nextClosed)
+                        }}>
+                        <summary>
                           <span>{dayLabel}</span>
                           <span style={{ fontWeight: 600, color: 'var(--text-muted)' }}>{dayTotal}u</span>
-                        </Heading>
+                        </summary>
                         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
                           {dayItems.map((item, i) => (
                             <WorkloadItemRow key={i} item={item}
@@ -1401,7 +1404,7 @@ export default function HomePage() {
                               onToggleDone={toggleWorkloadDone} />
                           ))}
                         </ul>
-                      </Day>
+                      </details>
                     )
                   })}
                 </div>

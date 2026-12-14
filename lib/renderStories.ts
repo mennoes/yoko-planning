@@ -3,6 +3,7 @@ import type { BoardGroup } from './boards'
 export const storyTitle = 'Show! Dont tell'
 
 export type RenderStory = {
+  usedDropboxDate?: boolean
   matchedGroup?: {board:string; id:string; name:string}
   key: string; board: string; itemId: string; subId?: string; project: string; title: string; standalone?:boolean
   owners: string[]; done: boolean; status?: string; attached: number; kind: 'image' | 'video'; link: string; preview: string; fileId?: string; widescreen?: boolean
@@ -133,11 +134,15 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     if(parts.some(s => /^(?:old|oud|archive|archief|cache|autosave|proxies)$/i.test(s)))continue
     const kind = /\.(mp4|webm|m4v)$/i.test(file.name) ? 'video' : /\.(png|jpe?g|webp|gif|avif)$/i.test(file.name) ? 'image' : null
     if (!kind || !Number.isFinite(Date.parse(file.server_modified))) continue
+    const rendered = Date.parse(file.renderedAt ?? '')
+    const timing = Number.isFinite(rendered)
+      ? { attached: rendered }
+      : { attached: Date.parse(file.server_modified), usedDropboxDate: true }
     if(file.standalone){
       const linked=file.matchedProject && projects.find(p=>JSON.stringify([p.board,p.itemId])===file.matchedProject)
       if(linked){
         result.push({...linked,key:file.id,fileId:file.id,title:file.name,kind,preview:'',
-          widescreen:widescreen(file.path_display,file.dimensions),attached:Date.parse(file.renderedAt ?? file.server_modified),link:dropboxPath(file.path_display)})
+          widescreen:widescreen(file.path_display,file.dimensions),...timing,link:dropboxPath(file.path_display)})
         continue
       }
       const folder=projectFolder(file.path_display)
@@ -145,7 +150,7 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
       result.push({board:'studio-exports',matchedGroup:group,itemId:group?JSON.stringify(['group',group.board,group.id]):file.seriesTitle ? 'series:'+file.seriesTitle : folder?'folder:'+folder.id:file.id,
         project:file.seriesTitle || folder?.title || file.name.replace(/\.[^.]+$/,''),
         standalone:true,owners:[],done:false,key:file.id,fileId:file.id,title:file.name,kind,preview:'',
-        attached:Date.parse(file.renderedAt ?? file.server_modified),link:dropboxPath(file.path_display)})
+        ...timing,link:dropboxPath(file.path_display)})
       continue
     }
     const boundary=parts.findIndex(p=>/^(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)$/i.test(p))
@@ -186,7 +191,7 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
     if(!best || (second && best.local===second.local && best.hits===second.hits && best.exact===second.exact))continue
     if(file.matchedProject && file.matchedProject!==JSON.stringify([best.p.board,best.p.itemId]))continue
     result.push({ ...best.p, key: file.id, fileId: file.id, title: file.name, kind, preview: '', widescreen:widescreen(file.path_display,file.dimensions),
-      attached: Date.parse(file.renderedAt ?? file.server_modified), link: 'https://www.dropbox.com/home' + parts.map(s => '/' + encodeURIComponent(s)).join('') })
+      ...timing, link: 'https://www.dropbox.com/home' + parts.map(s => '/' + encodeURIComponent(s)).join('') })
   }
   return result
 }
