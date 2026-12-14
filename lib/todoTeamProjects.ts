@@ -5,7 +5,7 @@ import { isDoneGroupName } from './groupMove'
 import { effectiveCategory, isVrijGroup, type WorkloadCategory } from './workloadCategory'
 import { isBirthdayReminder } from './workload'
 
-export type TeamProjectRow = { board: string; agenda: string; id: string; name: string; start: string | null; end: string | null }
+export type TeamProjectRow = { board: string; agenda: string; id: string; name: string; start: string | null; end: string | null; owners: string[]; color: string }
 export type TeamProjectLists = { current: TeamProjectRow[]; next: TeamProjectRow[] }
 
 const ideaSections = new Set(['ideeen', 'socials', 'sales', 'lange termijn', 'kansen', 'sales en lange termijn', 'sales en kansen'])
@@ -32,8 +32,10 @@ export function teamProjectLists(boards: { id: string; name: string; groups: Boa
         const c = effectiveCategory({ name: s.name, hours: s.estHours, source: s.source }, overrides[key + '__si' + i])
         return !isCalendarOccurrence(s) && !isBirthdayReminder(s.name ?? '') && c !== 'meeting' && c !== 'vrij'
       })
-      const period = itemDatums({ ...item, subitems: work.filter(s => s.status !== 'Done') })
-      const row = { board: board.id, agenda: board.name, id: item.id, name: item.name, start: period.startDate, end: period.endDate }
+      const open = work.filter(s => s.status !== 'Done')
+      const period = itemDatums({ ...item, subitems: open })
+      const owners = [...new Set([item, ...open].flatMap(task => task.ownerIds ?? []).filter(Boolean))]
+      const row = { board: board.id, agenda: board.name, id: item.id, name: item.name, start: period.startDate, end: period.endDate, owners, color: item.color || group.color }
       if (row.start && row.end) {
         if (row.start <= today && today <= row.end) lists.current.push(row)
         else if (row.start >= monday && row.start < until) lists.next.push(row)

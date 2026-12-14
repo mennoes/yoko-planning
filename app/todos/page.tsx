@@ -550,7 +550,7 @@ function TodoCard({
             {section.emoji || '📋'}
           </span>
         )}
-        <h2 style={{ fontSize: compact ? 12.5 : 18, fontWeight: 700, color: compact ? 'var(--text-secondary)' : 'var(--text-primary)', margin: 0, flex: 1, letterSpacing: '-0.01em', minWidth: 0, textTransform: compact ? 'uppercase' : 'none' }}>
+        <h2 style={{ fontSize: compact && isMember ? 12.5 : 17, fontWeight: 700, color: compact && isMember ? 'var(--text-secondary)' : 'var(--text-primary)', margin: 0, flex: 1, letterSpacing: '-0.01em', minWidth: 0, textTransform: compact && isMember ? 'uppercase' : 'none' }}>
           {displayTitle ? (
             <span>{displayTitle}</span>
           ) : isMember && member ? (
@@ -1407,7 +1407,7 @@ export default function TodosPage() {
     // Find neighbour within the same group (general vs personal)
     const groupIndices = sections
       .map((s, i) => ({ i, member: memberIdSet().has(s.id) }))
-      .filter(x => x.member === isMember && !isIdeaTodoSection(sections[x.i]))
+      .filter(x => x.member === isMember && !isIdeaTodoSection(sections[x.i]) && sections[x.i] !== upcoming)
       .map(x => x.i)
     const posInGroup = groupIndices.indexOf(idx)
     const nextPos    = posInGroup + dir
@@ -1488,7 +1488,9 @@ export default function TodosPage() {
   const isPersonalSection = (s: Section) =>
     s.kind === 'personal'
     || (s.kind !== 'general' && (memberIdSet().has(s.id) || liveTeamIds.has(s.id)))
-  const general  = sections.filter(s => !isPersonalSection(s) && !isIdeaTodoSection(s))
+  const shared = sections.filter(s => !isPersonalSection(s) && !isIdeaTodoSection(s))
+  const upcoming = shared.find(s => s.title.trim().toLowerCase() === 'komend')
+  const general = shared.filter(s => s !== upcoming)
   // Persoonlijke secties verbergen voor inactieve freelancers: anders
   // staat de hele freelancers-lijst altijd onderaan ook als ze nu geen
   // werk hebben. Yoko-crew (kind 'yoko' of nog niet gezet) tonen we
@@ -1779,7 +1781,12 @@ export default function TodosPage() {
       )}
 
       {syncError && <p role="alert">Wijzigingen zijn nog niet online opgeslagen. We proberen het opnieuw zodra verbinding mogelijk is.</p>}
-      <TodoTeamProjects />
+      <TodoTeamProjects>
+        {upcoming && <TodoCard key={upcoming.id} section={upcoming} isMember={false} compact
+          onUpdate={updateSection} allProjects={allProjects} doneProjectKeys={doneProjectKeys}
+          editOrder={editOrder} isFirstCard isLastCard onMoveCard={() => {}}
+          onDeleteSection={() => deleteSection(upcoming.id)} />}
+      </TodoTeamProjects>
       {isMobile ? (() => {
         // Op mobiel: alle persoonlijke kaarten stacken we volledig onder
         // elkaar (eigen kaart bovenaan). De horizontale scroll-rij die
@@ -1843,8 +1850,7 @@ export default function TodosPage() {
           </>
         )
       })() : (() => {
-        // Desktop: ALLE algemene kaarten samen in één grid boven personal,
-        // zodat Socials/Reminders/Kansen direct naast Komend/Ideeën staan.
+        // Desktop: overige algemene kaarten boven personal.
         // Wat niet in de eerste regel past wrapt vanzelf naar de tweede.
         // De algemene rij telde zijn kolommen op basis van het AANTAL
         // PERSONEN. Stonden er meer algemene secties dan personen, dan
