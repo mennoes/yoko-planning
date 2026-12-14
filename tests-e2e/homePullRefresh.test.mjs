@@ -37,7 +37,7 @@ test('Home refreshes on release only after a deliberate downward pull at the top
     await touch('touchCancel')
     await ready.waitFor({state:'hidden',timeout:3000})
     // Fixture without Dropbox: model the nested, scrollable Stories video area.
-    const stories=page.getByRole('region',{name:'Studio stories'})
+    const stories=page.getByRole('region',{name:'Show! Dont tell'})
     const videoY=await stories.evaluate(el=>{
       const feed=document.createElement('div')
       feed.style.cssText='height:160px;overflow-y:auto'
