@@ -23,3 +23,10 @@ test('planning labels apply the chosen ink and shadow to the actual text spans',
   assert.match(planning, /<span style=\{\{ color: titleInk, textShadow: ownTrack \? 'none' : barTextShadow, overflow:/)
   assert.match(planning, /fontWeight: 650, color: ink/)
 })
+
+test('the planning bar around Mijn deel uses the same 75% project colour for fill and border', () => {
+  assert.ok(planning.includes('const ownTrackFill = ownTrack ? `color-mix(in srgb, ${color} 75%, var(--bg-card))`'))
+  assert.ok(planning.includes('background: ownTrackFill ?? multiOwnerGradient ?? color'))
+  assert.ok(planning.includes('1px solid ${ownTrackFill ?? color}'))
+  assert.match(planning, /aria-label={`Mijn deel van [\s\S]{1,950}background: color, color: ink/)
+})

@@ -1,4 +1,27 @@
-import type { BoardItem, SubItem } from './boards'
+import type { BoardGroup, BoardItem, SubItem } from './boards'
+
+/** Net als op het bord telt een persoon één keer per hoofditem, ook bij
+ * meerdere subitems. Google-deelnemers zijn geen handmatige toewijzingen. */
+export function planningOwnerSuggestions<T extends { id: string; name: string }>(
+  team: readonly T[], allGroups: Record<string, BoardGroup[]>,
+): T[] {
+  const counts = new Map<string, number>()
+  for (const groups of Object.values(allGroups)) {
+    for (const group of groups) {
+      for (const item of group.items) {
+        const ids = new Set(item.source === 'google' ? [] : item.ownerIds)
+        for (const sub of item.subitems ?? []) {
+          if (sub.source === 'google') continue
+          for (const id of sub.ownerIds ?? []) ids.add(id)
+        }
+        for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1)
+      }
+    }
+  }
+  return team.filter(m => m.id !== 'unassigned').sort((a, b) =>
+    (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0) || a.name.localeCompare(b.name, 'nl')
+  )
+}
 
 const DAY_MS = 86_400_000
 

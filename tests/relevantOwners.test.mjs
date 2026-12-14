@@ -137,3 +137,27 @@ test('de agenda-rij gebruikt de terugval, niet alleen de lopende subitems', () =
   // Zonder subitem-verdeling niet de handmatige verdeling weggooien.
   assert.match(board, /updates\.ownerHours = Object\.keys\(rolled\)\.length > 0 \? rolled : item\.ownerHours/)
 })
+
+test('planning ranks owners across boards, counting a person once per item including subitems', () => {
+  const team = ['daan', 'unassigned', 'bas', 'anne', 'cleo'].map(id => ({ id, name: id }))
+  const groups = {
+    a: [{ items: [
+      { ownerIds: ['bas'], subitems: [sub({ ownerIds: ['bas', 'cleo'] }), sub({ ownerIds: ['bas'] })] },
+      { ownerIds: ['anne', 'cleo'] },
+    ] }],
+    b: [{ items: [{ ownerIds: [], subitems: [sub({ ownerIds: ['cleo', 'anne'] })] }] }],
+  }
+  const ranked = exports.planningOwnerSuggestions(team, groups)
+  assert.deepEqual(ranked.map(m => m.id), ['cleo', 'anne', 'bas', 'daan'])
+  assert.equal(team[0].id, 'daan')
+})
+
+test('planning ignores synced attendees, breaks ties by name and keeps unused people available', () => {
+  const team = [{ id: 'm', name: 'Zoe' }, { id: 'z', name: 'Anna' }, { id: 'b', name: 'Ben' }]
+  const groups = { a: [{ items: [
+    { ownerIds: ['m'], source: 'google' },
+    { ownerIds: ['b'], subitems: [sub({ source: 'google', ownerIds: ['m'] })] },
+  ] }] }
+  assert.deepEqual(exports.planningOwnerSuggestions(team, groups).map(m => m.id), ['b', 'z', 'm'])
+  assert.deepEqual(exports.planningOwnerSuggestions(team, {}).map(m => m.id), ['z', 'b', 'm'])
+})
