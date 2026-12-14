@@ -35,8 +35,22 @@ test('volledig verlof vereist dekking op alle vijf afzonderlijke werkdagen', () 
   const three = leave('2026-12-09', '2026-12-11', 24)
   assert.equal(isFullLeaveWeek(mon, 40, [two, three]), true)
   assert.equal(isFullLeaveWeek(mon, 32, [two, two, two]), false)
-  assert.equal(isFullLeaveWeek(mon, 40, [leave('2026-12-07', '2026-12-11', 5)]), false)
+  assert.equal(isFullLeaveWeek(mon, 40, [leave('2026-12-07', '2026-12-11', 5)]), true)
+  const friday = leave('2026-12-11', '2026-12-11', 8)
+  Object.assign(friday.project, { startTime: '09:00', endTime: '12:00' })
+  assert.equal(isFullLeaveWeek(mon, 40, [leave('2026-12-07', '2026-12-10', 32), friday]), false)
   assert.equal(isFullLeaveWeek(mon, 32, [leave('2026-12-07', '2026-12-11', 32)]), true)
+})
+
+test('gedeelde vakantie over de jaarwisseling kleurt de hele werkweek groen, zonder extra uren', () => {
+  const { isFullLeaveWeek, vrijHoursForOverlap } = load('../lib/freeCapacity.ts')
+  const mon = new Date('2026-12-28T12:00:00')
+  const hours = vrijHoursForOverlap({ overlapWorkdays: 5, totalWorkdays: 5, ownHours: 25.5, allowOwnHours: true })
+  const vacation = { isVrij: true, hours, project: { startDate: '2026-12-28', endDate: '2027-01-03' } }
+  const meeting = { isVrij: false, hours: 0.5, project: { startDate: '2026-12-30', endDate: '2026-12-30' } }
+  assert.equal(isFullLeaveWeek(mon, 40, [vacation, meeting]), true)
+  assert.equal(vacation.hours + meeting.hours, 26)
+  assert.equal(isFullLeaveWeek(new Date('2027-01-04T12:00:00'), 40, [vacation]), false)
 })
 
 test('desktop sidebar has a persistent compact mode and keeps primary navigation accessible', () => {

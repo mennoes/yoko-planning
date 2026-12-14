@@ -18,7 +18,9 @@ export function isFullLeaveWeek(monday: Date, weeklyCapacity: number, rows: read
     if (!isVrij || !p.startDate || !p.endDate) continue
     const hits = days.map((d, i) => d >= p.startDate! && d <= p.endDate! ? i : -1).filter(i => i >= 0)
     if (!hits.length) continue
-    let perDay = hours / hits.length
+    // Zonder tijden geldt de hele dag, ook als het verlof over meerdere
+    // personen is verdeeld. De uren in de bol zelf blijven ongewijzigd.
+    let perDay = !p.startTime && !p.endTime ? FREE_DAY_HOURS : hours / hits.length
     if (p.startDate === p.endDate && p.startTime && p.endTime) {
       const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
       perDay = Math.min(perDay, Math.max(0, minutes(p.endTime) - minutes(p.startTime)) / 60)
