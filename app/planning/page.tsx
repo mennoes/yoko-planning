@@ -3342,8 +3342,9 @@ function resumeBoardRefresh(): void {
   window.dispatchEvent(new CustomEvent('yoko-board-update'))
 }
 
-function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicate, onDelete }: {
+function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadlineChange, onDuplicate, onDelete }: {
   project: Project
+  onDeadlineChange: (project: Project, date: string | null) => void
   allGroups: Record<string, BoardGroup[]>
   anchor?: { x: number; y: number } | null
   onClose: () => void
@@ -3911,7 +3912,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDuplicat
                 alleen om naar te kijken. Op de agenda vul je 'm gewoon in. */}
             <DatumVeld deadlineOnly value={(rawItem?.deadline as string | undefined) ?? null}
               ariaLabel="Deadline"
-              onChange={iso => commit({ deadline: iso })}
+              onChange={iso => onDeadlineChange(project, iso)}
               style={{ ...dateInput, width: 150 }} />
           </Row>
         ) : rawItem?.deadline ? (
@@ -6264,21 +6265,25 @@ export default function PlanningPage() {
     }
     pushUndo(boardUndo(boardName, before), `'${project.name}': ${fromName} → ${toName}`)
   }
-  function handleDeadlineChange(project:Project,date:string) {
-    const board=project.board
-    const before=loadGroups(board,allGroups[board]??[])
-    const raw=project.id.slice(board.length+2)
-    const match=raw.match(/^(.+)__si(\d+)$/)
-    const itemId=project.completionParentItemId ?? (match?match[1]:raw)
-    const item=before.flatMap(g=>g.items).find(i=>i.id===itemId)
-    if(!item)return
-    const subId=project.completionSubitemId ?? (match?item.subitems?.[Number(match[2])]?.id:undefined)
-    if(match&&!subId)return
-    const next=changeDeadline(before,itemId,subId,date)
-    saveGroups(board,next)
-    setAllGroups(prev=>({...prev,[board]:next}))
-    void logItemActivity(itemId,'wijzigde de deadline',date,{field:'deadline',boardId:board,after:date})
-    pushUndo(boardUndo(board,before),'Deadline gewijzigd')
+  // Het detailveld en de vlag wijzigen uitsluitend de deadline op dezelfde rij.
+  function handleDeadlineChange(project: Project, date: string | null) {
+    const board = project.board
+    const before = latestGroups(board, allGroups)
+    const raw = project.id.slice(board.length + 2).replace(/__vrij_\d{4}-\d{2}-\d{2}$/, '')
+    const match = raw.match(/^(.+)__si(\d+)$/)
+    const itemId = project.completionParentItemId ?? match?.[1] ?? raw
+    const item = before.flatMap(g => g.items).find(i => i.id === itemId)
+    if (!item) return
+    const index = match ? currentSubIndex(project, allGroups[board] ?? [], before, itemId, Number(match[2])) : -1
+    const subId = project.completionSubitemId ?? item.subitems?.[index]?.id
+    const target = subId ? item.subitems?.find(sub => sub.id === subId) : match ? undefined : item
+    if (!target || (target.deadline ?? null) === date) return
+    const next = changeDeadline(before, itemId, subId, date)
+    if (next === before) return
+    saveGroups(board, next)
+    setAllGroups(prev => ({ ...prev, [board]: next }))
+    void logItemActivity(itemId, 'wijzigde de deadline', date ?? 'Gewist', { field: 'deadline', boardId: board, after: date })
+    pushUndo(boardUndo(board, before), 'Deadline gewijzigd')
   }
 
   function handleDetailUpdate(project: Project, newStart: string | null, newEnd: string | null, extra?: Partial<{ estHours: number; notes: string; contactpersoon: string; journal: import("@/lib/boards").JournalEntry[]; ownerHours: Record<string, number>; ownerIds: string[]; links: import("@/lib/boards").ItemLink[]; startTime: string | null; endTime: string | null; status: string; hiddenFromPlanning: boolean }> & Record<string, unknown>) {
@@ -7845,7 +7850,7 @@ export default function PlanningPage() {
       </div>
 
       {detailProject && (
-        <DetailPanel project={detailProject} allGroups={allGroups}
+        <DetailPanel project={detailProject} allGroups={allGroups} onDeadlineChange={handleDeadlineChange}
           anchor={detailAnchor}
           onClose={() => setDetailProject(null)} onUpdate={handleDetailUpdate}
           onDuplicate={() => handleDetailDuplicate(detailProject)}

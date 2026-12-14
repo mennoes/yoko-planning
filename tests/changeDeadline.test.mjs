@@ -32,3 +32,32 @@ test('Google deadlines get an override so synchronization preserves them',()=>{
  assert.equal(change(input,'p','a','2026-11-16')[0].items[0].subitems[0].deadlineOverride,true)
  assert.equal(change(input,'p',undefined,'2026-11-16')[0].items[0].deadlineOverride,true)
 })
+
+test('planning detail saves, replaces and clears a subitem deadline after reordering and reopening', () => {
+  const page = readFileSync(new URL('../app/planning/page.tsx', import.meta.url), 'utf8')
+  assert.match(page, /<DatumVeld deadlineOnly value=\{\(rawItem\?\.deadline[\s\S]{1,160}onChange=\{iso => onDeadlineChange\(project, iso\)\}/)
+  assert.match(page, /<DetailPanel [^>]*onDeadlineChange=\{handleDeadlineChange\}/)
+  const source = page.slice(page.indexOf('function currentSubIndex('), page.indexOf('function resumeBoardRefresh('))
+    + page.slice(page.indexOf('function handleDeadlineChange('), page.indexOf('function handleDetailUpdate('))
+  let saved = plain(groups)
+  saved[0].items[0].subitems.reverse()
+  saved[0].items[0].subitems[1].deadline = null
+  let writes = 0
+  const context = {
+    allGroups: { studio: groups }, latestGroups: () => plain(saved), changeDeadline: change,
+    saveGroups: (board, next) => { assert.equal(board, 'studio'); saved = plain(next); writes++ },
+    setAllGroups() {}, logItemActivity() {}, pushUndo() {}, boardUndo() {},
+  }
+  runInNewContext(ts.transpileModule(source, {compilerOptions: {target:ts.ScriptTarget.ES2022}}).outputText, context)
+  const project = { board: 'studio', id: 'studio__p__si0', completionParentItemId: 'p', completionSubitemId: 'a' }
+  for (const date of ['2027-01-13', '2027-01-14', null]) {
+    const expected = plain(saved)
+    expected[0].items[0].subitems[1].deadline = date
+    context.handleDeadlineChange(project, date)
+    assert.deepEqual(saved, expected)
+    context.allGroups.studio = plain(saved)
+  }
+  context.handleDeadlineChange({...project, completionSubitemId:'deleted'}, '2027-01-13')
+  context.handleDeadlineChange(project, '2027-01-16')
+  assert.equal(writes, 3)
+})

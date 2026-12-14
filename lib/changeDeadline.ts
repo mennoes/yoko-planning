@@ -5,7 +5,7 @@ export function isWeekendDeadline(iso?: string | null): boolean {
   const weekday = new Date(iso + 'T12:00:00Z').getUTCDay()
   return weekday === 0 || weekday === 6
 }
-export function changeDeadline(groups: BoardGroup[], itemId:string, subitemId:string|undefined, deadline:string):BoardGroup[] {
+export function changeDeadline(groups: BoardGroup[], itemId:string, subitemId:string|undefined, deadline:string|null):BoardGroup[] {
   if (isWeekendDeadline(deadline)) return groups
   return groups.map(group=>({...group,items:group.items.map(item=>{
     if(item.id!==itemId)return item

@@ -40,7 +40,7 @@ import teamData  from '@/data/team.json'
 import { loadGroups, saveGroups, pushBoardToRemote } from '@/lib/boardStore'
 import { getWeekStart, memberContributions, BOARD_COLORS, groupsToProjects, ownerBlock, type Project } from '@/lib/workload'
 import { homeWeekTone } from '@/lib/homeWeekTone'
-import { isWorkWeekFinished } from '@/lib/homeWorkWeek'
+import { homeTodoClock, homeTodoDay, isWorkWeekFinished } from '@/lib/homeWorkWeek'
 import { setVrijDaysFromProjects } from '@/lib/vrijDays'
 import {
   CAT_COLOR, CAT_LABEL,
@@ -340,25 +340,20 @@ export default function HomePage() {
     function onStorage(e: StorageEvent) {
       if (e.key === 'yoko-profile-days-off') bump()
     }
-    // Dag-wissel-detectie: wanneer de gebruiker 't tabblad vrijdag opent
-    // en zondag terugkomt zonder hard-refresh blijft statusFor op de
-    // vrijdag-todayIso hangen — visibilitychange + focus geeft 'm een
-    // re-render zodat 'weekend' / 'beschikbaar' meteen klopt.
-    let midnight: number
-    function scheduleMidnight() {
-      window.clearTimeout(midnight)
-      const next = new Date()
-      next.setHours(24, 0, 0, 0)
-      midnight = window.setTimeout(onWake, Math.max(100, next.getTime() - Date.now()))
+    // Ook een open tab schuift om 17.30 uur door. Na slaapstand meteen bijwerken.
+    let timer: number
+    function scheduleWake() {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(onWake, homeTodoClock(new Date()).delay)
     }
-    function onWake() { bump(); scheduleMidnight() }
-    scheduleMidnight()
+    function onWake() { bump(); scheduleWake() }
+    scheduleWake()
     window.addEventListener('storage', onStorage)
     window.addEventListener('focus', onWake)
     document.addEventListener('visibilitychange', onWake)
     return () => {
       off()
-      window.clearTimeout(midnight)
+      window.clearTimeout(timer)
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('focus', onWake)
       document.removeEventListener('visibilitychange', onWake)
@@ -517,24 +512,8 @@ export default function HomePage() {
     const week = new Date(base); week.setDate(week.getDate() + weekOffset * 7)
     const contribs = memberContributions(allProjects, shownMemberId, week, { acceptedGoogleOnly: true })
     setWeekHours(Math.round(contribs.reduce((s, c) => s + c.hours, 0) * 10) / 10)
-    // Items blijven op hun start-dag staan. Eerdere variant schoof
-    // ongoing items naar 'vandaag', waardoor afgelopen dagen leeg
-    // raakten en uit de lijst verdwenen. Nu zie je ook gisteren en
-    // eerder deze week terug — gerendered met fade zodat duidelijk is
-    // dat 't verleden is.
-    // Eén item per project, geclampt naar 'vandaag binnen 't project-
-    // bereik'. Logica:
-    //  - Loopt 't project NU (start <= today <= end): day = today
-    //  - Project al voorbij (end < today): day = end (laatste actieve dag)
-    //  - Project begint nog (today < start): day = start
-    // Zo verschuift 'n ma-wo project op maandag naar maandag, op dinsdag
-    // naar dinsdag, en blijft 't dan op woensdag op woensdag staan. Past
-    // days tonen niet meer dezelfde lopende items, alleen items die op
-    // die dag écht zijn afgerond.
-    const todayIso = new Date().toISOString().slice(0, 10)
-    const todayD = new Date(todayIso)
-    const wStart = new Date(week)
-    const wEnd   = new Date(week); wEnd.setDate(wEnd.getDate() + 7)
+    const clock = homeTodoClock(new Date())
+    const monday = calendarDay(week)
     // Lokale 'done'-vinkjes uit de werkdruk-widget; deze worden NIET
     // naar de agenda gepusht — alleen visueel afgevinkt in deze widget.
     let werkdrukDone: Set<string> = new Set()
@@ -543,31 +522,14 @@ export default function HomePage() {
       if (raw) werkdrukDone = new Set(JSON.parse(raw) as string[])
     } catch {}
     setWeekItems(contribs.map(c => {
-      const sd = c.project.startDate ? new Date(c.project.startDate) : null
-      const ed = c.project.endDate   ? new Date(c.project.endDate)   : sd
-      let ref: Date
-      if (sd && ed) {
-        if (todayD < sd) ref = sd
-        else if (todayD > ed) ref = ed
-        else ref = todayD
-      } else if (sd) {
-        ref = sd
-      } else {
-        ref = wStart
-      }
-      // Buiten de zichtbare week vallen we terug op de project-start (zo
-      // verschuift een 'vorige-week-view' niet plots ongeoorloofd).
-      if (ref < wStart) ref = sd ?? wStart
-      if (ref >= wEnd && ed) ref = ed
-      const day = (ref.getDay() + 6) % 7
       const rawItemId = c.project.id.startsWith(`${c.project.board}__`)
         ? c.project.id.slice(c.project.board.length + 2)
         : c.project.id
-      return {
+      const item = {
         id: c.project.id,
         rawItemId,
         parentItemId: c.project.completionParentItemId, subitemId: c.project.completionSubitemId,
-        name: c.project.name, board: c.project.board, hours: c.hours, day,
+        name: c.project.name, board: c.project.board, hours: c.hours,
         startDate: c.project.startDate, endDate: c.project.endDate,
         startTime: c.project.startTime, endTime: c.project.endTime,
         source: c.project.source, externalLink: c.project.externalLink,
@@ -575,8 +537,10 @@ export default function HomePage() {
         done: projectDoneFor(c.project, shownMemberId, shownMemberId === memberId ? werkdrukDone : undefined),
         parentName: c.project.parentName,
       }
+      const category = effectiveCategory(item, categoryOverrides[item.id])
+      return { ...item, day: homeTodoDay(item, category, monday, clock) }
     }))
-  }, [memberId, viewMemberId, weekOffset, allProjects, completionTick])
+  }, [memberId, viewMemberId, weekOffset, allProjects, completionTick, daysOffTick, categoryOverrides])
 
   // Re-load category overrides if another view changes them.
   useEffect(() => {
@@ -769,7 +733,6 @@ export default function HomePage() {
   // waarheid voor werkdagen. lookupDaysOff probeert id én naam-key
   // (set door /team via setProfileDaysOff). Zo werkt 't ook wanneer
   // /team en /home verschillende ids gebruiken voor hetzelfde lid.
-  void daysOffTick  // forceer re-read na storage/event-tick
   void loadProfileDaysOff()  // touchen zodat tick echt re-read triggert
   const todayIso = (() => { const d = new Date().getDay(); return d === 0 ? 7 : d })()
   type Status = { kind: 'vacation' | 'free' | 'available'; detail?: string }
@@ -1397,8 +1360,8 @@ export default function HomePage() {
                           <span style={{ fontWeight: 600, color: 'var(--text-muted)' }}>{dayTotal}u</span>
                         </summary>
                         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          {dayItems.map((item, i) => (
-                            <WorkloadItemRow key={i} item={item}
+                          {dayItems.map(item => (
+                            <WorkloadItemRow key={item.id} item={item}
                               override={categoryOverrides[item.id] ?? null}
                               readOnly={shownWeekMemberId !== memberId}
                               onToggleDone={toggleWorkloadDone} />
