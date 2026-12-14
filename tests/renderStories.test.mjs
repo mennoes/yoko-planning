@@ -171,3 +171,15 @@ test('projectmap bepaalt item, geen match op alleen klant of misleidende bestand
   assert.equal(match('/UvNL/S5_E10_Mensen/03 Exports/S05E11.mp4',shows),undefined)
   assert.equal(exports.exportStories([{...file,matchedProject:'wrong'}],[project]).length,0)
 })
+
+test('een carrousel opent met de nieuwste export en bewaart de laatste versie per video',()=>{
+  const clip=(name,hour)=>({...file,id:name,name,path_display:file.path_display.replace('v01.mp4',name),
+    renderedAt:'2026-12-10T'+hour+':00:00Z'})
+  const batch=[clip('Intro v1.mp4',10),clip('Outro v2.mp4',11),clip('Intro v2.mp4',12),clip('Outro v1.mp4',10)]
+  for(const files of [batch,[...batch].reverse()]){
+    const {posts,versions}=exports.storyCarousel(exports.exportStories(files,[project]),{},Date.parse(file.server_modified))
+    assert.equal(posts.length,1)
+    assert.deepEqual(Array.from(posts[0].renders,r=>r.title),['Intro v2.mp4','Outro v2.mp4'])
+    for(const video of posts[0].renders)assert.equal(versions.get(exports.videoKey(video)).length,2)
+  }
+})

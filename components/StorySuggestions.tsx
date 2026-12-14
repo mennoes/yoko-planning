@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { studio, type ExportReview } from '@/lib/studioClient'
 import { scheduleStories } from '@/lib/storySchedule'
-import { dropboxPath, type StudioProject } from '@/lib/renderStories'
+import { storyTitle, dropboxPath, type StudioProject } from '@/lib/renderStories'
 import { getBoardConfig } from '@/lib/boardsRegistry'
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
 import { StoryPreview } from './StoryPreview'
@@ -81,7 +81,7 @@ function ProjectChoice({item,projects,saving,decide}:{item:ExportReview;projects
   const target=options.find(p=>p.id===selected)
   return <div className={css.choice}>
     <strong>Bij welk project hoort deze render?</strong>
-    <span>{item.shared?'Staat al in Stories, zonder agenda-item.':'Nog niet gedeeld. Alleen Menno en Vincent zien dit voorstel.'}</span>
+    <span>{item.shared?'Staat al in '+storyTitle+', zonder agenda-item.':'Nog niet gedeeld. Alleen Menno en Vincent zien dit voorstel.'}</span>
     <input type="search" aria-label="Zoek project of agenda" placeholder="Zoek project of agenda…" value={query} onChange={e=>{search(e.target.value);choose('')}}/>
     <select aria-label="Agenda-item" value={target?.id ?? ''} onChange={e=>choose(e.target.value)}>
       <option value="">{options.length?'Kies een project…':'Geen projecten gevonden'}</option>

@@ -1,5 +1,7 @@
 import type { BoardGroup } from './boards'
 
+export const storyTitle = 'Show! Dont tell'
+
 export type RenderStory = {
   matchedGroup?: {board:string; id:string; name:string}
   key: string; board: string; itemId: string; subId?: string; project: string; title: string; standalone?:boolean

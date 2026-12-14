@@ -1,11 +1,11 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import type { RenderStory } from '@/lib/renderStories'
+import { storyTitle, type RenderStory } from '@/lib/renderStories'
 import type { storyPreviewCache } from '@/lib/storyPreviewCache'
 import css from './renderStories.module.css'
 
 export function StorySpinner(){
-  return <span className={css.loading} role="status" aria-label="Studio stories laden"/>
+  return <span className={css.loading} role="status" aria-label={storyTitle+' laden'}/>
 }
 
 export function StoryPreview({story,active,peek,standby,buffer,cache,onReady,onEnd}:{

@@ -6,7 +6,7 @@ import { folderVersions, recentExports, renderToken, streamUrl } from '@/lib/dro
 import { studio } from '@/lib/studioClient'
 import { scheduleStories } from '@/lib/storySchedule'
 import { supabase } from '@/lib/supabase'
-import { exportStories, storyCarousel, videoKey, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
+import { storyTitle, exportStories, storyCarousel, videoKey, shortRenderLabel, type ExportFile, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
 import { StoryPreview, StorySpinner } from './StoryPreview'
 import { StorySuggestions, useSuggestions } from './StorySuggestions'
@@ -46,7 +46,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const [statusError,setStatusError]=useState(false)
   const [feedError,setFeedError]=useState(false)
   const [scanError,setScanError]=useState(false)
-  const notice=statusError?'Studioverhalen niet opgehaald.':feedError?'Dropbox is nu niet bereikbaar.':
+  const notice=statusError?storyTitle+' kon niet worden geladen.':feedError?'Dropbox is nu niet bereikbaar.':
     automatic && scanError?'Nieuwe projectmappen niet gecontroleerd.':''
   const [selected, select] = useState<string | null>(null)
   const [reload, retry] = useState(0)
@@ -217,10 +217,10 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const currentPost=posts[i]?.key
   const markReady=useMemo(()=>()=>setPreparedFor(currentPost ?? ''),[currentPost])
   const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:markReady,reload,versions}
-  return <section className={css.card} aria-label="Studio stories" data-large={large}>
+  return <section className={css.card} aria-label={storyTitle} data-large={large}>
     <div className={css.viewBar}>
       <button aria-expanded={!collapsed} onClick={()=>{if(reviewing)queue.setOpen(false);else resize(!collapsed,large)}}>
-        <span aria-hidden>{collapsed?'▸':'▾'}</span> Stories
+        <span aria-hidden>{collapsed?'▸':'▾'}</span> {storyTitle}
       </button>
       {(queue.count>0 || queue.error || reviewing) && <button className={css.suggestionTab} aria-pressed={reviewing}
         onClick={()=>{if(collapsed)resize(false,large);queue.setOpen(!reviewing)}}>
@@ -256,7 +256,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         nearby={!collapsed && !reviewing && index!==i && (visible.has(index) || (warm && Math.abs(index-i)===1))}
         buffer={warm && preparedFor===currentPost && (index===i || index===i+1)} />)}
     </div>
-    {posts.length>1 && <nav ref={legend} className={css.legend} aria-label="Projecten in Stories">
+    {posts.length>1 && <nav ref={legend} className={css.legend} aria-label={'Projecten in '+storyTitle}>
       {posts.map(({key,renders},index)=><button key={key} title={renders[0].project} aria-current={index===i} onClick={()=>{
         const row=feed.current, article=row?.children[index]
         if(!row || !article)return
@@ -369,7 +369,7 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
   }
   async function removeVideo(){
     const versions=story.kind==='video'?' inclusief alle versies':''
-    if(!latest || hiding || !window.confirm('“'+story.title+'”'+versions+' voor iedereen uit Stories halen?\n\nDe andere renders blijven zichtbaar. De bestanden blijven in Dropbox.'))return
+    if(!latest || hiding || !window.confirm('“'+story.title+'”'+versions+' voor iedereen uit '+storyTitle+' halen?\n\nDe andere renders blijven zichtbaar. De bestanden blijven in Dropbox.'))return
     const key=videoKey(latest)
     setHiding(true);setActionError('')
     try{
@@ -438,8 +438,8 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
         </div>}
         {!active && story.kind==='video' && <button className={css.play} aria-label={'Afspelen: '+story.project} onClick={activate}><span>▶</span></button>}
         {admin && token && <button className={css.hideVideo} type="button" disabled={hiding}
-          aria-label={(story.kind==='video'?'Video':'Afbeelding')+' uit Stories halen: '+story.title}
-          title={story.kind==='video'?'Deze video en alle versies uit Stories halen':'Deze afbeelding uit Stories halen'} onClick={removeVideo}>×</button>}
+          aria-label={(story.kind==='video'?'Video':'Afbeelding')+' uit '+storyTitle+' halen: '+story.title}
+          title={(story.kind==='video'?'Deze video en alle versies':'Deze afbeelding')+' uit '+storyTitle+' halen'} onClick={removeVideo}>×</button>}
         {post.renders.length > 1 && <div className={css.clipButtons}>
           {[-1,1].map(delta=><button key={delta} type="button"
             aria-label={delta<0?'Vorige video':'Volgende video'} onClick={()=>moveClip(delta)}>
