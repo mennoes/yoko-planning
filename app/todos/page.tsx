@@ -148,10 +148,12 @@ function MemberAvatar({ memberId, size = 28 }: { memberId: string; size?: number
 const MoveTodoContext = createContext<(item: TodoItem, from: string, to: string) => void>(() => {})
 
 function TodoCard({
+  projectFolds,
   section, isMember, onUpdate, allProjects, doneProjectKeys,
   isFirstCard, isLastCard, onMoveCard,
   onDeleteSection, onDragStartCard, onDropOnCard, displayTitle, hideAvatar, compact,
 }: {
+  projectFolds?: ReturnType<typeof useCategories>
   section: Section
   isMember: boolean
   onUpdate: (s: Section, prev?: Section) => void
@@ -441,6 +443,8 @@ function TodoCard({
   const [editEmoji, setEditEmoji] = useState(false)
   const [emojiDraft, setEmojiDraft] = useState(section.emoji)
   const folds = useCategories('todo-card:'+section.id)
+  const headerFolds = projectFolds ?? folds
+  const headerKey = projectFolds ? 'upcoming' : 'items'
   const [headerHover, setHeaderHover] = useState(false)
   function commitTitle() {
     const next = titleDraft.trim() || section.title
@@ -486,11 +490,11 @@ function TodoCard({
       style={{ background: 'var(--bg-card)', borderRadius: 12, border: '1px solid var(--border)', outline: itemDropHover ? '2px solid var(--accent)' : undefined, overflow: 'hidden' }}>
       {/* Header */}
       <div
-        className={folds.header('items')}
+        className={headerFolds.header(headerKey)}
         onMouseEnter={() => setHeaderHover(true)}
         onMouseLeave={() => setHeaderHover(false)}
         style={{ padding: compact ? '8px 12px 7px' : '13px 16px 11px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: compact ? 7 : 9 }}>
-        {folds.button('items',displayTitle || section.title)}
+        {headerFolds.button(headerKey,displayTitle || section.title)}
         {/* Drag-handle voor section-reorder — verschijnt bij hover op
             de header zodat 't een rustige standaard-view blijft. */}
         {onDragStartCard && (
@@ -1060,6 +1064,7 @@ function TodoCommentModal({ todoId, todoText, onClose }: {
 // ─── Page ──────────────────────────────────────────────────────────────────────
 export default function TodosPage() {
   const folds = useCategories('todo-people')
+  const projectFolds = useCategories('todo-projects')
   const { pushUndo } = useUndo()
   const isMobile     = useIsMobile()
   const { profile: currentProfile } = useProfile()
@@ -1650,8 +1655,8 @@ export default function TodosPage() {
         {weekNav}
       </div>
       {syncError && <p role="alert">Wijzigingen zijn nog niet online opgeslagen. We proberen het opnieuw zodra verbinding mogelijk is.</p>}
-      <TodoTeamProjects weekOffset={weekOffset}>
-        {upcoming && <TodoCard key={upcoming.id} section={upcoming} isMember={false}
+      <TodoTeamProjects weekOffset={weekOffset} folds={projectFolds}>
+        {upcoming && <TodoCard projectFolds={projectFolds} key={upcoming.id} section={upcoming} isMember={false}
           onUpdate={updateSection} allProjects={allProjects} doneProjectKeys={doneProjectKeys}
           isFirstCard isLastCard onMoveCard={() => {}}
           onDeleteSection={() => deleteSection(upcoming.id)} />}

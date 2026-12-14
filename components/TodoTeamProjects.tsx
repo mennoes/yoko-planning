@@ -1,5 +1,5 @@
 'use client'
-import { useCategories } from '@/components/useCategories'
+import type { useCategories } from '@/components/useCategories'
 import dynamic from 'next/dynamic'
 import { useEffect, useState, type ReactNode, type CSSProperties } from 'react'
 import { UserAvatar } from './UserAvatar'
@@ -12,6 +12,12 @@ import styles from './TodoTeamProjects.module.css'
 
 const calendarDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' })
 const shortDate = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+function weekLabel([from, to]: [string, string]) {
+  const crossesYear = from.slice(0, 4) !== to.slice(0, 4)
+  return 'ma ' + shortDate.format(new Date(from)) + (crossesYear ? ' ' + from.slice(0, 4) : '')
+    + ' – vr ' + shortDate.format(new Date(to)) + ' ' + to.slice(0, 4)
+}
 
 function ProjectDate({ task, today, current }: {
   task: Pick<TeamProjectLists['current'][number], 'start' | 'end' | 'deadline'>
@@ -46,10 +52,11 @@ function byAgenda(rows: TeamProjectLists['current']) {
   return Array.from(groups)
 }
 
-export function TodoTeamProjects({ children, weekOffset }: { children?: ReactNode; weekOffset: number }) {
+export function TodoTeamProjects({ children, weekOffset, folds }: {
+  children?: ReactNode; weekOffset: number; folds: ReturnType<typeof useCategories>
+}) {
   const { allMembers } = useTeam()
   const [detail, setDetail] = useState<{ boardId: string; parentItemId: string; subitemId?: string } | null>(null)
-  const folds = useCategories('todo-projects')
   const [lists, setLists] = useState<TeamProjectLists | null>(null)
   useEffect(() => {
     let today = ''
@@ -67,19 +74,24 @@ export function TodoTeamProjects({ children, weekOffset }: { children?: ReactNod
   const phases = ['current', 'next'] as const
   const groups = { current: byAgenda(lists?.current ?? []), next: byAgenda(lists?.next ?? []) }
   const agendaIds = phases.flatMap(key => groups[key].map(([board]) => key + ':' + board))
-  const allIds = [...phases, ...agendaIds]
-  const expand = allIds.some(id => folds.closed(id))
+  const columns = children ? [...phases, 'upcoming'] : phases.slice()
+  const expand = columns.every(id => folds.closed(id))
   return <>
   <div className={styles.layout}>
   <section className={styles.overview} aria-label="Projecten van het team">
     {phases.map(key => {
       const current = key === 'current'
-      const heading = current ? (weekOffset ? 'Projecten die week' : 'Lopende projecten') : (weekOffset ? 'Start week erna' : 'Start volgende week')
+      const heading = current ? 'Lopende projecten' : weekOffset === 0 ? 'Start volgende week'
+        : weekOffset === -1 ? 'Start deze week' : 'Start in de week erna'
+      const dates = lists && weekLabel(lists.periods[key])
       const rows = lists?.[key]
       return <section key={key} className={styles.group} data-phase={key}>
-        <h2 className={folds.header(key)}>{folds.button(key,heading,heading)} {rows && <small>{rows.length}</small>}
-          {current && agendaIds.length > 0 && <button type="button" className={styles.toggleAll}
-            title="Alle agenda’s in beide projectlijsten" onClick={() => folds.setMany(expand ? allIds : agendaIds, !expand)}>
+        <h2 className={folds.header(key)}>{folds.button(key, heading, <span>
+            {heading} {rows && <small>{rows.length}</small>}
+            <span className={styles.period}>{dates}</span>
+          </span>)}
+          {current && <button type="button" className={styles.toggleAll}
+            title="Alle projectkolommen" onClick={() => folds.setMany(expand ? [...columns, ...agendaIds] : columns, !expand)}>
             {expand ? 'Alles uitklappen' : 'Alles inklappen'}
           </button>}
         </h2>

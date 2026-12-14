@@ -64,7 +64,7 @@ test('één week-bucket van deze week heeft geen label nodig', () => {
 })
 
 test('de weekkiezer boven de projecten bedient ook alle persoonlijke lijsten', () => {
-  const overview = page.indexOf('<TodoTeamProjects weekOffset={weekOffset}>')
+  const overview = page.indexOf('<TodoTeamProjects weekOffset={weekOffset} folds={projectFolds}>')
   assert.ok(overview > 0)
   assert.equal(page.slice(0, overview).match(/\{weekNav\}/g)?.length, 1)
   assert.doesNotMatch(page.slice(overview), /\{weekNav\}/)

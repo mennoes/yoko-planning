@@ -187,9 +187,11 @@ export function MemberWeeklyTodos({
               if (dayRows.length === 0) return null
               const dayTotal = Math.round(dayRows.reduce((sum, row) => sum + row.hours, 0) * 10) / 10
               const past = weekOffset === 0 && day < currentDay
+              const date = new Date(week)
+              date.setDate(date.getDate() + day)
               return <div key={label} style={{ opacity: past ? 0.5 : 1 }}>
                 <div style={{ fontSize: compact ? 10.5 : 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: compact ? 4 : 6, display: 'flex', justifyContent: 'space-between' }}>
-                  <span>{label}{past ? ' · geweest' : ''}</span><span>{dayTotal}u</span>
+                  <span>{label}{weekOffset !== 0 && ' ' + date.toLocaleDateString('nl-NL', {day:'numeric', month:'short'})}{past ? ' · geweest' : ''}</span><span>{dayTotal}u</span>
                 </div>
                 <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
                   {dayRows.map(row => {

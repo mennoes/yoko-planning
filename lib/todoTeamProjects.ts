@@ -9,7 +9,7 @@ type Task = { status: string; id: string; name: string; owners: string[]; deadli
 export type TeamProjectRow = Task & { board: string; agenda: string; color: string; tasks: Task[]; firstDeadline: string | null }
 const assigned = (ids: string[] = []) => ids.filter(id => id && id !== 'unassigned')
 const active = (task: {status?: string}) => /^working on|^bezig$/i.test(task.status ?? '')
-export type TeamProjectLists = { today: string; current: TeamProjectRow[]; next: TeamProjectRow[] }
+export type TeamProjectLists = { periods: Record<'current' | 'next', [string, string]>; today: string; current: TeamProjectRow[]; next: TeamProjectRow[] }
 
 const ideaSections = new Set(['ideeen', 'socials', 'sales', 'lange termijn', 'kansen', 'sales en lange termijn', 'sales en kansen'])
 export function isIdeaTodoSection(section: { id: string; title: string }) {
@@ -18,7 +18,6 @@ export function isIdeaTodoSection(section: { id: string; title: string }) {
 }
 
 export function teamProjectLists(boards: { id: string; name: string; groups: BoardGroup[] }[], today: string, overrides: Record<string, WorkloadCategory>, weekOffset = 0): TeamProjectLists {
-  const lists: TeamProjectLists = { today, current: [], next: [] }
   const day = new Date(today + 'T12:00:00Z')
   day.setUTCDate(day.getUTCDate() + 1 - (day.getUTCDay() || 7) + weekOffset * 7)
   const dateAt = (offset: number) => {
@@ -30,6 +29,10 @@ export function teamProjectLists(boards: { id: string; name: string; groups: Boa
   const selectedEnd = dateAt(4)
   const monday = dateAt(7)
   const nextEnd = dateAt(11)
+  const lists: TeamProjectLists = {
+    today, current: [], next: [],
+    periods: { current: [selected, selectedEnd], next: [monday, nextEnd] },
+  }
   for (const board of boards) for (const group of board.groups) {
     if (isDoneGroupName(group.name) || /^(afgerond|archief|meetings?)\b/i.test(group.name.trim()) || isVrijGroup(group.name)) continue
     for (const item of group.items) {

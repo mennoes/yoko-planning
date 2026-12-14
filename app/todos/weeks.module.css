@@ -24,13 +24,14 @@
 .nav > button { padding: 0 10px; background: var(--bg-card); }
 .nav > button[aria-label] { font-size: 21px; flex: none; width: 34px; }
 .strip button { box-sizing: border-box; flex: 0 0 calc((100% - 8px) / 3); padding: 0 6px; scroll-snap-align: start; }
-.strip button[aria-current] { font-size: 15px; white-space: normal; height: 44px; color: var(--text-primary); }
+.strip button[aria-pressed=true] { font-size: 15px; white-space: normal; height: 44px; color: var(--text-primary); }
+.strip button[aria-current] { white-space: normal; }
 .strip span { margin-right: 7px; color: var(--text-muted); font-size: 12px; }
 .nav button:hover { background: var(--bg-hover); color: var(--text-primary); }
 .strip button[aria-pressed=true] {
   color: var(--text-primary); background: var(--accent-light); box-shadow: inset 0 -2px var(--accent);
 }
-.strip button[aria-current] span, .strip button[aria-pressed=true] span { color: var(--accent); }
+.strip button[aria-pressed=true] span { color: var(--accent); }
 @container weeks (width < 744px) {
   .strip button { flex-basis: calc((100% - 4px) / 2); }
 }
@@ -39,7 +40,7 @@
 }
 @media (max-width: 520px) {
   .strip button { padding: 0 8px; font-size: 12px; }
-  .strip button[aria-current] { font-size: 14px; white-space: normal; max-width: 100%; }
+  .strip button[aria-pressed=true], .strip button[aria-current] { font-size: 14px; white-space: normal; max-width: 100%; }
   .nav > button { padding: 0 5px; font-size: 12px; }
   .nav > button[aria-label] { width: 26px; }
 }
