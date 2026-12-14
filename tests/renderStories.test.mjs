@@ -74,9 +74,21 @@ test('herkent een uniek project boven Build maar niet alleen een klant of een du
 test('een goedgekeurde losse export krijgt geen fictieve agendakoppeling',()=>{
   const [story]=exports.exportStories([{...file,standalone:true}],[])
   assert.equal(story.standalone,true)
-  assert.equal(story.project,'v01')
+  assert.equal(story.project,'Documentaire: Marineland')
   assert.equal(story.fileId,file.id)
   assert.equal(story.kind,'video')
+})
+test('stockvarianten binnen een project: renderdatum eerst, andere asset blijft apart',()=>{
+  const files=['-','- 2','-2','-3'].map((suffix,i)=>{
+    const name='Squad_Of_Police_fhd_2390108'+suffix+'.mp4'
+    return {...file,id:String(i),standalone:true,name,path_display:'/PinkFloyd/02_Animals/03 Exports/From Monoliet/'+name,renderedAt:'2026-12-10T10:0'+[0,1,3,2][i]+':00Z'}
+  })
+  const {posts,versions}=exports.storyCarousel(exports.exportStories(files,[]),{},Date.parse(file.server_modified))
+  assert.equal(posts.length,1)
+  assert.equal(posts[0].renders.length,1)
+  assert.equal(posts[0].renders[0].project,'Pink Floyd: Animals')
+  assert.deepEqual(Array.from([...versions.values()][0],r=>r.key),['2','3','1','0'])
+  assert.notEqual(exports.renderFamily(files[0].name),exports.renderFamily('Squad_Of_Police_fhd_2390109-.mp4'))
 })
 test('nieuwste revisie bepaalt de projectvolgorde en staat bovenaan de versies',()=>{
   const newest={...file,name:'v2.mp4',server_modified:'2026-12-12T10:00:00Z'}

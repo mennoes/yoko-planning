@@ -3,7 +3,7 @@ import { supabaseAdmin } from './supabaseAdmin'
 import { readMovieDate } from './renderDate'
 import { nextStoryRefresh } from './storySchedule'
 import { folderVersions, recentExports, latestCursor, changesSince, type DropboxChange } from './dropboxStoriesClient'
-import { storyLifetime, exportStories, storyCarousel, videoKey, type ExportFile, type StudioProject } from './renderStories'
+import { storyLifetime, exportStories, projectFolder, storyCarousel, videoKey, type ExportFile, type StudioProject } from './renderStories'
 
 const bucket = 'studio-stories-private'
 const filename = 'connection.bin'
@@ -347,13 +347,21 @@ async function classified(c:Connection){
     if(target)links.set(show,target)
   }
   const ids=new Map(links.size?projects.map(p=>[projectHash(projectId(p)),projectId(p)] as const):[])
+  const normalize=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'')
+  const titles=new Map<string,string|null>()
+  for(const p of projects){
+    const title=normalize(p.project)
+    titles.set(title,titles.has(title)?null:projectId(p))
+  }
   const rows=unmatched.filter(f=>!seen.has(marker(c,f,'skip'))).map(file=>{
     const show=marker(c,file,'show')
     const target=links.get(show)
     const seriesTitle=approvedSeries(file)
-    const exact=seriesTitle?projects.filter(p=>p.project.trim().toLowerCase()===seriesTitle.toLowerCase()):[]
-    const matchedProject=target?ids.get(target):exact.length===1?projectId(exact[0]):undefined
     const shared=!!seriesTitle || seen.has(show) || !!target
+    // A folder title can organize an approved clip, never authorize a new one.
+    const folder=projectFolder(file.path_display)
+    const title=seriesTitle || (folder?.specific?folder.title:undefined)
+    const matchedProject=target?ids.get(target):shared && title?titles.get(normalize(title)) ?? undefined:undefined
     return {file,shared,matchedProject,seriesTitle,loose:target==='loose'}
   })
   return {matched,rows}

@@ -311,6 +311,8 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
   const storyKey = story?.key
   const menuOpen = !!storyKey && menu===storyKey
   const family = story ? renderFamily(story.title) : null
+  const numbered=family?.startsWith('asset:')
+  const label=(r:RenderStory)=>numbered ? (options.length>1?'v'+(options.length-options.indexOf(r)):'Render') : shortRenderLabel(r.title)
   const source = files.find(f=>f.id===story?.fileId) ?? older.find(f=>f.id===story?.fileId)
   useEffect(()=>{
     if (!menuOpen) return
@@ -404,13 +406,13 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
             if(e.key==='Escape'){setMenu('');picker.current?.querySelector('button')?.focus()}
           }} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setMenu('')}}>
             <button className={css.file} title={story.title} aria-label={'Versies: '+story.title} aria-expanded={menuOpen}
-              onClick={()=>{setLookup('');setMenu(menuOpen?'':story.key)}}>{shortRenderLabel(story.title)}</button>
+              onClick={()=>{setLookup('');setMenu(menuOpen?'':story.key)}}>{label(story)}</button>
             {menuOpen && <div className={css.versions} role="group" aria-label="Versies en renders">
               <small>{story.standalone?'Losse export':getBoardConfig(story.board)?.name || story.board}
                 {story.attached>0 && (!id || source?.renderedAt) && ' · '+(id?'Export':'Gekoppeld')+' '+new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})}</small>
-              {options.map(r=><button key={r.key} aria-current={r===story} onClick={()=>{
+              {options.map(r=><button key={r.key} title={r.title} aria-current={r===story} onClick={()=>{
                 setMenu('');selectClip(latest.key);setVersion(r===latest?'':r.key);picker.current?.querySelector('button')?.focus()
-              }}>{r===story?'✓ ':''}{r.title}</button>)}
+              }}>{r===story?'✓ ':''}{numbered?label(r)+' · '+new Date(r.attached).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):r.title}</button>)}
               {lookup && <small>{lookup}</small>}
               <a href={story.link} target="_blank" rel="noreferrer">Open in Dropbox ↗</a>
             </div>}

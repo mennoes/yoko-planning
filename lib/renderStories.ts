@@ -27,6 +27,9 @@ export function shortRenderLabel(filename: string) {
 }
 export function renderFamily(name:string) {
   const stem=name.replace(/\.[a-z0-9]+$/i,'')
+  // Numbered copies of the same stock asset, not separate shots or episodes.
+  const asset=stem.match(/^(.+[_ -]\d{6,})(?:-\s*\d{0,3}|\s+\(\d+\))?$/)
+  if(asset)return 'asset:'+asset[1].toLowerCase()
   return versionPattern.test(stem) ? stem.replace(versionPattern,' ').toLowerCase().replace(/[\s._-]+/g,' ').trim() : null
 }
 export type StudioProject = { status?: string; board: string; itemId: string; project: string; owners: string[]; done: boolean; start?: string | null; end?: string | null }
@@ -47,8 +50,7 @@ export function latestExports(files:ExportFile[]){
 
 // A presentation key only, not a permission or a playback credential.
 // Avoid putting filenames, paths or private links in storage object names.
-export function videoKey(s:RenderStory){
-  const family=renderFamily(s.title)
+export function videoKey(s:RenderStory,family=renderFamily(s.title)){
   const folder=s.fileId?s.link.slice(0,s.link.lastIndexOf('/')):s.subId
   const identity=JSON.stringify([s.board,s.standalone?null:s.itemId,s.kind,folder,
     family===null || s.kind!=='video'?s.key:family])
@@ -66,7 +68,8 @@ export function storyCarousel(stories:RenderStory[],hidden:Record<string,number>
   for(const s of stories){
     if(/\.mov$/i.test(s.title))continue
     const id=videoKey(s)
-    if(s.attached<=Math.max(hidden[id]??0,0) || s.attached<now-storyLifetime)continue
+    const oldKey=renderFamily(s.title)?.startsWith('asset:')?videoKey({...s,board:'studio-exports',standalone:true},null):id
+    if(s.attached<=Math.max(hidden[id]??0,hidden[oldKey]??0,0) || s.attached<now-storyLifetime)continue
     const group=versions.get(id)??[]
     if(!group.some(v=>v.key===s.key))group.push(s)
     versions.set(id,group)
@@ -104,6 +107,18 @@ const episode = /^s\d+e\d+$/
 const series = new Set(['uvnl','uvvl','heyu'])
 const generic = new Set('animatie animaties animation graphics ontwerp productie project projecten video videos casevideos edit versie final output export exports render renders voor van met een het the and studio'.split(' '))
 
+export function projectFolder(path:string){
+  const parts=path.split('/').filter(Boolean)
+  const boundary=parts.findIndex(p=>/^(?:\d+[\s._-]*)?(?:exports?|renders?|outputs?)$/i.test(p))
+  if(boundary<1)return
+  const folders=parts.slice(0,boundary)
+  const clean=(s:string)=>s.replace(/^\d{1,3}[\s._-]+/,'').replace(/_+/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2').trim()
+  while(folders.length>1 && /^(build|productie|production|post[ -]?production|montage|edit)$/i.test(clean(folders.at(-1)!)))folders.pop()
+  const names=folders.map(clean).filter(n=>n && !/^(projecten|projects|klanten|clients|done)$/i.test(n))
+  const title=[...new Set([names[0],names.at(-1)].filter(Boolean))].join(': ')
+  return title?{title,id:folders.join('/').toLowerCase(),specific:names.length>1}:undefined
+}
+
 export function exportStories(files: ExportFile[], projects: StudioProject[]): RenderStory[] {
   const index = projects.map(p => {
     const terms=words(p.project)
@@ -122,8 +137,9 @@ export function exportStories(files: ExportFile[], projects: StudioProject[]): R
           widescreen:widescreen(file.path_display,file.dimensions),attached:Date.parse(file.renderedAt ?? file.server_modified),link:dropboxPath(file.path_display)})
         continue
       }
-      result.push({board:'studio-exports',itemId:file.seriesTitle ? 'series:'+file.seriesTitle : file.id,
-        project:file.seriesTitle || file.name.replace(/\.[^.]+$/,''),
+      const folder=projectFolder(file.path_display)
+      result.push({board:'studio-exports',itemId:file.seriesTitle ? 'series:'+file.seriesTitle : folder?'folder:'+folder.id:file.id,
+        project:file.seriesTitle || folder?.title || file.name.replace(/\.[^.]+$/,''),
         standalone:true,owners:[],done:false,key:file.id,fileId:file.id,title:file.name,kind,preview:'',
         attached:Date.parse(file.renderedAt ?? file.server_modified),link:dropboxPath(file.path_display)})
       continue
