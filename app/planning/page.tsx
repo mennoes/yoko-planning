@@ -1141,7 +1141,7 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
         onMouseEnter={() => setHoverBar(true)}
         onMouseLeave={() => setHoverBar(false)}
         style={{ position: 'absolute', top: barTop, left: g.left + 2, width: g.width, height: barH,
-          background: ownTrack ? `color-mix(in srgb, ${color} 16%, var(--bg-card))` : multiOwnerGradient ?? color, borderRadius: 4, display: 'flex', alignItems: 'center',
+          background: ownTrack ? `color-mix(in srgb, ${color} 40%, var(--bg-card))` : multiOwnerGradient ?? color, borderRadius: 4, display: 'flex', alignItems: 'center',
           overflow: 'hidden', fontSize: small ? 9.5 : 10.5, fontWeight: 650, color: ink,
           cursor: ghost ? 'grabbing' : 'grab', userSelect: 'none',
           pointerEvents: 'auto',
