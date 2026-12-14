@@ -257,7 +257,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         buffer={warm && preparedFor===currentPost && (index===i || index===i+1)} />)}
     </div>
     {posts.length>1 && <nav ref={legend} className={css.legend} aria-label="Projecten in Stories">
-      {posts.map(({key,renders},index)=><button key={key} aria-current={index===i} onClick={()=>{
+      {posts.map(({key,renders},index)=><button key={key} title={renders[0].project} aria-current={index===i} onClick={()=>{
         const row=feed.current, article=row?.children[index]
         if(!row || !article)return
         row.scrollTop+=article.getBoundingClientRect().top-row.getBoundingClientRect().top
