@@ -24,11 +24,9 @@ test('de algemene rij telt zijn eigen kolommen en blijft op één regel', () => 
   assert.match(page, /overflowX: 'auto' as const/)
 })
 
-test('de losse +-kolom is weg; de knop bovenaan blijft', () => {
-  assert.doesNotMatch(page, /Persistente '\+ sectie'-knop/)
-  // Nog twee keer: de knop in de desktopkop en het item in het mobiele
-  // ⋯-menu. De dashed kolom aan het eind van de rij is weg.
-  assert.equal((page.match(/\+ Nieuwe sectie/g) ?? []).length, 2)
+test('één compacte kop zonder icoon of sectiebeheer', () => {
+  assert.doesNotMatch(page, /IconCheckList|Nieuwe sectie|addSection|editOrder|data-todos-page-menu/)
+  assert.match(page, /weeks.header[\s\S]*?!isMobile && <h1>To do&apos;s<\/h1>[\s\S]*?\{weekNav\}/)
 })
 
 test('kaarten naast elkaar krijgen een compacte kop', () => {
@@ -39,17 +37,11 @@ test('kaarten naast elkaar krijgen een compacte kop', () => {
   assert.match(page, /<TodoCard key=\{s\.id\} section=\{s\} isMember=\{false\} onUpdate=\{updateSection\} compact/)
 })
 
-test('mobiel: geen paginatitel, knoppen in een menu', () => {
-  // De app-navigatie zegt al waar je bent; titel + losse knoppen kostten
-  // een kwart scherm. Alleen de weeknavigatie blijft in beeld.
-  assert.match(page, /\{isMobile \? \(/)
-  assert.match(page, /aria-label="Meer opties"/)
-  assert.match(page, /\{editOrder \? 'Klaar met sorteren' : 'Volgorde aanpassen'\}/)
-  assert.match(page, /data-todos-page-menu/)
-  // Sluiten via een document-listener: een overlay-div viel onder de
-  // kaarten door een stacking context verderop in de pagina.
-  assert.match(page, /document\.addEventListener\('pointerdown', close, true\)/)
-  assert.match(page, /window\.addEventListener\('scroll', close, true\)/)
+test('de weekbalk blijft scrolbaar met maximaal drie weken in beeld', () => {
+  const css = source('../app/todos/weeks.module.css')
+  assert.ok(css.includes('overflow-x: auto'))
+  assert.ok(css.includes('calc((100% - 8px) / 3)'))
+  assert.ok(css.includes('flex-basis: 100%'))
 })
 
 test('mobiel: dezelfde herhaling weg als naast elkaar', () => {
@@ -74,7 +66,7 @@ test('één week-bucket van deze week heeft geen label nodig', () => {
 test('de weekkiezer boven de projecten bedient ook alle persoonlijke lijsten', () => {
   const overview = page.indexOf('<TodoTeamProjects weekOffset={weekOffset}>')
   assert.ok(overview > 0)
-  assert.equal(page.slice(0, overview).match(/\{weekNav\}/g)?.length, 2)
+  assert.equal(page.slice(0, overview).match(/\{weekNav\}/g)?.length, 1)
   assert.doesNotMatch(page.slice(overview), /\{weekNav\}/)
   assert.match(page, /personalBase\.length > 0 && \([\s\S]{0,400}?\{teamGroupPicker\}/)
 })

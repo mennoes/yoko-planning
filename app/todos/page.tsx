@@ -18,7 +18,7 @@ import { useUndo } from '@/components/UndoContext'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { isTeamMetadataId } from '@/lib/teamMemberIdentity'
 import { currentMemberFirst } from '@/lib/currentMemberFirst'
-import { IconCheckList, IconComment } from '@/components/Icon'
+import { IconComment } from '@/components/Icon'
 import { MemberWeeklyTodos } from '@/components/MemberWeeklyTodos'
 import { TodoTeamProjects } from '@/components/TodoTeamProjects'
 import { isIdeaTodoSection } from '@/lib/todoTeamProjects'
@@ -144,26 +144,12 @@ function MemberAvatar({ memberId, size = 28 }: { memberId: string; size?: number
   )
 }
 
-// ─── Reorder arrow button style ───────────────────────────────────────────────
-function reorderArrowBtn(disabled: boolean): React.CSSProperties {
-  return {
-    background: 'var(--bg-hover)', border: '1px solid var(--border)',
-    color: disabled ? 'var(--text-muted)' : 'var(--text-primary)',
-    cursor: disabled ? 'not-allowed' : 'pointer',
-    fontSize: 12, fontWeight: 700, lineHeight: 1,
-    padding: '4px 9px', borderRadius: 5, flexShrink: 0,
-    opacity: disabled ? 0.4 : 1,
-    minHeight: 28, minWidth: 28,
-    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  }
-}
-
 // ─── Todo card ─────────────────────────────────────────────────────────────────
 const MoveTodoContext = createContext<(item: TodoItem, from: string, to: string) => void>(() => {})
 
 function TodoCard({
   section, isMember, onUpdate, allProjects, doneProjectKeys,
-  editOrder, isFirstCard, isLastCard, onMoveCard,
+  isFirstCard, isLastCard, onMoveCard,
   onDeleteSection, onDragStartCard, onDropOnCard, displayTitle, hideAvatar, compact,
 }: {
   section: Section
@@ -171,7 +157,6 @@ function TodoCard({
   onUpdate: (s: Section, prev?: Section) => void
   allProjects: ProjectLink[]
   doneProjectKeys: Set<string>
-  editOrder: boolean
   isFirstCard: boolean
   isLastCard: boolean
   onMoveCard: (dir: -1 | 1) => void
@@ -236,17 +221,7 @@ function TodoCard({
     }
   }, [isSearchMode])
 
-  function moveItem(idx: number, dir: -1 | 1) {
-    const next = idx + dir
-    if (next < 0 || next >= section.items.length) return
-    const items = [...section.items]
-    items[idx] = items[next]; items[next] = section.items[idx]
-    onUpdate({ ...section, items })
-  }
-  // Splice-based reorder voor drag-and-drop — verplaats item van fromIdx
-  // naar toIdx, alle items ertussen schuiven netjes op. Geen swap zoals
-  // bij de up/down-knoppen, dus je kunt een item meerdere posities ineens
-  // verschuiven.
+  // Behoud slepen binnen de lijst zonder aparte sorteermodus.
   function moveItemTo(fromIdx: number, toIdx: number) {
     if (fromIdx === toIdx) return
     if (fromIdx < 0 || fromIdx >= section.items.length) return
@@ -578,19 +553,19 @@ function TodoCard({
         </h2>
         {/* Verplaats-knoppen + delete: alleen bij hover op de header
             zodat 'r geen UI-ruis is in de standaard-view. */}
-        {!editOrder && !isFirstCard && headerHover && (
+        {!isFirstCard && headerHover && (
           <button onClick={() => onMoveCard(-1)} title="Verplaats naar links"
             style={{ background: 'none', border: 'none', cursor: 'pointer',
               color: 'var(--text-secondary)',
               fontSize: 14, lineHeight: 1, padding: '4px 6px', borderRadius: 4, flexShrink: 0 }}>◀</button>
         )}
-        {!editOrder && !isLastCard && headerHover && (
+        {!isLastCard && headerHover && (
           <button onClick={() => onMoveCard(1)} title="Verplaats naar rechts"
             style={{ background: 'none', border: 'none', cursor: 'pointer',
               color: 'var(--text-secondary)',
               fontSize: 14, lineHeight: 1, padding: '4px 6px', borderRadius: 4, flexShrink: 0 }}>▶</button>
         )}
-        {onDeleteSection && !editOrder && headerHover && (
+        {onDeleteSection && headerHover && (
           <button onClick={() => {
             if (confirm(`Sectie '${section.title}' verwijderen (incl. ${section.items.length} items)?`)) onDeleteSection()
           }} title="Sectie verwijderen"
@@ -598,14 +573,7 @@ function TodoCard({
               color: '#e2445c',
               fontSize: 17, lineHeight: 1, padding: '2px 6px', borderRadius: 4, flexShrink: 0 }}>×</button>
         )}
-        {editOrder ? (
-          <>
-            <button onClick={() => onMoveCard(-1)} disabled={isFirstCard} title="Omhoog"
-              style={reorderArrowBtn(isFirstCard)}>↑</button>
-            <button onClick={() => onMoveCard(1)} disabled={isLastCard} title="Omlaag"
-              style={reorderArrowBtn(isLastCard)}>↓</button>
-          </>
-        ) : open.length > 0 && headerHover && (
+        {open.length > 0 && headerHover && (
           <span style={{ fontSize: 11, color: 'var(--text-muted)', background: 'var(--bg-hover)', borderRadius: 10, padding: '1px 7px' }}>{open.length}</span>
         )}
       </div>
@@ -639,16 +607,10 @@ function TodoCard({
                 <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
                   {bucket.items.map(item => {
                     const itemIdx = section.items.findIndex(i => i.id === item.id)
-                    const openIdx = open.findIndex(i => i.id === item.id)
                     return (
                       <TodoRow key={item.id} item={item} memberId={section.id} isMember={isMember}
                         editing={editId === item.id} editTxt={editTxt}
-                        editOrder={editOrder}
                         compact
-                        isFirstItem={openIdx === 0}
-                        isLastItem={openIdx === open.length - 1}
-                        onMoveUp={() => moveItem(itemIdx, -1)}
-                        onMoveDown={() => moveItem(itemIdx, 1)}
                         onToggle={() => toggle(item.id)}
                         onRemove={() => remove(item.id)}
                         onEditStart={() => { setEditId(item.id); setEditTxt(item.text) }}
@@ -673,15 +635,9 @@ function TodoCard({
           )
         }) : open.map(item => {
           const itemIdx = section.items.findIndex(i => i.id === item.id)
-          const openIdx = open.findIndex(i => i.id === item.id)
           return (
             <TodoRow key={item.id} item={item} memberId={section.id} isMember={isMember}
               editing={editId === item.id} editTxt={editTxt}
-              editOrder={editOrder}
-              isFirstItem={openIdx === 0}
-              isLastItem={openIdx === open.length - 1}
-              onMoveUp={() => moveItem(itemIdx, -1)}
-              onMoveDown={() => moveItem(itemIdx, 1)}
               onToggle={() => toggle(item.id)}
               onRemove={() => remove(item.id)}
               onEditStart={() => { setEditId(item.id); setEditTxt(item.text) }}
@@ -713,8 +669,6 @@ function TodoCard({
               <TodoRow key={item.id} item={item} memberId={section.id} isMember={isMember}
                 editing={false} editTxt=""
                 dragIdx={section.items.findIndex(i => i.id === item.id)} onDragStart={() => {}}
-                editOrder={false} isFirstItem={true} isLastItem={true}
-                onMoveUp={() => {}} onMoveDown={() => {}}
                 onToggle={() => toggle(item.id)} onRemove={() => remove(item.id)}
                 onEditStart={() => {}} onEditChange={() => {}} onEditSave={() => {}} onEditCancel={() => {}}
               />
@@ -791,13 +745,9 @@ const weekHeaderStyle: React.CSSProperties = {
   userSelect: 'none',
 }
 
-function TodoRow({ item, isMember, memberId, editing, editTxt, editOrder, isFirstItem, isLastItem, onMoveUp, onMoveDown, onToggle, onRemove, onEditStart, onEditChange, onEditSave, onEditCancel, dragIdx, onDragStart, onDropOnIdx, onDragEnd, compact }: {
+function TodoRow({ item, isMember, memberId, editing, editTxt, onToggle, onRemove, onEditStart, onEditChange, onEditSave, onEditCancel, dragIdx, onDragStart, onDropOnIdx, onDragEnd, compact }: {
   item: TodoItem; isMember: boolean; memberId: string
   editing: boolean; editTxt: string
-  editOrder: boolean
-  isFirstItem: boolean
-  isLastItem: boolean
-  onMoveUp: () => void; onMoveDown: () => void
   onToggle: () => void; onRemove: () => void
   onEditStart: () => void; onEditChange: (v: string) => void; onEditSave: () => void; onEditCancel: () => void
   // Drag-and-drop reorder (optioneel — alleen open items binnen één
@@ -820,7 +770,7 @@ function TodoRow({ item, isMember, memberId, editing, editTxt, editOrder, isFirs
   // Drag-reorder werkt in álle secties (algemeen én persoonlijk). De
   // isMember-gate was te beperkend — gebruikers wilden ook in Ideeën,
   // Komend en eigen categorieën items kunnen schuiven.
-  const draggable = !editing && !editOrder && typeof dragIdx === 'number' && !!onDragStart
+  const draggable = !editing && typeof dragIdx === 'number' && !!onDragStart
 
   // Comment count badge — refreshes when the threads change.
   const [commentCount, setCommentCount] = useState(0)
@@ -908,10 +858,10 @@ function TodoRow({ item, isMember, memberId, editing, editTxt, editOrder, isFirs
             style={{ width: '100%', background: 'var(--bg-hover)', border: '1px solid var(--accent)', borderRadius: 4, padding: '2px 6px', color: 'var(--text-primary)', fontSize: 16, outline: 'none' }} />
         ) : (
           <span
-            onClick={editOrder ? undefined : onEditStart}
-            onDoubleClick={editOrder ? undefined : onEditStart}
-            title={editOrder ? undefined : 'Klik om te bewerken'}
-            style={{ fontSize: 16, color: item.done ? 'var(--text-muted)' : 'var(--text-secondary)', textDecoration: item.done ? 'line-through' : 'none', cursor: editOrder ? 'default' : 'text', lineHeight: 1.25, flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+            onClick={onEditStart}
+            onDoubleClick={onEditStart}
+            title={'Klik om te bewerken'}
+            style={{ fontSize: 16, color: item.done ? 'var(--text-muted)' : 'var(--text-secondary)', textDecoration: item.done ? 'line-through' : 'none', cursor: 'text', lineHeight: 1.25, flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
             {(() => {
               const lines = (item.text ?? '').split('\n')
               const main = lines[0] ?? ''
@@ -942,7 +892,6 @@ function TodoRow({ item, isMember, memberId, editing, editTxt, editOrder, isFirs
           </Link>
         )}
       </div>
-      {!editOrder && (
         <button onClick={() => setShowComments(true)}
           title={commentCount > 0 ? `${commentCount} opmerking${commentCount === 1 ? '' : 'en'}` : 'Plaats opmerking'}
           style={commentCount > 0 ? {
@@ -965,13 +914,6 @@ function TodoRow({ item, isMember, memberId, editing, editTxt, editOrder, isFirs
           <IconComment size={commentCount > 0 ? 14 : 16} strokeWidth={1.7} />
           {commentCount > 0 && <span style={{ minWidth: 8, textAlign: 'center' }}>{commentCount}</span>}
         </button>
-      )}
-      {editOrder ? (
-        <>
-          <button onClick={onMoveUp} disabled={isFirstItem} title="Omhoog" style={reorderArrowBtn(isFirstItem)}>↑</button>
-          <button onClick={onMoveDown} disabled={isLastItem} title="Omlaag" style={reorderArrowBtn(isLastItem)}>↓</button>
-        </>
-      ) : (
         <button className="del-btn" onClick={onRemove}
           aria-label="Verwijder"
           style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer',
@@ -979,7 +921,6 @@ function TodoRow({ item, isMember, memberId, editing, editTxt, editOrder, isFirs
             opacity: 0.5, flexShrink: 0,
             minWidth: 28, minHeight: 28,
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
-      )}
       {showComments && <TodoCommentModal todoId={item.id} todoText={item.text} onClose={() => setShowComments(false)} />}
     </li>
   )
@@ -1139,26 +1080,7 @@ export default function TodosPage() {
     window.addEventListener('yoko-todos-sync', handler)
     return () => window.removeEventListener('yoko-todos-sync', handler)
   }, [])
-  const [editOrder, setEditOrder] = useState(false)
   const [memberVisibility, setMemberVisibility] = useState<Record<string, boolean>>({})
-  // Mobiel: paginatitel en knoppen vreten verticale ruimte. Alles wat
-  // geen weeknavigatie is, verhuist naar dit menu.
-  const [pageMenuOpen, setPageMenuOpen] = useState(false)
-  useEffect(() => {
-    if (!pageMenuOpen) return
-    // Eén tik of scroll buiten het menu sluit 'm weer.
-    const close = (event: Event) => {
-      const target = event.target as HTMLElement | null
-      if (target?.closest('[data-todos-page-menu]')) return
-      setPageMenuOpen(false)
-    }
-    document.addEventListener('pointerdown', close, true)
-    window.addEventListener('scroll', close, true)
-    return () => {
-      document.removeEventListener('pointerdown', close, true)
-      window.removeEventListener('scroll', close, true)
-    }
-  }, [pageMenuOpen])
   const [selectedTeamGroupIds, setSelectedTeamGroupIds] = useState<string[]>([])
   const [groupFilterReady, setGroupFilterReady] = useState(false)
   const groupFilterChosen = useRef(false)
@@ -1450,20 +1372,6 @@ export default function TodosPage() {
     saveSections(next)
   }
 
-  function addSection() {
-    const title = prompt('Naam van de nieuwe sectie?')?.trim()
-    if (!title) return
-    const id = `cat_${Date.now().toString(36)}`
-    const fresh: Section = { id, title, emoji: '📋', items: [] }
-    // Plaats 'm tussen general en personal — net na de laatste niet-member
-    // sectie zodat-ie meteen bovenaan staat in 't 'algemeen' blok.
-    const lastGeneralIdx = sections.map((s, i) => memberIdSet().has(s.id) ? -1 : i).reduce((m, i) => i > m ? i : m, -1)
-    const insertAt = lastGeneralIdx + 1
-    const next = [...sections.slice(0, insertAt), fresh, ...sections.slice(insertAt)]
-    setSections(next)
-    saveSections(next)
-  }
-
   function deleteSection(id: string) {
     if (memberIdSet().has(id)) return  // hard-coded seed-leden beschermen
     const next = sections.filter(s => s.id !== id)
@@ -1737,68 +1645,15 @@ export default function TodosPage() {
   return (
     <MoveTodoContext.Provider value={moveTodo}>
     <div style={{ maxWidth: 1900, padding: isMobile ? '60px 16px 60px' : '44px 36px 80px' }}>
-      {/* Mobiel: geen paginakop. Het menu zegt al waar je bent, en de
-          titel + losse knoppen kostten een kwart scherm. Alleen de
-          weeknavigatie blijft staan; de rest zit achter '…'. */}
-      {isMobile ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 14 }}>
-          {weekNav}
-          <div data-todos-page-menu style={{ position: 'relative', flexShrink: 0 }}>
-            <button onClick={() => setPageMenuOpen(open => !open)} aria-label="Meer opties" aria-expanded={pageMenuOpen}
-              style={{ width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border-light)', background: editOrder ? 'var(--accent)' : 'var(--bg-card)', color: editOrder ? '#fff' : 'var(--text-primary)', cursor: 'pointer', fontSize: 17, lineHeight: 1 }}>⋯</button>
-            {pageMenuOpen && (
-              <>
-                {/* Een los overlay-div bleek onder de kaarten te vallen
-                    (stacking context verderop in de pagina), dus sluiten
-                    doen we met een document-listener — werkt ongeacht
-                    waar je tikt en ook bij scrollen. */}
-                <div style={{ position: 'absolute', top: 38, right: 0, zIndex: 41, minWidth: 190,
-                  background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10,
-                  boxShadow: '0 10px 30px rgba(0,0,0,0.3)', overflow: 'hidden' }}>
-                  <button onClick={() => { setPageMenuOpen(false); addSection() }}
-                    style={{ display: 'block', width: '100%', textAlign: 'left', padding: '11px 14px', background: 'none', border: 'none', color: 'var(--text-primary)', fontSize: 13.5, cursor: 'pointer' }}>
-                    + Nieuwe sectie
-                  </button>
-                  <button onClick={() => { setPageMenuOpen(false); setEditOrder(order => !order) }}
-                    style={{ display: 'block', width: '100%', textAlign: 'left', padding: '11px 14px', background: 'none', border: 'none', borderTop: '1px solid var(--border-light)', color: 'var(--text-primary)', fontSize: 13.5, cursor: 'pointer' }}>
-                    {editOrder ? 'Klaar met sorteren' : 'Volgorde aanpassen'}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      ) : (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 32 }}>
-        <h1 style={{ fontSize: isMobile ? 24 : 32, fontWeight: 700, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.03em', flex: 1, display: 'flex', alignItems: 'center', gap: 12 }}>
-          <IconCheckList size={isMobile ? 22 : 28} />
-          To do&apos;s
-        </h1>
-        <button onClick={addSection}
-          title="Nieuwe sectie aanmaken"
-          style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)',
-            background: 'var(--bg-card)', color: 'var(--text-secondary)',
-            fontSize: 12, fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
-          onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
-          onMouseLeave={e => (e.currentTarget.style.background = 'var(--bg-card)')}>
-          + Nieuwe sectie
-        </button>
-        <button onClick={() => setEditOrder(o => !o)}
-          style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)',
-            background: editOrder ? 'var(--accent)' : 'var(--bg-card)',
-            color: editOrder ? '#fff' : 'var(--text-secondary)',
-            fontSize: 12, fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}>
-          {editOrder ? 'Klaar' : 'Volgorde'}
-        </button>
+      <div className={weeks.header}>
+        {!isMobile && <h1>To do&apos;s</h1>}
+        {weekNav}
       </div>
-      )}
-
       {syncError && <p role="alert">Wijzigingen zijn nog niet online opgeslagen. We proberen het opnieuw zodra verbinding mogelijk is.</p>}
-      {!isMobile && <div style={{marginBottom: 16}}>{weekNav}</div>}
       <TodoTeamProjects weekOffset={weekOffset}>
         {upcoming && <TodoCard key={upcoming.id} section={upcoming} isMember={false}
           onUpdate={updateSection} allProjects={allProjects} doneProjectKeys={doneProjectKeys}
-          editOrder={editOrder} isFirstCard isLastCard onMoveCard={() => {}}
+          isFirstCard isLastCard onMoveCard={() => {}}
           onDeleteSection={() => deleteSection(upcoming.id)} />}
       </TodoTeamProjects>
       {isMobile ? (() => {
@@ -1832,7 +1687,7 @@ export default function TodosPage() {
                       displayTitle="Aanvullingen" hideAvatar
                       onUpdate={(updated, previous) => updateExtras(section, updated, previous)}
                       allProjects={allProjects} doneProjectKeys={doneProjectKeys}
-                      editOrder={editOrder} isFirstCard={index === 0} isLastCard={index === personal.length - 1}
+                      isFirstCard={index === 0} isLastCard={index === personal.length - 1}
                       onMoveCard={dir => moveCard(section.id, dir)} />
                   </div>
                 </section>
@@ -1852,7 +1707,6 @@ export default function TodosPage() {
                 <TodoCard key={s.id} section={s} isMember={false} onUpdate={updateSection} compact
                   allProjects={allProjects}
                   doneProjectKeys={doneProjectKeys}
-                  editOrder={editOrder}
                   isFirstCard={i === 0}
                   isLastCard={i === general.length - 1}
                   onMoveCard={dir => moveCard(s.id, dir)}
@@ -1890,7 +1744,6 @@ export default function TodosPage() {
                 <TodoCard key={s.id} section={s} isMember={false} onUpdate={updateSection} compact
                   allProjects={allProjects}
                   doneProjectKeys={doneProjectKeys}
-                  editOrder={editOrder}
                   isFirstCard={i === 0}
                   isLastCard={i === general.length - 1}
                   onMoveCard={dir => moveCard(s.id, dir)}
@@ -1940,7 +1793,7 @@ export default function TodosPage() {
                       displayTitle="Aanvullingen" hideAvatar
                       onUpdate={(updated, previous) => updateExtras(section, updated, previous)}
                       allProjects={allProjects} doneProjectKeys={doneProjectKeys}
-                      editOrder={editOrder} isFirstCard={index === 0} isLastCard={index === personal.length - 1}
+                      isFirstCard={index === 0} isLastCard={index === personal.length - 1}
                       onMoveCard={dir => moveCard(section.id, dir)}
                       onDragStartCard={() => { dragSectionRef.current = section.id }}
                       onDropOnCard={() => dropSectionOn(section.id)} />

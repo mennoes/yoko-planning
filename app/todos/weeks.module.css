@@ -1,17 +1,19 @@
+.header { display: flex; align-items: center; gap: 24px; margin-bottom: 16px; }
+.header h1 { flex: none; margin: 0; font-size: 30px; letter-spacing: -.03em; color: var(--text-primary); }
 .nav, .strip {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: 4px;
 }
-.nav { flex: 1; }
+.nav { flex: 1; max-width: 816px; container: weeks / inline-size; }
 .strip {
   position: relative;
   flex: 1;
   overflow-x: auto;
   scrollbar-width: none;
   overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
+  scroll-snap-type: x mandatory;
 }
 .nav button {
   border: 0; background: transparent; color: var(--text-secondary);
@@ -20,15 +22,21 @@
   outline-offset: -2px;
 }
 .nav > button { padding: 0 10px; background: var(--bg-card); }
-.nav > button[aria-label] { font-size: 21px; width: 34px; }
-.strip button { flex: none; padding: 0 14px; scroll-snap-align: start; }
-.strip button[aria-current] { font-size: 16px; height: 44px; color: var(--text-primary); }
+.nav > button[aria-label] { font-size: 21px; flex: none; width: 34px; }
+.strip button { box-sizing: border-box; flex: 0 0 calc((100% - 8px) / 3); padding: 0 6px; scroll-snap-align: start; }
+.strip button[aria-current] { font-size: 15px; white-space: normal; height: 44px; color: var(--text-primary); }
 .strip span { margin-right: 7px; color: var(--text-muted); font-size: 12px; }
 .nav button:hover { background: var(--bg-hover); color: var(--text-primary); }
 .strip button[aria-pressed=true] {
   color: var(--text-primary); background: var(--accent-light); box-shadow: inset 0 -2px var(--accent);
 }
 .strip button[aria-current] span, .strip button[aria-pressed=true] span { color: var(--accent); }
+@container weeks (width < 744px) {
+  .strip button { flex-basis: calc((100% - 4px) / 2); }
+}
+@container weeks (width < 528px) {
+  .strip button { flex-basis: 100%; }
+}
 @media (max-width: 520px) {
   .strip button { padding: 0 8px; font-size: 12px; }
   .strip button[aria-current] { font-size: 14px; white-space: normal; max-width: 100%; }
