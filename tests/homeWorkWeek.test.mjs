@@ -28,3 +28,38 @@ test('weekend closes a regular Monday to Friday workweek', () => {
 test('a day off midweek does not end the workweek early', () => {
   assert.equal(exports.isWorkWeekFinished(new Date('2026-11-25T20:00:00'), [3]), false)
 })
+
+const monday = Date.parse('2026-12-14') / 86400000
+const project = { startDate: '2026-12-14', endDate: '2026-12-16', done: false }
+const clockAt = iso => exports.homeTodoClock(new Date(iso))
+const evening = clockAt('2026-12-14T16:30:00Z')
+const day = (item, clock = evening, category = 'maken', week = monday) =>
+  exports.homeTodoDay(item, category, week, clock)
+
+test('open work moves at 17:30 Amsterdam and stays on Tuesday after midnight', () => {
+  const before = clockAt('2026-12-14T16:29:59.999Z')
+  assert.equal(before.delay, 1)
+  assert.equal(day(project, before), 0)
+  assert.equal(day(project), 1)
+  assert.equal(day(project, evening, 'overhead'), 1)
+  assert.equal(day(project, clockAt('2026-12-14T23:00:00Z')), 1)
+  assert.equal(day(project, clockAt('2026-12-15T16:30:00Z')), 2)
+  assert.equal(day(project, clockAt('2026-12-16T16:30:00Z')), 2)
+  assert.equal(clockAt('2026-06-15T15:29:59Z').afterCutoff, false)
+  assert.equal(clockAt('2026-06-15T15:30:00Z').afterCutoff, true)
+})
+
+test('personal end dates, one-day tasks, future work, checked tasks and appointments stay put', () => {
+  assert.equal(day({...project, endDate: project.startDate}), 0)
+  assert.equal(day({...project, startDate: '2026-12-15'}), 1)
+  assert.equal(day({...project, done: true}), 0)
+  assert.equal(day(project, evening, 'meeting'), 0)
+  assert.equal(day(project, evening, 'vrij'), 0)
+})
+
+test('work crossing a weekend stays in the correct week and appears on Monday next week', () => {
+  const item = {...project, endDate: '2026-12-23'}
+  const friday = clockAt('2026-12-18T16:30:00Z')
+  assert.equal(day(item, friday), 4)
+  assert.equal(day(item, friday, 'maken', monday + 7), 0)
+})
