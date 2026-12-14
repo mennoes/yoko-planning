@@ -1716,7 +1716,7 @@ export default function TodosPage() {
 
   return (
     <MoveTodoContext.Provider value={moveTodo}>
-    <div style={{ maxWidth: 1900, padding: isMobile ? '60px 16px 60px' : '44px 36px 80px' }}>
+    <div data-todo-page style={{ position: 'relative', maxWidth: 1900, padding: isMobile ? '60px 16px 60px' : '44px 36px 80px' }}>
       {/* Mobiel: geen paginakop. Het menu zegt al waar je bent, en de
           titel + losse knoppen kostten een kwart scherm. Alleen de
           weeknavigatie blijft staan; de rest zit achter '…'. */}

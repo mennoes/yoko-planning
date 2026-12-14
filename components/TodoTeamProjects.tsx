@@ -15,9 +15,66 @@ const shortDate = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'sho
 
 const LinkedItemDetailDrawer = dynamic(() => import('./BoardTable').then(m => m.LinkedItemDetailDrawer), { ssr: false })
 
+function TaskLines({ source }: { source: HTMLElement }) {
+  const [lines, setLines] = useState<string[]>([])
+  useEffect(() => {
+    const page = source.closest<HTMLElement>('[data-todo-page]')
+    if (!page) return
+    const grid = page.querySelector('[data-personal-todo-grid]')
+    let frame = 0
+    function draw() {
+      if (!page) return
+      const root = page.getBoundingClientRect()
+      const origin = source.getBoundingClientRect()
+      const bounds = grid?.getBoundingClientRect()
+      const seen = new Set<string>()
+      const paths: string[] = []
+      const {board, parent, sub} = source.dataset
+      if (origin.width) page.querySelectorAll<HTMLElement>('[data-todo-parent]').forEach(target => {
+        const data = target.dataset
+        if (data.todoBoard !== board || data.todoParent !== parent || (sub && sub !== data.todoSub)) return
+        const rect = target.getBoundingClientRect()
+        if (!rect.width || (bounds && (rect.left < bounds.left || rect.left >= bounds.right))) return
+        const key = JSON.stringify([data.todoMember, data.todoSub])
+        if (seen.has(key)) return
+        seen.add(key)
+        const x = origin.left - root.left
+        const y = origin.top - root.top + origin.height / 2
+        const tx = rect.left - root.left - 2
+        const ty = rect.top - root.top + rect.height / 2
+        const bend = (bounds?.top ?? rect.top) - root.top - 8
+        const gutter = x - 10
+        paths.push(`M${x} ${y} Q${gutter} ${y} ${gutter} ${y+10} V${bend-8} Q${gutter} ${bend} ${gutter+8} ${bend} H${tx-16} q8 0 8 8 V${ty-8} q0 8 8 8`)
+      })
+      setLines(paths)
+    }
+    const queue = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(draw) }
+    const resize = new ResizeObserver(queue)
+    resize.observe(page)
+    resize.observe(source)
+    if (grid) resize.observe(grid)
+    const changes = new MutationObserver(queue)
+    if (grid) changes.observe(grid, { childList: true, subtree: true, attributes: true })
+    grid?.addEventListener('scroll', queue)
+    draw()
+    return () => {
+      resize.disconnect()
+      changes.disconnect()
+      grid?.removeEventListener('scroll', queue)
+      cancelAnimationFrame(frame)
+    }
+  }, [source])
+  return <svg className={styles.lines} aria-hidden="true" fill="none" stroke={source.dataset.color || 'var(--accent)'} strokeWidth="1.5">
+    {lines.map((d,i) => <path key={i} d={d} />)}
+  </svg>
+}
+
 export function TodoTeamProjects({ children }: { children?: ReactNode }) {
   const { allMembers } = useTeam()
-  const [detail, setDetail] = useState<{ boardId: string; parentItemId: string } | null>(null)
+  const [detail, setDetail] = useState<{ boardId: string; parentItemId: string; subitemId?: string } | null>(null)
+  const [hover, setHover] = useState<HTMLElement | null>(null)
+  const [pin, setPin] = useState<HTMLElement | null>(null)
+  const source = pin || hover
   const folds = useCategories('todo-projects')
   const [lists, setLists] = useState<TeamProjectLists | null>(null)
   useEffect(() => {
@@ -40,23 +97,48 @@ export function TodoTeamProjects({ children }: { children?: ReactNode }) {
       const rows = lists?.[key]
       return <section key={key} className={styles.group} data-phase={key}>
         <h2 className={folds.header(key)}>{folds.button(key,current ? 'Lopende projecten' : 'Start volgende week',current ? 'Lopende projecten' : 'Start volgende week')} {rows && <small>{rows.length}</small>}</h2>
-        {rows?.length ? <ul>{rows.map(row => <li key={JSON.stringify([row.board,row.id])}>
-          <button type="button" className={styles.project} style={{ '--project': row.color || 'var(--accent)' } as CSSProperties}
-            aria-haspopup="dialog" onClick={() => setDetail({boardId: row.board, parentItemId: row.id})}>
-            <span className={styles.title}>{row.name}</span>
-            <small>{row.agenda}{!current && row.start && ' · ' + shortDate.format(new Date(row.start + 'T12:00:00Z'))}</small>
+        {rows?.length ? <ul>{rows.map(row => {
+          const label = (name: string, owners: string[]) => <span className={styles.title}>
+            <span>{name}</span>
             <span className={styles.crew}>
-              {row.owners.length ? row.owners.map(id => {
-                const name = allMembers.find(m => m.id === id)?.name ?? id
-                return <span key={id} title={name}><UserAvatar memberId={id} size={22} />{name.split(' ')[0]}</span>
-              }) : 'Nog niemand ingepland'}
+              {owners.map(id => <span key={id} title={allMembers.find(m => m.id === id)?.name ?? id}>
+                <UserAvatar memberId={id} size={22} />
+              </span>)}
             </span>
-          </button>
-        </li>)}</ul> : <p>{!rows ? 'Projecten laden…' : current ? 'Geen lopende projecten.' : 'Volgende week starten er geen nieuwe projecten.'}</p>}
+          </span>
+          const links = (sub?: string) => ({
+            'data-board': row.board, 'data-parent': row.id, 'data-color': row.color, 'data-sub': sub,
+            onMouseEnter: (event: React.MouseEvent<HTMLButtonElement>) => setHover(event.currentTarget),
+            onMouseLeave: () => setHover(null),
+            onFocus: (event: React.FocusEvent<HTMLButtonElement>) => setHover(event.currentTarget),
+            onBlur: () => setHover(null),
+            onClick: () => { setHover(null); setDetail({boardId: row.board, parentItemId: row.id, subitemId: sub}) }
+          })
+          const pinned = pin?.dataset.parent === row.id && pin.dataset.board === row.board
+          return <li key={JSON.stringify([row.board,row.id])} style={{ '--project': row.color || 'var(--accent)' } as CSSProperties}>
+            <div className={styles.head}>
+              <button type="button" className={styles.project} aria-haspopup="dialog" {...links()}>
+                {label(row.name, row.owners)}
+                <small>{row.agenda}{!current && row.start && ' · ' + shortDate.format(new Date(row.start + 'T12:00:00Z'))}</small>
+              </button>
+              {!!row.owners.length && <button type="button" className={styles.pin} aria-pressed={pinned}
+                title="Verbindingen met persoonlijke taken vastzetten" aria-label={'Verbindingen van ' + row.name}
+                onClick={e => setPin(pinned ? null : e.currentTarget.previousElementSibling as HTMLElement)}>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                  <circle cx="8" cy="3" r="2"/><path d="M8 5v3M3 11V8h10v3"/><circle cx="3" cy="13" r="2"/><circle cx="13" cy="13" r="2"/>
+                </svg>
+              </button>}
+            </div>
+            {row.tasks.map(task => <button key={task.id} type="button" className={styles.task} aria-haspopup="dialog" {...links(task.id)}>
+              {label(task.name, task.owners)}
+            </button>)}
+          </li>
+        })}</ul> : <p>{!rows ? 'Projecten laden…' : current ? 'Geen lopende projecten.' : 'Volgende week starten er geen nieuwe projecten.'}</p>}
       </section>
     })}
     {children}
   </section>
+  {source && !detail && <TaskLines source={source} />}
   {detail && <LinkedItemDetailDrawer {...detail} onClose={() => setDetail(null)} />}
   </>
 }
