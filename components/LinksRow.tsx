@@ -145,7 +145,7 @@ export function LinksRow({ links, onChange, readonly }: {
               display: 'inline-flex', alignItems: 'center', gap: 4,
               padding: '4px 10px', borderRadius: 999,
               border: '1px dashed var(--border)', background: 'transparent',
-              color: 'var(--text-muted)', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+              color: 'var(--text-secondary)', fontSize: 12, fontWeight: 400, cursor: 'pointer',
             }}>
             + Link toevoegen
           </button>

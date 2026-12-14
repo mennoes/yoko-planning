@@ -2741,7 +2741,7 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
         <StatusCell compact value={sub.status ?? ''} onChange={status => updateDetailSubitem(sub.id, { status })}
           ariaLabel={`Status van ${sub.name}: ${sub.status || 'Geen status'}`} />
         <SubitemTimeline sub={sub} color={accent} onChange={(startDate, endDate) => updateDetailSubitem(sub.id, { startDate, endDate })} />
-        <strong>{Math.round((Number(sub.estHours) || 0) * 10) / 10}u</strong>
+        <span className={detail.hours}>{Math.round((Number(sub.estHours) || 0) * 10) / 10}u</span>
       </div>
     )
   }
@@ -2750,7 +2750,7 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
     <div key={col.key} style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 3 : 5,
       minWidth: 0, padding: isMobile ? '7px 8px' : '8px 10px', borderRadius: 8, background: 'var(--bg-card)',
       border: '1px solid var(--border-light)' }}>
-      <span style={{ fontSize: isMobile ? 10 : 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+      <span className={detail.fieldLabel}>
         {col.key === 'status' ? 'Status' : col.key === 'timeline' ? 'Timeline' : col.label}
       </span>
       <div style={{ minHeight: isMobile ? 27 : 30, display: 'flex', alignItems: 'center', fontSize: isMobile ? 13.5 : 14.5 }}>
@@ -2788,18 +2788,18 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
           <div style={{ width: 5, alignSelf: 'stretch', borderRadius: 3, background: accent, flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ marginBottom: isMobile ? 5 : 8, display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 8, minWidth: 0, flexWrap: 'wrap' }}>
-              <span style={{ color: 'var(--text-muted)', fontSize: 10, fontWeight: 850, textTransform: 'uppercase', letterSpacing: '0.1em', flexShrink: 0 }}>Agenda</span>
+              <span className={detail.fieldLabel}>Agenda</span>
               {agendaHref ? (
                 <Link href={agendaHref} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 8px', borderRadius: 6,
                   background: `color-mix(in srgb, ${accent} 18%, var(--bg-hover))`, color: 'var(--text-primary)',
-                  fontSize: isMobile ? 13.5 : 14.5, lineHeight: 1.2, fontWeight: 800, textDecoration: 'none' }}>
+                  fontSize: isMobile ? 13.5 : 14.5, lineHeight: 1.2, fontWeight: 400, textDecoration: 'none' }}>
                   {boardName}<span aria-hidden style={{ fontSize: 12 }}>↗</span>
                 </Link>
               ) : <strong style={{ color: 'var(--text-primary)', fontSize: 15 }}>{boardName}</strong>}
               {isGoogle && <span style={{ background: 'var(--sup-yellow)', color: '#000', fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 3, flexShrink: 0 }}>GOOGLE</span>}
               {locatieDelen.length > 0 && (
                 <span title={locatieDelen.join('  ›  ')}
-                  style={{ color: 'var(--text-secondary)', fontSize: 12.5, fontWeight: 600,
+                  style={{ color: 'var(--text-secondary)', fontSize: 12.5, fontWeight: 400,
                     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
                   {locatieDelen.join('  ›  ')}
                 </span>
@@ -2814,7 +2814,7 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
                   display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left',
                   border: `1px solid color-mix(in srgb, ${accent} 40%, var(--border-light))`, borderRadius: 8,
                   background: `color-mix(in srgb, ${accent} 10%, var(--bg-card))`, color: 'var(--text-primary)',
-                  cursor: 'pointer', font: 'inherit', fontSize: isMobile ? 12.5 : 13.5, fontWeight: 750, lineHeight: 1.2,
+                  cursor: 'pointer', font: 'inherit', fontSize: isMobile ? 12.5 : 13.5, fontWeight: 400, lineHeight: 1.2,
                 }}>
                 <span aria-hidden style={{ color: accent, fontSize: 17, lineHeight: 1, flexShrink: 0 }}>
                   {navigationAction.direction === 'back' ? '←' : '↑'}
@@ -2876,7 +2876,7 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
                   <div className={detail.fields}>
                     {ownerColumn && (
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>Teamleden</div>
+                        <div className={detail.fieldLabel}>Teamleden</div>
                         <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center' }}>
                           <Cell item={vensterItem} col={ownerColumn} onUpdate={onUpdate} avatarSize={isMobile ? 27 : 30} />
                         </div>
@@ -2884,7 +2884,7 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
                     )}
                     {[estHoursColumn, daysColumn].map(col => col && (
                       <div key={col.key} style={{ flex: col.key === 'dagen' ? '0 0 48px' : '0 0 88px' }}>
-                        <div style={{ marginBottom: 4, fontSize: 10.5, fontWeight: 750, color: 'var(--text-muted)' }}>{col.key === 'dagen' ? 'Dagen' : 'Totaaluren'}</div>
+                        <div className={detail.fieldLabel}>{col.key === 'dagen' ? 'Dagen' : 'Totaaluren'}</div>
                         <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center', fontSize: isMobile ? 13 : 14 }}>
                           <Cell item={vensterItem} col={col} onUpdate={onUpdate} />
                         </div>
