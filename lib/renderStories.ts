@@ -29,12 +29,25 @@ export function shortRenderLabel(filename: string) {
   const version = filename.replace(/\.[a-z0-9]+$/i,'').match(versionPattern)
   return version ? 'v' + version[1] : filename
 }
-export function renderFamily(name:string) {
+function originalFamily(name:string) {
   const stem=name.replace(/\.[a-z0-9]+$/i,'')
   // Numbered copies of the same stock asset, not separate shots or episodes.
   const asset=stem.match(/^(.+[_ -]\d{6,})(?:-\s*\d{0,3}|\s+\(\d+\))?$/)
   if(asset)return 'asset:'+asset[1].toLowerCase()
   return versionPattern.test(stem) ? stem.replace(versionPattern,' ').toLowerCase().replace(/[\s._-]+/g,' ').trim() : null
+}
+export function renderFamily(name:string) {
+  const family=originalFamily(name)
+  if(!family || family.startsWith('asset:'))return family
+  // Production notes after a version don't identify a separate deliverable.
+  // Keep language, format, episode and cut identifiers intact.
+  const stem=name.replace(/\.[a-z0-9]+$/i,'')
+  const version=versionPattern.exec(stem)
+  if(!version || !version.index)return family
+  const suffix=stem.slice(version.index+version[0].length).toLowerCase()
+    .replace(/[\s._()\-]+/g,' ').trim()
+  if(!/^(?:(?:alleen|met|zonder|only|with|without) )?(?:sound ?design|audio ?mix|color ?grade|colour ?grade|grading|final|definitief)$/.test(suffix))return family
+  return stem.slice(0,version.index).toLowerCase().replace(/[\s._-]+/g,' ').trim() || family
 }
 export type StudioProject = { status?: string; board: string; itemId: string; project: string; owners: string[]; done: boolean; start?: string | null; end?: string | null }
 
@@ -72,7 +85,8 @@ export function storyCarousel(stories:RenderStory[],hidden:Record<string,number>
   for(const s of stories){
     if(/\.mov$/i.test(s.title))continue
     const id=videoKey(s)
-    const oldKey=renderFamily(s.title)?.startsWith('asset:')?videoKey({...s,board:'studio-exports',standalone:true},null):id
+    const previous=originalFamily(s.title)
+    const oldKey=previous?.startsWith('asset:')?videoKey({...s,board:'studio-exports',standalone:true},null):videoKey(s,previous)
     if(s.attached<=Math.max(hidden[id]??0,hidden[oldKey]??0,0) || s.attached<now-storyLifetime)continue
     const group=versions.get(id)??[]
     if(!group.some(v=>v.key===s.key))group.push(s)

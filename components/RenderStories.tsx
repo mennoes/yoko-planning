@@ -230,7 +230,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         <span aria-hidden>↕</span> {large?'Compacter':'Hoger'}
       </button>}
     </div>
-    {reviewing && <StorySuggestions queue={queue} warm={warm} projects={projects}/>}
+    {reviewing && <StorySuggestions queue={queue} warm={warm} projects={projects} admin={admin}/>}
     <div hidden={collapsed || reviewing}>
     {loading ? <div className={css.pending} aria-busy="true"><StorySpinner /></div> :
     posts.length ? <div className={css.timeline}><div ref={feed} className={css.feed} tabIndex={0}

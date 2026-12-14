@@ -8,6 +8,21 @@ const exports = {}
 runInNewContext(js,{exports,URL})
 const project = {project:'Documentaire: Dolfijnen Marineland', board:'studio', itemId:'a',owners:['m'],done:false}
 const file = {id:'id:test',path_display:'/Documentaire/04 Marineland/03 Exports/client/v01.mp4',name:'v01.mp4',server_modified:'2026-12-10T12:23:44Z'}
+test('Nat Geo: geluidsversies staan onder dezelfde video, zonder formaten of andere films te mengen',()=>{
+  const names=['V001','V002','V003_sounddesign','V003_alleen sounddesign'].map(v=>'NatGeo x Google Pixel_'+v+'.mp4')
+  const batch=names.map((name,i)=>({...file,id:name,name,path_display:'/Explainer.nl/04 Hearst 3x casevideos/03 Exports/Nat Geo/'+name,
+    renderedAt:'2026-12-14T1'+i+':00:00Z'}))
+  const stories=exports.exportStories(batch,[{...project,project:'Hearst – 3 casevideo’s'}])
+  const now=Date.parse('2026-12-14T15:00:00Z')
+  const {posts,versions}=exports.storyCarousel(stories,{},now)
+  assert.deepEqual(Array.from(posts[0].renders,r=>r.title),[names[3]])
+  assert.deepEqual(Array.from(versions.get(exports.videoKey(posts[0].renders[0])),r=>r.title),names.slice().reverse())
+  for(const suffix of ['9x16','NL','cutdown','intro'])
+    assert.notEqual(exports.renderFamily('Film_v02_'+suffix+'.mp4'),exports.renderFamily('Film_v01.mp4'))
+  const old=exports.videoKey(stories.find(r=>r.title===names[2]),'natgeo x google pixel sounddesign')
+  assert.equal(exports.storyCarousel(stories,{[old]:now},now).posts[0].renders.length,1)
+  assert.equal([...exports.storyCarousel(stories,{[old]:now},now).versions.values()][0].length,3)
+})
 test('a reviewed export opens its chosen project even when the file name is unrelated',()=>{
   const linked={...file,standalone:true,matchedProject:JSON.stringify(['studio','a'])}
   const [story]=exports.exportStories([linked],[project])

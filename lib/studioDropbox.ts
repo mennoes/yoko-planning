@@ -415,13 +415,13 @@ export async function reviewPreview(c:Connection,key:string,signal:AbortSignal){
   // Recheck the live path and revision without issuing a team playback proof.
   return temporaryLink(c,{...file,standalone:true},signal)
 }
-export async function reviewExports(c:Connection,choice?:{key:string;show:boolean;project?:string},includeShared=false){
+export async function reviewExports(c:Connection,choice?:{key:string;show:boolean;project?:string;removeShared?:boolean},includeShared=false){
   const {pending,alreadyLinked}=await pendingReviews(c,includeShared)
   // Another reviewer or the automatic matcher may have resolved this exact revision.
   if(choice && !(choice.show && choice.project && alreadyLinked(choice.key,choice.project))){
     const f=pending.find(file=>marker(c,file,'review')===choice.key)
     if(!f || !eligible(c,f))return null
-    if(f.shared && !choice.show)return null
+    if(!choice.show && !!f.shared!==!!choice.removeShared)return null
     if(choice.project!==undefined){
       if(!choice.show || typeof choice.project!=='string')return null
       if(!(await plannerProjects()).some(p=>projectId(p)===choice.project))return 'missing_project'

@@ -89,7 +89,7 @@ function app(proxySize=0){
   const request=(id,action,params={})=>POST(new Request('https://example.test/api/studio-stories',{method:'POST',
     headers:id?{authorization:'Bearer '+id}:{},body:JSON.stringify({action,...params})}))
   const pending={actor:'admin',expires:Date.now()+60000,refresh:'private-refresh-secret',folders:[folder],revision:'rev'}
-  return {changes,advance:()=>slot++,listings:()=>listings,checkpoint:()=>checkpoint,restart:()=>load('studioDropbox','lib/studioDropbox.ts'),
+  return {markers,changes,advance:()=>slot++,listings:()=>listings,checkpoint:()=>checkpoint,restart:()=>load('studioDropbox','lib/studioDropbox.ts'),
     request,folder,ticket:server.seal(pending,'pending'),stored:()=>stored,move:()=>{moved=true},replace:()=>{replacement=true},incoming:()=>{newUpload=true}}
 }
 test('only smaller proxies of accessible sources are served, with original fallback',async()=>{
@@ -191,6 +191,28 @@ test('cold starts resume the saved cursor, retry incomplete pages and remove mov
   a.advance()
   assert.ok((await read()).some(f=>f.id==='id:fresh'))
   assert.equal(a.listings(),initial+1)
+})
+test('alleen admin kan een al gedeelde suggestie expliciet uit de feed verwijderen',async()=>{
+  const {request,folder,ticket,incoming,markers}=app()
+  await request('admin','activate',{ticket,folders:[folder]})
+  incoming()
+  await request('admin','automatic',{enabled:true})
+  const review=async()=> (await (await request('admin','review',{includeShared:true})).json()).pending
+  const [{key}]=await review()
+  await request('admin','decide',{key,show:true})
+  // Previously approved before project linking existed.
+  const approval=[...markers].find(k=>k.endsWith('.loose'))
+  markers.delete(approval)
+  markers.add(approval.slice(0,-6))
+  assert.equal((await review())[0].shared,true)
+  const skip={key,show:false,includeShared:true}
+  assert.equal((await request('admin','decide',skip)).status,409)
+  skip.removeShared=true
+  assert.equal((await request('vincent','decide',skip)).status,403)
+  assert.equal((await request('admin','decide',skip)).status,200)
+  assert.deepEqual(await review(),[])
+  const {files}=await (await request('phone','discover')).json()
+  assert.ok(!files.some(f=>f.id==='loose'))
 })
 test('Vincent can link a private suggestion to an existing planner project without admin access',async()=>{
   const {request,folder,ticket,incoming}=app()

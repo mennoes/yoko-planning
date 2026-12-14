@@ -46,10 +46,10 @@ export function useSuggestions(enabled:boolean){
     generation.current++
     setSaving(true);setError('');setNotice('')
     try{
-      const {pending}=await studio('decide',{key:item.key,show,project,includeShared:true})
+      const {pending}=await studio('decide',{key:item.key,show,project,includeShared:true,removeShared:!show && !!item.shared})
       setItems(pending)
       select(pending[index]?.key ?? '')
-      if(show)window.dispatchEvent(new Event('studio-export-approved'))
+      if(show || item.shared)window.dispatchEvent(new Event('studio-export-approved'))
       if(!pending.length)setOpen(false)
     }catch(e){
       const reason=e instanceof Error?e.message:''
@@ -88,13 +88,12 @@ function ProjectChoice({item,projects,saving,decide}:{item:ExportReview;projects
       {options.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}
     </select>
     <div className={css.reviewActions}>
-      {!item.shared && <button disabled={saving} onClick={()=>decide(false)}>Niet delen</button>}
       <button disabled={saving || !target} onClick={()=>decide(true,target?.id)}>{item.shared?'Koppelen':'Koppelen en delen'}</button>
     </div>
     <button className={css.loose} disabled={saving} onClick={()=>decide(true)}>{item.shared?'Zonder project laten staan':'Delen zonder project'}</button>
   </div>
 }
-export function StorySuggestions({queue,warm,projects}:{queue:ReturnType<typeof useSuggestions>;warm:boolean;projects:StudioProject[]}){
+export function StorySuggestions({queue,warm,projects,admin}:{queue:ReturnType<typeof useSuggestions>;warm:boolean;projects:StudioProject[];admin:boolean}){
   const {item,next,index,count,move,decide,saving,error,refresh}=queue
   const [prepared,setPrepared]=useState('')
   const clips=warm && next && /\.(mp4|m4v|webm)$/i.test(next.name) ? [item,next] : [item]
@@ -112,6 +111,11 @@ export function StorySuggestions({queue,warm,projects}:{queue:ReturnType<typeof 
           <button disabled={saving || count<2} aria-label="Vorige suggestie" onClick={()=>move(-1)}>‹</button>
           <span aria-live="polite">{index+1} / {count}</span>
           <button disabled={saving || count<2} aria-label="Volgende suggestie" onClick={()=>move(1)}>›</button>
+          {(!item.shared || admin) && <button disabled={saving} aria-label="Suggestie verwijderen"
+            title={item.shared?'Verwijder uit suggesties en '+storyTitle:'Suggestie negeren'} onClick={()=>{
+              const where=item.shared?'uit de suggesties én voor iedereen uit '+storyTitle:'uit de suggesties'
+              if(window.confirm('“'+item.name+'” '+where+' verwijderen? Het bestand blijft in Dropbox.'))void decide(false)
+            }}>×</button>}
         </div>
       </div>
       <div className={css.stage} style={{touchAction:'pan-y pinch-zoom'}}
