@@ -183,3 +183,17 @@ test('een carrousel opent met de nieuwste export en bewaart de laatste versie pe
     for(const video of posts[0].renders)assert.equal(versions.get(exports.videoKey(video)).length,2)
   }
 })
+
+test('datum per render volgt de gekozen versie met herkenbare Dropbox-terugval',()=>{
+  const renderedAt='2026-12-10T11:00:00Z'
+  for(const extra of [{},{standalone:true},{standalone:true,matchedProject:JSON.stringify([project.board,project.itemId])}]){
+    const [render]=exports.exportStories([{...file,...extra,renderedAt}],[project])
+    assert.equal(render.attached,Date.parse(renderedAt))
+    assert.ok(!render.usedDropboxDate)
+    for(const missing of [undefined,null,'','invalid']){
+      const [fallback]=exports.exportStories([{...file,...extra,renderedAt:missing}],[project])
+      assert.equal(fallback.attached,Date.parse(file.server_modified))
+      assert.equal(fallback.usedDropboxDate,true)
+    }
+  }
+})

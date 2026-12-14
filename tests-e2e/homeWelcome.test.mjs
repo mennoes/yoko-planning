@@ -3,26 +3,39 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { BASE_URL, boardFixture, findChromium, openPage, reasonToSkip } from './harness.mjs'
 
-test('Home: alleen verstreken dagen klappen in, met behoud van uren', {skip:await reasonToSkip()??false},async()=>{
+for (const mobile of [false,true]) test('Home: elke dag klapt apart in en uit op '+(mobile?'mobiel':'desktop'), {skip:await reasonToSkip()??false},async()=>{
   const browser=await chromium.launch({executablePath:findChromium()})
   try {
     const board=boardFixture()
     for (const [index,item] of board[0].items.entries()) {
       item.startDate=item.endDate=index?'2026-12-09':'2026-12-07'
     }
-    const page=await openPage(browser,{board})
+    board[0].items.push({...board[0].items[1],id:'i3',name:'Derde item',startDate:'2026-12-10',endDate:'2026-12-10'})
+    const page=await openPage(browser,{board,mobile})
     await page.clock.setFixedTime(new Date('2026-12-09T12:00:00Z'))
     await page.goto(BASE_URL,{waitUntil:'networkidle'})
-    const day=page.locator('details').filter({has:page.locator('summary').filter({hasText:/maandag/i})})
-    const toggle=day.locator('summary')
-    await toggle.waitFor({timeout:4000})
-    assert.match(await toggle.textContent(),/8u/i)
-    assert.equal(await day.locator('ul').isVisible(),false)
-    assert.equal(await page.locator('summary').filter({hasText:/woensdag/i}).count(),0)
-    await toggle.click()
-    assert.ok(await day.locator('ul').isVisible())
-    await toggle.press('Enter')
-    assert.equal(await day.locator('ul').isVisible(),false)
+    const day = label => page.locator('details').filter({has:page.locator(':scope > summary').filter({hasText:label})})
+    const monday=day(/maandag/i), today=day(/woensdag/i), tomorrow=day(/donderdag/i)
+    await monday.locator('summary').waitFor({timeout:4000})
+    assert.match(await monday.locator('summary').textContent(),/8u/i)
+    assert.equal(await monday.locator('ul').isVisible(),false)
+    assert.ok(await today.locator('ul').isVisible())
+    assert.ok(await tomorrow.locator('ul').isVisible())
+    await monday.locator('summary').click()
+    await today.locator('summary').click()
+    assert.ok(await monday.locator('ul').isVisible())
+    assert.equal(await today.locator('ul').isVisible(),false)
+    assert.match(await today.locator('summary').textContent(),/4u/i)
+    assert.ok(await tomorrow.locator('ul').isVisible())
+    await tomorrow.locator('summary').press('Enter')
+    assert.equal(await tomorrow.locator('ul').isVisible(),false)
+    await tomorrow.locator('summary').click()
+    assert.ok(await tomorrow.locator('ul').isVisible())
+    await page.reload({waitUntil:'networkidle'})
+    assert.ok(await monday.locator('ul').isVisible())
+    assert.equal(await today.locator('ul').isVisible(),false)
+    await today.locator('summary').press('Enter')
+    assert.ok(await today.locator('ul').isVisible())
   } finally {await browser.close()}
 })
 
