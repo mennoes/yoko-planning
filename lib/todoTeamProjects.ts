@@ -5,7 +5,7 @@ import { isDoneGroupName } from './groupMove'
 import { effectiveCategory, isVrijGroup, type WorkloadCategory } from './workloadCategory'
 import { isBirthdayReminder } from './workload'
 
-type Task = { id: string; name: string; owners: string[]; deadline: string | null; start: string | null; end: string | null }
+type Task = { status: string; id: string; name: string; owners: string[]; deadline: string | null; start: string | null; end: string | null }
 export type TeamProjectRow = Task & { board: string; agenda: string; color: string; tasks: Task[]; firstDeadline: string | null }
 const assigned = (ids: string[] = []) => ids.filter(id => id && id !== 'unassigned')
 const active = (task: {status?: string}) => /^working on|^bezig$/i.test(task.status ?? '')
@@ -56,13 +56,13 @@ export function teamProjectLists(boards: { id: string; name: string; groups: Boa
         return (current && weekOffset === 0 && active(s)) || (s.deadline && s.deadline >= from && s.deadline <= to)
       }).map(s => {
         const ids = assigned(s.ownerIds)
-        return {id: s.id, name: s.name, owners: ids.length ? ids : parent,
+        return {id: s.id, status: s.status ?? '', name: s.name, owners: ids.length ? ids : parent,
           deadline: s.deadline || null, start: s.startDate, end: s.endDate}
       })
       const owners = [...new Set([...parent, ...tasks.flatMap(s => s.owners)])]
       const firstDeadline = [item.deadline, ...tasks.map(s => s.deadline)].filter(Boolean).sort()[0] || null
       lists[current ? 'current' : 'next'].push({board: board.id, agenda: board.name, id: item.id,
-        name: item.name, start, end, deadline: item.deadline, firstDeadline, owners, color: item.color || group.color, tasks})
+        name: item.name, status: item.status ?? '', start, end, deadline: item.deadline, firstDeadline, owners, color: item.color || group.color, tasks})
     }
   }
   const byName = (a: TeamProjectRow, b: TeamProjectRow) => a.agenda.localeCompare(b.agenda, 'nl') || a.name.localeCompare(b.name, 'nl')

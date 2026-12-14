@@ -21,8 +21,11 @@ export function useCategories(scope: string) {
   const closed = (id: string, fallback=false) =>
     state.key === key && typeof state.values[id] === 'boolean' ? state.values[id] : fallback
   function setClosed(id: string, value: boolean) {
-    if (state.values[id] === value) return
-    const values = {...state.values, [id]:value}
+    setMany([id], value)
+  }
+  function setMany(ids: string[], value: boolean) {
+    const values = state.key === key ? {...state.values} : {}
+    for (const id of ids) values[id] = value
     setState({key, values})
     try { localStorage.setItem(key, JSON.stringify(values)) } catch {}
   }
@@ -36,5 +39,5 @@ export function useCategories(scope: string) {
       </svg>{children}
     </button>
   }
-  return {closed, setClosed, button, header: (id:string) => closed(id) ? css.closed : ''}
+  return {closed, setClosed, setMany, button, header: (id:string) => closed(id) ? css.closed : ''}
 }

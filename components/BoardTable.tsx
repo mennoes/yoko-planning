@@ -2490,6 +2490,33 @@ function OwnerDistributionSection({ item, owners, total, onUpdate, completionTar
 }
 
 
+function updateLinkedItem(boardId: string, parentItemId: string, childId: string | undefined,
+  patch: Partial<BoardItem>, pushUndo: ReturnType<typeof useUndo>['pushUndo']) {
+  if (childId !== undefined && !childId) return
+  // Read the latest snapshot, so updates from another open view are retained.
+  const latest = loadGroups(boardId, [])
+  const previous = latest.flatMap(group => group.items).find(item => item.id === parentItemId)
+  if (!previous || (childId && !previous.subitems?.some(sub => sub.id === childId))) return
+  const next = latest.map(group => ({ ...group, items: group.items.map(item => {
+    if (item.id !== parentItemId) return item
+    if (!childId) return mergeDetailPatch(item, patch)
+    return { ...item, subitems: item.subitems?.map(sub => sub.id === childId ? patchSubitem(sub, patch, item.source) : sub) }
+  }) }))
+  saveGroups(boardId, next)
+  pushUndo(boardUndo(boardId, latest), 'Item bijgewerkt')
+}
+
+export function LinkedItemStatus({ boardId, parentItemId, subitemId, name, value }: {
+  boardId: string; parentItemId: string; subitemId?: string; name: string; value: string
+}) {
+  const { pushUndo } = useUndo()
+  return <StatusCell compact value={value} ariaLabel={'Status van ' + name + ': ' + (value || 'Geen status')}
+    menuLabel={subitemId ? 'Status subitem' : 'Status project'}
+    onChange={status => {
+      if (status !== value) updateLinkedItem(boardId, parentItemId, subitemId, { status }, pushUndo)
+    }} />
+}
+
 /** The same editable drawer can open from Home without changing routes. */
 export function LinkedItemDetailDrawer({ boardId, parentItemId, subitemId, onClose }: {
   boardId: string; parentItemId: string; subitemId?: string; onClose: () => void
@@ -2531,17 +2558,7 @@ export function LinkedItemDetailDrawer({ boardId, parentItemId, subitemId, onClo
       <button onClick={onClose}>Sluiten</button><p>Dit item is niet meer beschikbaar.</p><Link href={agendaHref}>Open agenda →</Link>
     </div>, document.body)
   function update(patch: Partial<BoardItem>, childId = shownSub?.id) {
-    // Read the latest snapshot, so updates from another open view are retained.
-    const latest = loadGroups(boardId, [])
-    const previous = latest.flatMap(group => group.items).find(item => item.id === parentItemId)
-    if (!previous || (childId && !previous.subitems?.some(sub => sub.id === childId))) return
-    const next = latest.map(group => ({ ...group, items: group.items.map(item => {
-      if (item.id !== parentItemId) return item
-      if (!childId) return mergeDetailPatch(item, patch)
-      return { ...item, subitems: item.subitems?.map(sub => sub.id === childId ? patchSubitem(sub, patch, item.source) : sub) }
-    }) }))
-    saveGroups(boardId, next)
-    pushUndo(boardUndo(boardId, latest), 'Item bijgewerkt')
+    updateLinkedItem(boardId, parentItemId, childId, patch, pushUndo)
   }
   return <GroupCtx.Provider value={{ color: group.color, boardName: config.name, groupName: group.name }}>
     <ItemDetailDrawer key={shownSub ? `subitem-${shownSub.id}` : `parent-${parentItemId}`}

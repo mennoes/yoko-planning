@@ -33,6 +33,7 @@ function ProjectDate({ task, today, current }: {
     className={styles.date} data-urgency={urgent ? days === 1 ? 'soon' : 'due' : undefined}>{text}</time>
 }
 
+const LinkedItemStatus = dynamic(() => import('./BoardTable').then(m => m.LinkedItemStatus), { ssr: false })
 const LinkedItemDetailDrawer = dynamic(() => import('./BoardTable').then(m => m.LinkedItemDetailDrawer), { ssr: false })
 
 function byAgenda(rows: TeamProjectLists['current']) {
@@ -63,15 +64,26 @@ export function TodoTeamProjects({ children, weekOffset }: { children?: ReactNod
     const timer = window.setInterval(() => { if (today !== calendarDay.format(new Date())) refresh() }, 60_000)
     return () => { offBoards(); offCategories(); window.removeEventListener('yoko-board-update', refresh); window.clearInterval(timer) }
   }, [weekOffset])
+  const phases = ['current', 'next'] as const
+  const groups = { current: byAgenda(lists?.current ?? []), next: byAgenda(lists?.next ?? []) }
+  const agendaIds = phases.flatMap(key => groups[key].map(([board]) => key + ':' + board))
+  const allIds = [...phases, ...agendaIds]
+  const expand = allIds.some(id => folds.closed(id))
   return <>
+  <div className={styles.layout}>
   <section className={styles.overview} aria-label="Projecten van het team">
-    {(['current','next'] as const).map(key => {
+    {phases.map(key => {
       const current = key === 'current'
       const heading = current ? (weekOffset ? 'Projecten die week' : 'Lopende projecten') : (weekOffset ? 'Start week erna' : 'Start volgende week')
       const rows = lists?.[key]
       return <section key={key} className={styles.group} data-phase={key}>
-        <h2 className={folds.header(key)}>{folds.button(key,heading,heading)} {rows && <small>{rows.length}</small>}</h2>
-        {rows?.length ? byAgenda(rows).map(([board, projects]) => {
+        <h2 className={folds.header(key)}>{folds.button(key,heading,heading)} {rows && <small>{rows.length}</small>}
+          {current && agendaIds.length > 0 && <button type="button" className={styles.toggleAll}
+            title="Alle agenda’s in beide projectlijsten" onClick={() => folds.setMany(expand ? allIds : agendaIds, !expand)}>
+            {expand ? 'Alles uitklappen' : 'Alles inklappen'}
+          </button>}
+        </h2>
+        {rows?.length ? groups[key].map(([board, projects]) => {
           const id = key + ':' + board
           const agenda = 'Agenda ' + projects[0].agenda
           return <section key={board} className={styles.agenda}>
@@ -85,16 +97,23 @@ export function TodoTeamProjects({ children, weekOffset }: { children?: ReactNod
                     </span>)}
                   </span>
                 </span>
-                const open = (subitemId?: string) => setDetail({boardId: row.board, parentItemId: row.id, subitemId})
-                return <li key={JSON.stringify([row.board,row.id])} style={{ '--project': row.color || 'var(--accent)' } as CSSProperties}>
-                  <button type="button" className={styles.project} aria-haspopup="dialog" onClick={() => open()}>
-                    {label(row.name, row.owners)}
-                    {lists && <ProjectDate task={row} today={lists.today} current={current} />}
-                  </button>
-                  {row.tasks.map(task => <button key={task.id} type="button" className={styles.task} aria-haspopup="dialog" onClick={() => open(task.id)}>
-                    {label(task.name, task.owners)}
-                    {lists && <ProjectDate task={task} today={lists.today} current={current} />}
-                  </button>)}
+                const renderRow = (task: typeof row.tasks[number], child: boolean) => {
+                  const subitemId = child ? task.id : undefined
+                  return <div key={(child ? 'task:' : 'project:') + task.id} className={styles.row}>
+                    <button type="button" className={child ? styles.task : styles.project} aria-haspopup="dialog"
+                      onClick={() => setDetail({boardId: row.board, parentItemId: row.id, subitemId})}>
+                      {label(task.name, task.owners)}
+                      {lists && <ProjectDate task={task} today={lists.today} current={current} />}
+                    </button>
+                    <div className={styles.state}>
+                      {task.id && <LinkedItemStatus boardId={row.board} parentItemId={row.id}
+                        subitemId={subitemId} name={task.name} value={task.status} />}
+                    </div>
+                  </div>
+                }
+                return <li key={row.id} style={{ '--project': row.color || 'var(--accent)' } as CSSProperties}>
+                  {renderRow(row, false)}
+                  {row.tasks.map(task => renderRow(task, true))}
                 </li>
             })}</ul>
           </section>
@@ -103,6 +122,7 @@ export function TodoTeamProjects({ children, weekOffset }: { children?: ReactNod
     })}
     {children}
   </section>
+  </div>
   {detail && <LinkedItemDetailDrawer {...detail} onClose={() => setDetail(null)} />}
   </>
 }
