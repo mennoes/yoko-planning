@@ -550,7 +550,7 @@ function TodoCard({
             {section.emoji || '📋'}
           </span>
         )}
-        <h2 style={{ fontSize: compact && isMember ? 12.5 : 17, fontWeight: 700, color: compact && isMember ? 'var(--text-secondary)' : 'var(--text-primary)', margin: 0, flex: 1, letterSpacing: '-0.01em', minWidth: 0, textTransform: compact && isMember ? 'uppercase' : 'none' }}>
+        <h2 style={{ fontSize: compact ? 12.5 : 18, fontWeight: 700, color: compact ? 'var(--text-secondary)' : 'var(--text-primary)', margin: 0, flex: 1, letterSpacing: '-0.01em', minWidth: 0, textTransform: compact ? 'uppercase' : 'none' }}>
           {displayTitle ? (
             <span>{displayTitle}</span>
           ) : isMember && member ? (
@@ -1782,7 +1782,7 @@ export default function TodosPage() {
 
       {syncError && <p role="alert">Wijzigingen zijn nog niet online opgeslagen. We proberen het opnieuw zodra verbinding mogelijk is.</p>}
       <TodoTeamProjects>
-        {upcoming && <TodoCard key={upcoming.id} section={upcoming} isMember={false} compact
+        {upcoming && <TodoCard key={upcoming.id} section={upcoming} isMember={false}
           onUpdate={updateSection} allProjects={allProjects} doneProjectKeys={doneProjectKeys}
           editOrder={editOrder} isFirstCard isLastCard onMoveCard={() => {}}
           onDeleteSection={() => deleteSection(upcoming.id)} />}
