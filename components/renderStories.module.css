@@ -98,19 +98,20 @@
 .card[data-large=true] :is(.feed,.pending) { height:max(calc(56.25cqw + 218px),72svh); }
 @media (min-width:769px) {
   .hero {
-    --scale:1;
+    --scale:.8;
     --gap:clamp(14px,1.5vw,24px);
     gap:var(--gap);
     grid-template-columns:minmax(0,1fr) max(min(360px,55%),calc((100% - min(43%, 600px) - var(--gap)) * var(--scale)));
   }
-  .hero:has(.card[data-scale="60"]) { --scale:.6; }
-  .hero:has(.card[data-scale="70"]) { --scale:.7; }
-  .hero:has(.card[data-scale="80"]) { --scale:.8; }
-  .hero:has(.card[data-scale="90"]) { --scale:.9; }
-  .scale { display:flex; align-items:center; flex:none; margin-right:4px; }
+  .scale:not([hidden]) { display:flex; align-items:center; gap:6px; flex:none; margin-right:10px; }
+  .scale input { width:clamp(72px,18cqw,136px); height:32px; margin:0; accent-color:var(--accent); cursor:ew-resize; }
+  .grip {
+    position:absolute; bottom:0; left:0; z-index:5; width:30px; height:30px;
+    display:grid; place-items:center; cursor:nesw-resize; touch-action:none; user-select:none;
+    color:var(--text-secondary); background:var(--bg-card); border-top-right-radius:9px;
+  }
+  .grip:hover,.grip:active { color:var(--accent); background:var(--bg-hover); }
   .scale output { width:42px; text-align:center; font-size:13px; font-variant-numeric:tabular-nums; color:var(--text-secondary); }
-  .viewBar .scale button { width:34px; padding:0; justify-content:center; font-size:21px; font-weight:400; }
-  .scale button:disabled { opacity:.35; cursor:default; }
   @container (max-width:460px) {
     .viewBar { flex-wrap:wrap; }
     .viewBar .suggestionTab { order:1; flex-basis:100%; min-height:32px; justify-content:center; }

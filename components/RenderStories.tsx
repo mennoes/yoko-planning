@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useTeam } from './TeamContext'
 import { UserAvatar } from './UserAvatar'
 import { folderVersions, recentExports, renderToken, streamUrl } from '@/lib/dropboxStoriesClient'
@@ -16,21 +16,65 @@ import css from './renderStories.module.css'
 import { getBoardConfig } from '@/lib/boardsRegistry'
 import { latestExports, renderFamily } from '@/lib/renderStories'
 
+// Keep resizing local to the controls: changing the grid needn't render every video again.
+function StoryScale({storageKey,hidden}:{storageKey:string;hidden:boolean}) {
+  const [scale,setScale]=useState(80)
+  const controls=useRef<HTMLDivElement>(null)
+  const drag=useRef<{id:number;x:number;y:number;width:number;height:number;initial:number}|null>(null)
+  useLayoutEffect(()=>{
+    try {
+      const saved=Number(localStorage.getItem(storageKey))
+      if(Number.isInteger(saved) && saved>=60 && saved<=100)setScale(saved)
+    } catch {}
+    const hero=controls.current?.closest<HTMLElement>('.'+css.hero)
+    return ()=>{hero?.style.removeProperty('--scale')}
+  },[storageKey])
+  useLayoutEffect(()=>{
+    controls.current?.closest<HTMLElement>('.'+css.hero)?.style.setProperty('--scale',String(scale/100))
+  },[scale])
+  useEffect(()=>{
+    const timer=setTimeout(()=>{
+      try { localStorage.setItem(storageKey,String(scale)) } catch {}
+    },150)
+    return ()=>clearTimeout(timer)
+  },[storageKey,scale])
+  return <div ref={controls} className={css.scale} hidden={hidden}>
+    <input type="range" min={60} max={100} value={scale} aria-label="Formaat van de stories"
+      aria-valuetext={scale+'%'} onChange={event=>setScale(event.currentTarget.valueAsNumber)} />
+    <output>{scale}%</output>
+    <div className={css.grip} title="Sleep om het formaat aan te passen" aria-hidden="true"
+      onPointerDown={event=>{
+        const card=event.currentTarget.closest('.'+css.card)
+        if(!card || event.button!==0 || !event.isPrimary)return
+        event.preventDefault()
+        event.currentTarget.setPointerCapture(event.pointerId)
+        const {width,height}=card.getBoundingClientRect()
+        drag.current={id:event.pointerId,x:event.clientX,y:event.clientY,width,height,initial:scale}
+      }}
+      onPointerMove={event=>{
+        const start=drag.current
+        if(!start || start.id!==event.pointerId)return
+        const dx=(start.x-event.clientX)/start.width
+        const dy=(event.clientY-start.y)/start.height
+        const delta=Math.abs(dx)>Math.abs(dy)?dx:dy
+        setScale(Math.max(60,Math.min(100,Math.round(start.initial*(1+delta)))))
+      }}
+      onLostPointerCapture={()=>{drag.current=null}}>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+        <path d="M2 3l11 11M2 8l6 6M2 13l1 1"/>
+      </svg>
+    </div>
+  </div>
+}
+
 export function RenderStories({ linked, projects, viewer, open }: { linked: RenderStory[]; projects: StudioProject[]; viewer: string
   open: (s: {board: string; itemId: string; subId?: string}) => void }) {
   const { allMembers } = useTeam()
   const preference='yoko-stories-view:'+viewer
   const [collapsed,setCollapsed]=useState(false)
-  const [scale,setScale]=useState(80)
-  function changeScale(value:number){
-    setScale(value)
-    try { localStorage.setItem(preference+':scale',String(value)) } catch {}
-  }
   const [large,setLarge]=useState(false)
   useEffect(()=>{
     try {
-      const percent=Number(localStorage.getItem(preference+':scale'))
-      if([60,70,80,90,100].includes(percent))setScale(percent)
       const saved=localStorage.getItem(preference)
       setCollapsed(saved?.startsWith('closed:') ?? false)
       setLarge(saved?.endsWith(':large') ?? false)
@@ -216,7 +260,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const currentPost=posts[i]?.key
   const markReady=useMemo(()=>()=>setPreparedFor(currentPost ?? ''),[currentPost])
   const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:markReady,reload,versions}
-  return <section className={css.card} aria-label={storyTitle} data-large={large} data-scale={scale}>
+  return <section className={css.card} aria-label={storyTitle} data-large={large}>
     <div className={css.viewBar}>
       <button aria-expanded={!collapsed} onClick={()=>{if(reviewing)queue.setOpen(false);else resize(!collapsed,large)}}>
         <span aria-hidden>{collapsed?'▸':'▾'}</span> {storyTitle}
@@ -225,11 +269,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         onClick={()=>{if(collapsed)resize(false,large);queue.setOpen(!reviewing)}}>
         Project koppelen <span>{queue.count || (queue.error?'!':0)}</span>
       </button>}
-      {!collapsed && !reviewing && <div className={css.scale} role="group" aria-label="Formaat van de stories">
-        <button type="button" aria-label="Stories verkleinen" disabled={scale<=60} onClick={()=>changeScale(scale-10)}>−</button>
-        <output>{scale}%</output>
-        <button type="button" aria-label="Stories vergroten" disabled={scale>=100} onClick={()=>changeScale(scale+10)}>+</button>
-      </div>}
+      <StoryScale storageKey={preference+':scale'} hidden={collapsed || reviewing} />
       {!collapsed && !reviewing && <button className={css.sizeButton} onClick={()=>resize(false,!large)}>
         <span aria-hidden>↕</span> {large?'Compacter':'Hoger'}
       </button>}
