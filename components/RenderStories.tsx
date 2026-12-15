@@ -21,9 +21,16 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const { allMembers } = useTeam()
   const preference='yoko-stories-view:'+viewer
   const [collapsed,setCollapsed]=useState(false)
+  const [scale,setScale]=useState(80)
+  function changeScale(value:number){
+    setScale(value)
+    try { localStorage.setItem(preference+':scale',String(value)) } catch {}
+  }
   const [large,setLarge]=useState(false)
   useEffect(()=>{
     try {
+      const percent=Number(localStorage.getItem(preference+':scale'))
+      if([60,70,80,90,100].includes(percent))setScale(percent)
       const saved=localStorage.getItem(preference)
       setCollapsed(saved?.startsWith('closed:') ?? false)
       setLarge(saved?.endsWith(':large') ?? false)
@@ -164,14 +171,6 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     .sort((a,b) => Number(a.done) - Number(b.done) || (b.start ?? '').localeCompare(a.start ?? '')).slice(0,8), [projects, today, from])
   const loading=!posts.length && !notice && (!checked || (token && (manual===null || (automatic && extra===null))))
   const feed=useRef<HTMLDivElement>(null)
-  const legend=useRef<HTMLElement>(null)
-  useEffect(()=>{
-    const list=legend.current, entry=list?.children[i] as HTMLElement|undefined
-    if(!list || !entry)return
-    if(entry.offsetTop<list.scrollTop)list.scrollTop=entry.offsetTop
-    else if(entry.offsetTop+entry.offsetHeight>list.scrollTop+list.clientHeight)
-      list.scrollTop=entry.offsetTop+entry.offsetHeight-list.clientHeight
-  },[i,collapsed,reviewing])
   const [visible,setVisible]=useState<Set<number>>(()=>new Set())
   const dragStart=useRef<{y:number;top:number}|null>(null)
   const dragged=useRef(false)
@@ -217,7 +216,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const currentPost=posts[i]?.key
   const markReady=useMemo(()=>()=>setPreparedFor(currentPost ?? ''),[currentPost])
   const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:markReady,reload,versions}
-  return <section className={css.card} aria-label={storyTitle} data-large={large}>
+  return <section className={css.card} aria-label={storyTitle} data-large={large} data-scale={scale}>
     <div className={css.viewBar}>
       <button aria-expanded={!collapsed} onClick={()=>{if(reviewing)queue.setOpen(false);else resize(!collapsed,large)}}>
         <span aria-hidden>{collapsed?'▸':'▾'}</span> {storyTitle}
@@ -226,6 +225,11 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         onClick={()=>{if(collapsed)resize(false,large);queue.setOpen(!reviewing)}}>
         Project koppelen <span>{queue.count || (queue.error?'!':0)}</span>
       </button>}
+      {!collapsed && !reviewing && <div className={css.scale} role="group" aria-label="Formaat van de stories">
+        <button type="button" aria-label="Stories verkleinen" disabled={scale<=60} onClick={()=>changeScale(scale-10)}>−</button>
+        <output>{scale}%</output>
+        <button type="button" aria-label="Stories vergroten" disabled={scale>=100} onClick={()=>changeScale(scale+10)}>+</button>
+      </div>}
       {!collapsed && !reviewing && <button className={css.sizeButton} onClick={()=>resize(false,!large)}>
         <span aria-hidden>↕</span> {large?'Compacter':'Hoger'}
       </button>}
@@ -233,7 +237,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
     {reviewing && <StorySuggestions queue={queue} warm={warm} projects={projects} admin={admin}/>}
     <div hidden={collapsed || reviewing}>
     {loading ? <div className={css.pending} aria-busy="true"><StorySpinner /></div> :
-    posts.length ? <div className={css.timeline}><div ref={feed} className={css.feed} tabIndex={0}
+    posts.length ? <div ref={feed} className={css.feed} tabIndex={0}
           onPointerDown={e=>{
             dragged.current=false
             const target=e.target as Element
@@ -255,15 +259,6 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         active={!collapsed && !reviewing && index===i} activate={()=>select(post.key)}
         nearby={!collapsed && !reviewing && index!==i && (visible.has(index) || (warm && Math.abs(index-i)===1))}
         buffer={warm && preparedFor===currentPost && (index===i || index===i+1)} />)}
-    </div>
-    {posts.length>1 && <nav ref={legend} className={css.legend} aria-label={'Projecten in '+storyTitle}>
-      {posts.map(({key,renders},index)=><button key={key} title={renders[0].project} aria-current={index===i} onClick={()=>{
-        const row=feed.current, article=row?.children[index]
-        if(!row || !article)return
-        row.scrollTop+=article.getBoundingClientRect().top-row.getBoundingClientRect().top
-        select(key)
-      }}>{renders[0].project}</button>)}
-    </nav>}
     </div> : !notice && working.length ? <div className={css.feed}>
       {working.map(fallback=><div key={JSON.stringify([fallback.board,fallback.itemId])} className={css.projectStory}>
       <small>{fallback.done ? 'Recent afgerond' : 'Nu in productie'} · {fallback.board}</small>

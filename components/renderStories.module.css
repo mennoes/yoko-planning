@@ -60,7 +60,7 @@
 .stage { position:relative; }
 .viewBar { display:flex; align-items:center; justify-content:space-between; }
 .viewBar button { display:flex; align-items:center; gap:8px; padding:0 14px; min-height:42px; background:none; border:none; color:inherit; font:inherit; font-size:15px; font-weight:700; cursor:pointer; }
-.viewBar button:first-child { flex:1; }
+.viewBar > button:first-child { flex:1; }
 .viewBar .sizeButton { font-size:14px; font-weight:500; color:var(--text-secondary); }
 .viewBar button:hover { background:var(--bg-hover); }
 .viewBar .suggestionTab { padding:0 10px; font-size:14px; gap:6px; color:var(--text-primary); }
@@ -80,18 +80,11 @@
 .choice input,.choice select { width:100%; min-width:0; color:inherit; font:inherit; background:var(--bg-hover); border:1px solid var(--border); padding:10px; border-radius:6px; }
 .choice .reviewActions { padding:0; }
 .choice .loose { background:none; color:var(--text-secondary); border:0; }
-.legend { display:none; }
+.scale { display:none; }
 @media(min-width:769px) {
   .suggestions { max-height:calc(100dvh - 76px); overflow-y:auto; }
   .suggestions .stage { max-height:44dvh; width:100%; }
-  @container (min-width:660px) {
-    .timeline:has(.legend) { --rail:clamp(104px,14cqw,132px); display:grid; grid-template-columns:minmax(0,1fr) var(--rail); }
-    .legend { position:relative; display:block; height:calc(100dvh - 76px); overflow:auto; border-left:1px solid var(--border-light); }
-    .legend button { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; width:100%; padding:7px 6px; text-align:left; font:inherit; font-size:11.5px; line-height:1.25; color:var(--text-secondary); background:none; border:0; border-left:2px solid transparent; overflow-wrap:anywhere; cursor:pointer; }
-    .legend button:hover { background:var(--bg-hover); }
-    .legend button[aria-current=true] { background:var(--bg-hover); border-color:var(--yellow); color:var(--text-primary); font-weight:700; }
-    .timeline:has(.legend) .feed::after { content:''; height:max(0px,calc(100dvh - 76px - (100cqw - var(--rail)) * .5625 - 80px)); }
-  }
+
 }
 .reviewLink { display:block; margin:12px 16px; color:var(--text-secondary); font-size:14px; overflow-wrap:anywhere; }
 .reviewActions { padding:0 14px 14px; }
@@ -104,11 +97,31 @@
 .feed,.pending { height:calc(56.25cqw + 106px); }
 .card[data-large=true] :is(.feed,.pending) { height:max(calc(56.25cqw + 218px),72svh); }
 @media (min-width:769px) {
-  .hero { grid-template-columns:minmax(0, min(43%, 600px)) minmax(0, 1fr); }
+  .hero {
+    --scale:1;
+    --gap:clamp(14px,1.5vw,24px);
+    gap:var(--gap);
+    grid-template-columns:minmax(0,1fr) max(min(360px,55%),calc((100% - min(43%, 600px) - var(--gap)) * var(--scale)));
+  }
+  .hero:has(.card[data-scale="60"]) { --scale:.6; }
+  .hero:has(.card[data-scale="70"]) { --scale:.7; }
+  .hero:has(.card[data-scale="80"]) { --scale:.8; }
+  .hero:has(.card[data-scale="90"]) { --scale:.9; }
+  .scale { display:flex; align-items:center; flex:none; margin-right:4px; }
+  .scale output { width:42px; text-align:center; font-size:13px; font-variant-numeric:tabular-nums; color:var(--text-secondary); }
+  .viewBar .scale button { width:34px; padding:0; justify-content:center; font-size:21px; font-weight:400; }
+  .scale button:disabled { opacity:.35; cursor:default; }
+  @container (max-width:460px) {
+    .viewBar { flex-wrap:wrap; }
+    .viewBar .suggestionTab { order:1; flex-basis:100%; min-height:32px; justify-content:center; }
+  }
   .hero .stack:last-child { align-self:stretch; }
   .hero .stack:last-child .card { position:sticky; top:16px; }
   .hero .stack .card :is(.feed,.pending) {
-    height:calc(100dvh - 76px);
+    height:calc((100dvh - 76px) * var(--scale));
+  }
+  .feed:has(article + article)::after {
+    content:''; height:max(0px,calc((100dvh - 76px) * var(--scale) - 56.25cqw - 80px));
   }
   .viewBar .sizeButton { display:none; }
 }
