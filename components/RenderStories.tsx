@@ -413,8 +413,11 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
   const feedbackKey = renderContext(postKey,story)
   const feedback = replies.get(feedbackKey) ?? []
   const context = 'studio-applause:'+feedbackKey
-  const applause = replies.get(context) ?? []
-  const legacy = replies.get('studio-story:'+postKey) ?? []
+  // Old project acknowledgements appeared on the first slide only.
+  const legacy = n===0 && story===latest ? replies.get('studio-story:'+postKey) ?? [] : []
+  const applause = new Map([...legacy,...(replies.get(context) ?? [])].map(r=>[r.authorId || r.author,r.author]))
+  const applauded = applause.has(viewer)
+  const applauseNames = [...applause.values()].join(', ')
   const discussion=useRef<HTMLDivElement>(null)
   const handled=useRef<typeof jump>(null)
   useEffect(()=>{
@@ -565,18 +568,20 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
           {storyDate && <time dateTime={new Date(story.attached).toISOString()}>{storyDate}</time>}
         </div>
         <div className={css.actions}>
-          <button disabled={sending || applause.some(r=>r.authorId===viewer)} aria-label={'Applaus voor ' + story.title}
-            title="Applaus voor deze render"
-            onClick={async () => { setSending(true); setActionError('')
+          <button className={css.applause} aria-disabled={sending || applauded}
+            aria-label={'Applaus voor '+story.title+': '+applause.size+(applauseNames?' · '+applauseNames:'')}
+            onClick={async () => {
+              if(sending || applauded)return
+              setSending(true); setActionError('')
               try { await applaudPost(context,viewer,authorName) }
               catch { setActionError('Je applaus is niet opgeslagen. Probeer het opnieuw.') }
               finally { setSending(false) }
-            }}>👏 {applause.length || 'Applaus'}</button>
+            }}>👏 {applause.size}
+            <span aria-hidden="true">{applauseNames || 'Geef als eerste applaus'}</span>
+          </button>
           <button aria-label="Maak social" title="Maak social" onClick={makeSocial}>Social ↗</button>
         </div>
         <div ref={discussion} className={css.feedback}>
-          {applause.length>0 && <div className={css.claps}>Applaus van {applause.map(r=>r.author).join(', ')}</div>}
-          {legacy.length>0 && n===0 && <div className={css.claps}>Projectapplaus van {legacy.map(r=>r.author).join(', ')}</div>}
           {feedback.length>0 && <ul>{feedback.map(reply=><li id={'story-reply-'+reply.id} tabIndex={-1} key={reply.id}>
             {reply.authorId && <UserAvatar memberId={reply.authorId} size={22} />}
             <div><strong>{reply.author}</strong> {reply.body}</div>

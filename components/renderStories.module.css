@@ -216,7 +216,16 @@
 .actions button { display:flex; align-items:center; justify-content:center; gap:4px; min-height:40px; padding:4px 7px; background:none; border:none; white-space:nowrap; }
 .actions button:hover,.actions button[aria-expanded=true] { background:var(--bg-hover); }
 .feedback { grid-column:1/-1; min-width:0; display:grid; gap:8px; padding:0 4px 8px 0; }
-.claps { font-size:14px; color:var(--text-secondary); overflow-wrap:anywhere; }
+.applause { position:relative; font-variant-numeric:tabular-nums; }
+.actions .applause[aria-disabled=true] { cursor:default; }
+.applause span {
+  display:none; position:absolute; bottom:100%; right:0; z-index:4;
+  width:max-content; max-width:min(240px,55cqw); padding:6px 10px;
+  white-space:normal; overflow-wrap:anywhere; pointer-events:none;
+  background:var(--bg-card); border:1px solid var(--border-light); border-radius:6px;
+  color:var(--text-primary); font-size:13px; box-shadow:0 3px 12px #0003;
+}
+.applause:is(:hover,:focus-visible) span { display:block; }
 .feedback button,.card footer button { min-height:32px; padding:4px 8px; }
 .feedback form { display:flex; gap:8px; align-items:center; }
 .feedback textarea { flex:1; min-width:0; resize:vertical; background:var(--bg-hover); border:1px solid var(--border-light); color:inherit; font:inherit; padding:8px; border-radius:5px; }
