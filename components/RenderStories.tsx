@@ -20,7 +20,7 @@ import { latestExports, renderFamily } from '@/lib/renderStories'
 function StoryScale({storageKey,hidden}:{storageKey:string;hidden:boolean}) {
   const [scale,setScale]=useState(80)
   const controls=useRef<HTMLDivElement>(null)
-  const drag=useRef<{id:number;x:number;y:number;width:number;height:number;initial:number}|null>(null)
+  const drag=useRef<{id:number;x:number;width:number;initial:number}|null>(null)
   useLayoutEffect(()=>{
     try {
       const saved=Number(localStorage.getItem(storageKey))
@@ -39,29 +39,27 @@ function StoryScale({storageKey,hidden}:{storageKey:string;hidden:boolean}) {
     return ()=>clearTimeout(timer)
   },[storageKey,scale])
   return <div ref={controls} className={css.scale} hidden={hidden}>
-    <input type="range" min={60} max={100} value={scale} aria-label="Formaat van de stories"
+    <input type="range" min={60} max={100} value={scale} aria-label="Breedte van de stories"
       aria-valuetext={scale+'%'} onChange={event=>setScale(event.currentTarget.valueAsNumber)} />
     <output>{scale}%</output>
-    <div className={css.grip} title="Sleep om het formaat aan te passen" aria-hidden="true"
+    <div className={css.grip} title="Sleep horizontaal om de breedte aan te passen" aria-hidden="true"
       onPointerDown={event=>{
         const card=event.currentTarget.closest('.'+css.card)
         if(!card || event.button!==0 || !event.isPrimary)return
         event.preventDefault()
         event.currentTarget.setPointerCapture(event.pointerId)
-        const {width,height}=card.getBoundingClientRect()
-        drag.current={id:event.pointerId,x:event.clientX,y:event.clientY,width,height,initial:scale}
+        const {width}=card.getBoundingClientRect()
+        drag.current={id:event.pointerId,x:event.clientX,width,initial:scale}
       }}
       onPointerMove={event=>{
         const start=drag.current
         if(!start || start.id!==event.pointerId)return
         const dx=(start.x-event.clientX)/start.width
-        const dy=(event.clientY-start.y)/start.height
-        const delta=Math.abs(dx)>Math.abs(dy)?dx:dy
-        setScale(Math.max(60,Math.min(100,Math.round(start.initial*(1+delta)))))
+        setScale(Math.max(60,Math.min(100,Math.round(start.initial*(1+dx)))))
       }}
       onLostPointerCapture={()=>{drag.current=null}}>
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-        <path d="M2 3l11 11M2 8l6 6M2 13l1 1"/>
+        <path d="M2 8h12M5 5L2 8l3 3M11 5l3 3-3 3"/>
       </svg>
     </div>
   </div>
@@ -260,7 +258,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const currentPost=posts[i]?.key
   const markReady=useMemo(()=>()=>setPreparedFor(currentPost ?? ''),[currentPost])
   const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:markReady,reload,versions}
-  return <section className={css.card} aria-label={storyTitle} data-large={large}>
+  return <section className={css.card} aria-label={storyTitle} data-large={large} data-expanded={!collapsed}>
     <div className={css.viewBar}>
       <button aria-expanded={!collapsed} onClick={()=>{if(reviewing)queue.setOpen(false);else resize(!collapsed,large)}}>
         <span aria-hidden>{collapsed?'▸':'▾'}</span> {storyTitle}
@@ -275,7 +273,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
       </button>}
     </div>
     {reviewing && <StorySuggestions queue={queue} warm={warm} projects={projects} admin={admin}/>}
-    <div hidden={collapsed || reviewing}>
+    <div className={css.storyBody} hidden={collapsed || reviewing}>
     {loading ? <div className={css.pending} aria-busy="true"><StorySpinner /></div> :
     posts.length ? <div ref={feed} className={css.feed} tabIndex={0}
           onPointerDown={e=>{

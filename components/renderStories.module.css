@@ -107,7 +107,7 @@
   .scale input { width:clamp(72px,18cqw,136px); height:32px; margin:0; accent-color:var(--accent); cursor:ew-resize; }
   .grip {
     position:absolute; bottom:0; left:0; z-index:5; width:30px; height:30px;
-    display:grid; place-items:center; cursor:nesw-resize; touch-action:none; user-select:none;
+    display:grid; place-items:center; cursor:ew-resize; touch-action:none; user-select:none;
     color:var(--text-secondary); background:var(--bg-card); border-top-right-radius:9px;
   }
   .grip:hover,.grip:active { color:var(--accent); background:var(--bg-hover); }
@@ -118,11 +118,18 @@
   }
   .hero .stack:last-child { align-self:stretch; }
   .hero .stack:last-child .card { position:sticky; top:16px; }
-  .hero .stack .card :is(.feed,.pending) {
-    height:calc((100dvh - 76px) * var(--scale));
+  .card[data-expanded=true] {
+    display:grid; grid-template-rows:auto minmax(0,1fr); grid-template-columns:minmax(0,1fr);
+    box-sizing:border-box; height:calc(100dvh - 32px);
+  }
+  .storyBody:not([hidden]) {
+    display:flex; flex-direction:column; container-type:size;
+  }
+  .card .storyBody :is(.feed,.pending) {
+    flex:1; min-height:0; height:auto;
   }
   .feed:has(article + article)::after {
-    content:''; height:max(0px,calc((100dvh - 76px) * var(--scale) - 56.25cqw - 80px));
+    content:''; height:max(0px,calc(100cqh - 56.25cqw - 80px));
   }
   .viewBar .sizeButton { display:none; }
 }
