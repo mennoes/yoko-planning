@@ -10,11 +10,37 @@ import { storyTitle, exportStories, storyCarousel, videoKey, shortRenderLabel, t
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
 import { StoryPreview, StorySpinner } from './StoryPreview'
 import { StorySuggestions, useSuggestions } from './StorySuggestions'
-import { addRenderComment, applaudPost, loadCommentsFor, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
+import { addRenderComment, applaudPost, loadAllComments, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
+import { extractMentions, notifyRenderReply } from '@/lib/notificationsStore'
+import { MentionTextarea } from './MentionTextarea'
 import { useRouter } from 'next/navigation'
 import css from './renderStories.module.css'
 import { getBoardConfig } from '@/lib/boardsRegistry'
 import { latestExports, renderFamily } from '@/lib/renderStories'
+
+function renderContext(post:string, story:RenderStory) {
+  return 'studio-render:' + JSON.stringify([post,story.key,story.attached])
+}
+
+function useStoryReplies(){
+  const [replies,setReplies]=useState(new Map<string,CommentReply[]>())
+  useEffect(()=>{
+    function refresh(){
+      const byContext=new Map<string,CommentReply[]>()
+      for(const row of loadAllComments()){
+        if(!row.contextId?.startsWith('studio-'))continue
+        const list=byContext.get(row.contextId) ?? []
+        list.push(...row.thread)
+        byContext.set(row.contextId,list)
+      }
+      for(const list of byContext.values())list.sort((a,b)=>a.createdAt.localeCompare(b.createdAt))
+      setReplies(byContext)
+    }
+    refresh()
+    return onCommentsUpdate(refresh)
+  },[])
+  return replies
+}
 
 // Keep resizing local to the controls: changing the grid needn't render every video again.
 function StoryScale({storageKey,hidden}:{storageKey:string;hidden:boolean}) {
@@ -112,6 +138,21 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const [reviewer,setReviewer]=useState(false)
   const queue=useSuggestions(!!supabase && reviewer && automatic)
   const reviewing=queue.open && !collapsed
+  const replies=useStoryReplies()
+  const [jump,setJump]=useState<{id:string}|null>(null)
+  const closeQueue=queue.setOpen
+  useEffect(()=>{
+    function follow(hash:string){
+      if(!hash.startsWith('#story-reply-'))return
+      setCollapsed(false)
+      closeQueue(false)
+      setJump({id:hash.slice('#story-reply-'.length)})
+    }
+    const openReply=(e:Event)=>follow((e as CustomEvent<string>).detail)
+    follow(location.hash)
+    window.addEventListener('yoko-story-reply',openReply)
+    return ()=>window.removeEventListener('yoko-story-reply',openReply)
+  },[closeQueue])
   const manualProofs=useRef(new Map<string,string>())
   const cache=useMemo(()=>token ? storyPreviewCache(async(key,signal)=>{
     if(!supabase)return {link:await streamUrl(token,key,signal)}
@@ -258,7 +299,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const warm=allowWarm
   const currentPost=posts[i]?.key
   const markReady=useMemo(()=>()=>setPreparedFor(currentPost ?? ''),[currentPost])
-  const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:markReady,reload,versions}
+  const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:markReady,reload,versions,replies,jump}
   return <section className={css.card} aria-label={storyTitle} data-large={large} data-expanded={!collapsed}>
     <StoryScale storageKey={preference+':scale'} hidden={collapsed} />
     <div className={css.viewBar}>
@@ -316,7 +357,8 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
 }
 
 type Carousel=ReturnType<typeof storyCarousel>
-function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady,reload,active,nearby,buffer,activate}:{
+function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady,reload,active,nearby,buffer,activate,replies,jump}:{
+  replies:Map<string,CommentReply[]>; jump:{id:string}|null
   post:Carousel['posts'][number]; versions:Carousel['versions']
   viewer:string; admin:boolean; token:string|null; open:React.ComponentProps<typeof RenderStories>['open']
   files:ExportFile[]; older:ExportFile[]; setOlder:React.Dispatch<React.SetStateAction<ExportFile[]>>
@@ -325,12 +367,12 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
   cache:ReturnType<typeof storyPreviewCache>|null; warm:boolean; onReady:(key:string)=>void
   reload:number; active:boolean; nearby:boolean; buffer:boolean; activate:()=>void
 }){
-  const { allMembers } = useTeam()
+  const { allMembers,members } = useTeam()
   const router = useRouter()
   const [clipKey, selectClip] = useState('')
   const [version,setVersion]=useState('')
   const [hiding,setHiding]=useState(false)
-  const [applause, setApplause] = useState<string[]>([])
+  const [notifyFailed,setNotifyFailed]=useState('')
   const [sending, setSending] = useState(false)
   const [actionError, setActionError] = useState('')
   const [menu,setMenu]=useState('')
@@ -368,26 +410,49 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
     }).catch(()=>{if(!ac.signal.aborted)setLookup('Oudere versies niet opgehaald.')})
     return ()=>ac.abort()
   },[menuOpen,token,source,family,proofs,manualProofs,setOlder])
-  const feedbackKey = 'studio-render:' + JSON.stringify([postKey,storyKey,story?.attached])
-  const [expanded,setExpanded] = useState('')
-  const showFeedback = expanded === feedbackKey
+  const feedbackKey = renderContext(postKey,story)
+  const feedback = replies.get(feedbackKey) ?? []
+  const context = 'studio-applause:'+feedbackKey
+  const applause = replies.get(context) ?? []
+  const legacy = replies.get('studio-story:'+postKey) ?? []
+  const discussion=useRef<HTMLDivElement>(null)
+  const handled=useRef<typeof jump>(null)
+  useEffect(()=>{
+    if(!jump || handled.current===jump)return
+    for(const clip of post.renders){
+      const match=versions.get(videoKey(clip))?.find(v=>replies.get(renderContext(post.key,v))?.some(r=>r.id===jump.id))
+      if(!match)continue
+      if(story.key!==match.key){
+        selectClip(clip.key)
+        setVersion(match.key)
+        return
+      }
+      const reply=document.getElementById('story-reply-'+jump.id)
+      if(reply){
+        handled.current=jump
+        reply.scrollIntoView({block:'center'})
+        reply.focus({preventScroll:true})
+      }
+      return
+    }
+  },[jump,post,versions,replies,story.key])
   const [drafts,setDrafts] = useState<Record<string,string>>({})
   const draft = drafts[feedbackKey] ?? ''
   const [posting,setPosting] = useState(false)
   const [failedPost,setFailedPost] = useState('')
-  const [feedback,setFeedback] = useState<CommentReply[]>([])
-  useEffect(()=>{
-    const refresh = () => setFeedback(loadCommentsFor(feedbackKey).flatMap(c=>c.thread)
-      .sort((a,b)=>b.createdAt.localeCompare(a.createdAt)))
-    refresh()
-    return onCommentsUpdate(refresh)
-  },[feedbackKey])
-  const context = post ? 'studio-story:' + post.key : ''
-  useEffect(() => {
-    const refresh = () => setApplause(loadCommentsFor(context).flatMap(c => c.thread[0]?.authorId || []))
-    refresh()
-    return onCommentsUpdate(refresh)
-  }, [context])
+  const authorName=allMembers.find(m=>m.id===viewer)?.name || viewer
+  async function submit(){
+    if (!draft.trim() || posting) return
+    setPosting(true); setFailedPost(''); setNotifyFailed('')
+    try {
+      const id=await addRenderComment(feedbackKey,{memberId:viewer,name:authorName},draft)
+      setDrafts(prev=>({...prev,[feedbackKey]:''}))
+      const preview=story.project+' · '+story.title+': '+draft.trim().slice(0,120)
+      await notifyRenderReply(viewer,story.owners,extractMentions(draft,members),id,preview)
+        .catch(()=>setNotifyFailed(feedbackKey))
+    } catch { setFailedPost(feedbackKey) }
+    finally { setPosting(false) }
+  }
   const dateLabel = !story.fileId ? 'Gekoppeld' : story.usedDropboxDate ? 'Gewijzigd in Dropbox' : 'Export'
   const storyDate = story.attached > 0
     ? dateLabel + ' ' + new Date(story.attached).toLocaleDateString('nl-NL',{day:'numeric',month:'short'})
@@ -471,7 +536,7 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
           {clips.map((clip,k)=>
                 <StoryPreview key={JSON.stringify([clip.key,clip.attached,reload])} story={clip} active={active && k===0}
                   standby={k>0} peek={nearby || k>0} buffer={buffer} cache={cache} onReady={onReady}
-                  onEnd={()=>{if(!menuOpen && !showFeedback && n+1<post.renders.length)moveClip(1)}}/>)}
+                  onEnd={()=>{if(!menuOpen && !draft && !posting && !discussion.current?.matches(':focus-within') && n+1<post.renders.length)moveClip(1)}}/>)}
         </div>}
         {!active && story.kind==='video' && <button className={css.play} aria-label={'Afspelen: '+story.project} onClick={activate}><span>▶</span></button>}
         {admin && token && <button className={css.hideVideo} type="button" disabled={hiding}
@@ -500,39 +565,31 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
           {storyDate && <time dateTime={new Date(story.attached).toISOString()}>{storyDate}</time>}
         </div>
         <div className={css.actions}>
-          <button disabled={sending || applause.includes(viewer)} aria-label={'Applaus voor ' + story.project}
-            title={applause.map(id=>allMembers.find(m=>m.id===id)?.name || id).join(', ') || 'Geef het team applaus'}
+          <button disabled={sending || applause.some(r=>r.authorId===viewer)} aria-label={'Applaus voor ' + story.title}
+            title="Applaus voor deze render"
             onClick={async () => { setSending(true); setActionError('')
-              try { await applaudPost(context,viewer,allMembers.find(m=>m.id===viewer)?.name || viewer) }
+              try { await applaudPost(context,viewer,authorName) }
               catch { setActionError('Je applaus is niet opgeslagen. Probeer het opnieuw.') }
               finally { setSending(false) }
-            }}>👏 {applause.length || null}</button>
-          <button title="Feedback" aria-label={feedback.length?'Feedback · '+feedback.length:'Feedback'} aria-expanded={showFeedback} onClick={()=>setExpanded(showFeedback?'':feedbackKey)}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z"/></svg>
-            {feedback.length || null}
-          </button>
+            }}>👏 {applause.length || 'Applaus'}</button>
           <button aria-label="Maak social" title="Maak social" onClick={makeSocial}>Social ↗</button>
         </div>
-        {showFeedback && <div className={css.feedback}>
-          <form onSubmit={async e=>{
-            e.preventDefault()
-            if (!draft.trim() || posting) return
-            setPosting(true); setFailedPost('')
-            try {
-              await addRenderComment(feedbackKey,{memberId:viewer,name:allMembers.find(m=>m.id===viewer)?.name || viewer},draft)
-              setDrafts(prev=>({...prev,[feedbackKey]:''}))
-            } catch { setFailedPost(feedbackKey) }
-            finally { setPosting(false) }
-          }}>
-            <textarea rows={2} placeholder="Feedback op deze render…" aria-label="Feedback op deze render"
-              value={draft} disabled={posting} onChange={e=>{const value=e.target.value;setDrafts(prev=>({...prev,[feedbackKey]:value}))}} />
-            <button disabled={posting || !draft.trim()}>Plaats</button>
+        <div ref={discussion} className={css.feedback}>
+          {applause.length>0 && <div className={css.claps}>Applaus van {applause.map(r=>r.author).join(', ')}</div>}
+          {legacy.length>0 && n===0 && <div className={css.claps}>Projectapplaus van {legacy.map(r=>r.author).join(', ')}</div>}
+          {feedback.length>0 && <ul>{feedback.map(reply=><li id={'story-reply-'+reply.id} tabIndex={-1} key={reply.id}>
+            {reply.authorId && <UserAvatar memberId={reply.authorId} size={22} />}
+            <div><strong>{reply.author}</strong> {reply.body}</div>
+          </li>)}</ul>}
+          <form onSubmit={e=>{e.preventDefault();void submit()}}>
+            <MentionTextarea key={feedbackKey} rows={1} mentionsOnly placeholder="Reageer of tag iemand met @…"
+              value={draft} disabled={posting} onSubmit={submit}
+              onChange={value=>setDrafts(prev=>({...prev,[feedbackKey]:value}))} />
+            <button type="submit" disabled={posting || !draft.trim()}>Plaats</button>
           </form>
           {failedPost===feedbackKey && <small role="alert">Niet geplaatst. Probeer het opnieuw.</small>}
-          {feedback.length>0 && <ul>{feedback.map(reply=><li key={reply.id}>
-            <strong>{reply.author}</strong> {reply.body}
-          </li>)}</ul>}
-        </div>}
+          {notifyFailed===feedbackKey && <small role="alert">Reactie geplaatst, maar de melding is niet bevestigd.</small>}
+        </div>
       </div>
     {actionError && <small role="status">{actionError}</small>}
   </article>

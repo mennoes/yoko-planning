@@ -215,14 +215,21 @@
 .actions { font-size:14px; gap:2px; }
 .actions button { display:flex; align-items:center; justify-content:center; gap:4px; min-height:40px; padding:4px 7px; background:none; border:none; white-space:nowrap; }
 .actions button:hover,.actions button[aria-expanded=true] { background:var(--bg-hover); }
-.feedback { grid-column:1/-1; }
+.feedback { grid-column:1/-1; min-width:0; display:grid; gap:8px; padding:0 4px 8px 0; }
+.claps { font-size:14px; color:var(--text-secondary); overflow-wrap:anywhere; }
 .feedback button,.card footer button { min-height:32px; padding:4px 8px; }
 .feedback form { display:flex; gap:8px; align-items:center; }
 .feedback textarea { flex:1; min-width:0; resize:vertical; background:var(--bg-hover); border:1px solid var(--border-light); color:inherit; font:inherit; padding:8px; border-radius:5px; }
 .feedback button { background:none; border:0; color:inherit; font-weight:650; cursor:pointer; }
 .feedback button:disabled { opacity:.5; cursor:default; }
-.feedback ul { margin:8px 0 0; padding:0; list-style:none; max-height:200px; overflow:auto; }
-.feedback li { font-size:15px; padding-block:5px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.feedback form > div { min-width:0; }
+.feedback form textarea { display:block; font-size:16px !important; line-height:1.4; }
+.feedback form textarea:focus { outline:1px solid var(--accent) !important; }
+.feedback form > button:not(:disabled) { color:var(--accent); }
+.feedback ul { margin:0; padding:0; list-style:none; }
+.feedback li { display:flex; align-items:flex-start; gap:8px; font-size:15px; line-height:1.45; padding-block:5px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.feedback li:focus { background:var(--accent-light); outline:1px solid var(--accent); }
+.feedback li strong { font-weight:600; }
 .actions button:disabled { cursor:default; }
 .card header span,.card small {font-size:14px;}
 .file,.people {font-size:15px;}

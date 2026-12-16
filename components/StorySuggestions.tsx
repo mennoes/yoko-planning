@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { studio, type ExportReview } from '@/lib/studioClient'
 import { scheduleStories } from '@/lib/storySchedule'
 import { storyTitle, dropboxPath, type StudioProject } from '@/lib/renderStories'
@@ -64,10 +64,10 @@ export function useSuggestions(enabled:boolean){
     finally{busy.current=false;setSaving(false)}
   }
   const next=items.length>1 ? items[(index+1)%items.length] : undefined
-  function toggle(value:boolean){
+  const toggle=useCallback((value:boolean)=>{
     setOpen(value)
     if(value && !busy.current){setNotice('');setRetry(n=>n+1)}
-  }
+  },[])
   return {item,next,index,count:items.length,open:enabled && open,setOpen:toggle,move,decide,saving,error,notice,retry,refresh:()=>setRetry(n=>n+1)}
 }
 

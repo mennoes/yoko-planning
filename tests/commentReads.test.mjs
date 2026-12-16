@@ -42,6 +42,30 @@ test('idea comments reach a second client independently, with no phantom on fail
   assert.equal(b.loadCommentsFor('studio-render:two').length,0)
   await assert.rejects(a.addRenderComment('studio-render:two',author,'offline'),/offline/)
   assert.equal(a.loadCommentsFor('studio-render:two').length,0)
+  await a.applaudPost('studio-applause:one','menno','Menno')
+  await a.applaudPost('studio-applause:two','menno','Menno')
+  await b.applaudPost('studio-applause:one','odette','Odette')
+  await b.pullCommentsAll()
+  assert.equal(b.loadCommentsFor('studio-applause:one').length,2)
+  assert.equal(b.loadCommentsFor('studio-applause:two').length,1)
+  assert.equal(b.loadCommentsFor('studio-render:one').length,1)
+})
+
+test('render replies notify owners and tags once, excluding self and unassigned', async()=>{
+  const source=readFileSync(new URL('../lib/notificationsStore.ts',import.meta.url),'utf8')
+  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+  const exports={}, rows=[]
+  const supabase={from(table){
+    assert.equal(table,'notifications')
+    return {insert(batch){rows.push(...batch);return {error:null}}}
+  }}
+  runInNewContext(code,{exports,require:()=>({supabase})})
+  const tags=exports.extractMentions('@Anne-Fleur check @Menno @Odette!',[
+    {name:'Anne-Fleur',id:'af'},{name:'Menno',id:'menno'},{name:'Odette',id:'odette'},
+  ])
+  await exports.notifyRenderReply('menno',['menno','odette','vincent','unassigned'],tags,'abc','test')
+  assert.deepEqual(rows.map(r=>[r.recipient_id,r.kind]),[['odette','mention'],['vincent','comment'],['af','mention']])
+  assert.ok(rows.every(r=>r.href==='/#story-reply-abc' && r.actor_id==='menno'))
 })
 
 test('parallel opens share a read, idle checks omit bodies and a single edit fetches one thread', async () => {

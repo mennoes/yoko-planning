@@ -38,7 +38,7 @@ type ItemOpt = ItemRefResolved
  */
 export function MentionTextarea({
   value, onChange, onMentionsChange, placeholder, rows = 2, autoFocus,
-  onSubmit,
+  onSubmit, mentionsOnly = false, disabled = false,
 }: {
   value: string
   onChange: (v: string) => void
@@ -47,6 +47,8 @@ export function MentionTextarea({
   rows?: number
   autoFocus?: boolean
   onSubmit?: () => void
+  mentionsOnly?: boolean
+  disabled?: boolean
 }) {
   // Live team-lijst (Supabase-backed, of de nep-lijst op /demo — zie
   // TeamContext) i.p.v. de statische team.json-import: zo kan deze
@@ -62,11 +64,12 @@ export function MentionTextarea({
   // Laad alle board-items een keer + ververs als een bord wijzigt zodat
   // nieuwe items meteen vindbaar zijn vanuit de picker.
   useEffect(() => {
+    if (mentionsOnly) return
     function refresh() { setAllItems(loadAllItemsFlat()) }
     refresh()
     window.addEventListener('yoko-board-update', refresh)
     return () => window.removeEventListener('yoko-board-update', refresh)
-  }, [])
+  }, [mentionsOnly])
 
   // detecteer "@filter" of "#filter" net vóór de caret
   function detectTrigger(text: string, caret: number) {
@@ -74,7 +77,7 @@ export function MentionTextarea({
     const mAt = before.match(/(?:^|\s)@([A-Za-z\-]*)$/)
     if (mAt) { setMode('mention'); setFilter(mAt[1]); setIdx(0); return }
     const mHash = before.match(/(?:^|\s)#([A-Za-z0-9\-_ ]*)$/)
-    if (mHash) { setMode('itemref'); setFilter(mHash[1]); setIdx(0); return }
+    if (!mentionsOnly && mHash) { setMode('itemref'); setFilter(mHash[1]); setIdx(0); return }
     setMode(null)
   }
 
@@ -153,7 +156,8 @@ export function MentionTextarea({
 
   return (
     <div style={{ position: 'relative', flex: 1 }}>
-      <textarea ref={ref}
+      <textarea ref={ref} disabled={disabled}
+        onBlur={mentionsOnly ? () => setMode(null) : undefined}
         value={value}
         onChange={e => handleChange(e.target.value)}
         onKeyDown={e => {
@@ -191,7 +195,7 @@ export function MentionTextarea({
           zIndex: 9100,
         }}>
           {filteredMembers.map((m, i) => (
-            <button key={m.id}
+            <button type="button" key={m.id}
               onMouseDown={e => { e.preventDefault(); applyMember(m) }}
               onMouseEnter={() => setIdx(i)}
               style={{

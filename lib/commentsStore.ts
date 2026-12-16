@@ -117,6 +117,7 @@ async function addSingleComment(contextId: string, kind: 'idea' | 'board_item', 
     if (error) throw error
   }
   cacheComment(comment)
+  return id
 }
 
 export function saveComment(c: CommentThread): void {
@@ -124,7 +125,7 @@ export function saveComment(c: CommentThread): void {
   pushCommentRemote(c).catch(() => {})
 }
 
-// One independent acknowledgement per account and project. A concurrent click
+// One independent acknowledgement per account and context. A concurrent click
 // never rewrites another colleague's reaction or the project's board row.
 export async function applaudPost(contextId: string, memberId: string, name: string) {
   const account = supabase ? await getCurrentUserId() : memberId

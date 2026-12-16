@@ -228,6 +228,7 @@ export function NotificationBell({ label }: { label?: string } = {}) {
                 onClick={() => {
                   setOpen(false); markRead(n.id)
                   const url = new URL(n.href!, window.location.origin)
+                  if (url.hash.startsWith('#story-reply-')) window.dispatchEvent(new CustomEvent('yoko-story-reply',{detail:url.hash}))
                   const id = url.searchParams.get('drawer')
                   if (id) window.dispatchEvent(new CustomEvent('yoko-open-item', { detail: {
                     board: decodeURIComponent(url.pathname.split('/')[2] ?? ''), id,

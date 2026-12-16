@@ -55,6 +55,19 @@ export async function createNotification(n: {
   })
 }
 
+export async function notifyRenderReply(actor:string, owners:string[], mentions:string[], replyId:string, body:string) {
+  const tagged = new Set(mentions)
+  const rows = [...new Set([...owners,...mentions])]
+    .filter(id => id && id !== actor && id !== 'unassigned')
+    .map(recipient_id => ({
+      recipient_id, actor_id:actor, kind:tagged.has(recipient_id)?'mention':'comment',
+      context_kind:'board_item', context_id:replyId, href:'/#story-reply-'+replyId, body,
+    }))
+  if (!supabase || !rows.length) return
+  const {error} = await supabase.from('notifications').insert(rows)
+  if (error) throw error
+}
+
 export async function markRead(id: string): Promise<void> {
   if (!supabase) return
   await supabase.from('notifications').update({ read: true }).eq('id', id)
