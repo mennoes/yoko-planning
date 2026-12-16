@@ -141,6 +141,20 @@ export async function applaudPost(contextId: string, memberId: string, name: str
   cacheComment(comment)
 }
 
+export async function withdrawApplause(context:string,memberId:string,legacy?:string) {
+  const account=supabase ? await getCurrentUserId() : memberId
+  if(!account)throw new Error('Niet ingelogd')
+  if(!context.startsWith('studio-applause:') || (legacy && !legacy.startsWith('studio-story:')))throw new Error('Ongeldig applaus')
+  const ids=[context,...(legacy?[legacy]:[])].map(key=>JSON.stringify([key,account]))
+  if(supabase){
+    for(const id of ids){
+      const {error}=await supabase.from('comments').delete().eq('author_id',account).eq('id',id)
+      if(error)throw error
+    }
+  }
+  writeCache(loadAllComments().filter(c=>!ids.includes(c.id)),context)
+}
+
 /** Cache a server-confirmed comment without writing it back to the server. */
 export function cacheComment(c: CommentThread): void {
   const all = loadAllComments()

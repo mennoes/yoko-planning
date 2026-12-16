@@ -301,17 +301,18 @@ test('admin consent is required; two planner logins can play only approved expor
   assert.equal((await request('admin','disconnect')).status,200)
   assert.equal((await request('phone','feed')).status,409)
 })
-test('only admins hide a video for all viewers, without removing Dropbox files',async()=>{
+test('hiding a video persists for the authenticated viewer only, including admins',async()=>{
   const {request,folder,ticket}=app()
   await request('admin','activate',{ticket,folders:[folder]})
   const key='0123456789abcdef'
-  assert.equal((await request('phone','hideVideo',{key})).status,403)
+  assert.equal((await request('bad','hideVideo',{key})).status,401)
   assert.equal((await request('admin','hideVideo',{key:'../other'})).status,400)
-  const {until}=await (await request('admin','hideVideo',{key})).json()
-  assert.ok(until)
-  const status=await (await request('phone','status')).json()
-  assert.equal(status.hidden[key],until)
-  assert.equal(status.connected,true)
+  for(const viewer of ['admin','phone']){
+    const {until}=await (await request(viewer,'hideVideo',{key,userId:'desktop'})).json()
+    assert.ok(until)
+    assert.equal((await (await request(viewer,'status')).json()).hidden[key],until)
+    assert.equal((await (await request('desktop','status')).json()).hidden[key],undefined)
+  }
 })
 test('automatic projects: scoped opt-in, authenticated playback, move and revocation',async()=>{
   const {request,folder,ticket,move}=app()

@@ -14,6 +14,14 @@ test('idea comments reach a second client independently, with no phantom on fail
         rows.push({ ...row, version: '1', created_at: row.thread[0].createdAt })
         return { error: null }
       },
+      delete(){return {eq(field,account){
+        assert.equal(field,'author_id')
+        return {eq(key,id){
+          const index=rows.findIndex(r=>r.author_id===account && r[key]===id)
+          if(index>=0)rows.splice(index,1)
+          return {error:null}
+        }}
+      }}},
       select() { return { order() { return this }, range() { return { data: rows } },
         in(field,ids) { return { data:rows.filter(row=>ids.includes(row[field])) } } } },
     }
@@ -49,6 +57,15 @@ test('idea comments reach a second client independently, with no phantom on fail
   assert.equal(b.loadCommentsFor('studio-applause:one').length,2)
   assert.equal(b.loadCommentsFor('studio-applause:two').length,1)
   assert.equal(b.loadCommentsFor('studio-render:one').length,1)
+  await a.applaudPost('studio-story:project','menno','Menno')
+  await a.withdrawApplause('studio-applause:one','menno','studio-story:project')
+  await b.pullCommentsAll()
+  assert.equal(b.loadCommentsFor('studio-story:project').length,0)
+  assert.deepEqual(Array.from(b.loadCommentsFor('studio-applause:one'),r=>r.thread[0].authorId),['odette'])
+  assert.equal(b.loadCommentsFor('studio-applause:two').length,1)
+  await a.applaudPost('studio-applause:one','menno','Menno')
+  await b.pullCommentsAll()
+  assert.equal(b.loadCommentsFor('studio-applause:one').length,2)
 })
 
 test('render replies notify owners and tags once, excluding self and unassigned', async()=>{

@@ -10,7 +10,7 @@ import { storyTitle, exportStories, storyCarousel, videoKey, shortRenderLabel, t
 import { storyPreviewCache } from '@/lib/storyPreviewCache'
 import { StoryPreview, StorySpinner } from './StoryPreview'
 import { StorySuggestions, useSuggestions } from './StorySuggestions'
-import { addRenderComment, applaudPost, loadAllComments, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
+import { addRenderComment, applaudPost, withdrawApplause, loadAllComments, onCommentsUpdate, type CommentReply } from '@/lib/commentsStore'
 import { extractMentions, notifyRenderReply } from '@/lib/notificationsStore'
 import { MentionTextarea } from './MentionTextarea'
 import { useRouter } from 'next/navigation'
@@ -299,7 +299,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const warm=allowWarm
   const currentPost=posts[i]?.key
   const markReady=useMemo(()=>()=>setPreparedFor(currentPost ?? ''),[currentPost])
-  const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:markReady,reload,versions,replies,jump}
+  const shared={viewer,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:markReady,reload,versions,replies,jump}
   return <section className={css.card} aria-label={storyTitle} data-large={large} data-expanded={!collapsed}>
     <StoryScale storageKey={preference+':scale'} hidden={collapsed} />
     <div className={css.viewBar}>
@@ -357,10 +357,10 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
 }
 
 type Carousel=ReturnType<typeof storyCarousel>
-function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady,reload,active,nearby,buffer,activate,replies,jump}:{
+function StoryPost({post,versions,viewer,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady,reload,active,nearby,buffer,activate,replies,jump}:{
   replies:Map<string,CommentReply[]>; jump:{id:string}|null
   post:Carousel['posts'][number]; versions:Carousel['versions']
-  viewer:string; admin:boolean; token:string|null; open:React.ComponentProps<typeof RenderStories>['open']
+  viewer:string; token:string|null; open:React.ComponentProps<typeof RenderStories>['open']
   files:ExportFile[]; older:ExportFile[]; setOlder:React.Dispatch<React.SetStateAction<ExportFile[]>>
   setHidden:React.Dispatch<React.SetStateAction<Record<string,number>>>
   proofs:React.RefObject<Map<string,string>>; manualProofs:React.RefObject<Map<string,string>>
@@ -474,7 +474,7 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
   }
   async function removeVideo(){
     const versions=story.kind==='video'?' inclusief alle versies':''
-    if(!latest || hiding || !window.confirm('“'+story.title+'”'+versions+' voor iedereen uit '+storyTitle+' halen?\n\nDe andere renders blijven zichtbaar. De bestanden blijven in Dropbox.'))return
+    if(!latest || hiding || !window.confirm('“'+story.title+'”'+versions+' voor jezelf verbergen?\n\nJe collega’s blijven dit zien.'))return
     const key=videoKey(latest)
     setHiding(true);setActionError('')
     try{
@@ -542,9 +542,9 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
                   onEnd={()=>{if(!menuOpen && !draft && !posting && !discussion.current?.matches(':focus-within') && n+1<post.renders.length)moveClip(1)}}/>)}
         </div>}
         {!active && story.kind==='video' && <button className={css.play} aria-label={'Afspelen: '+story.project} onClick={activate}><span>▶</span></button>}
-        {admin && token && <button className={css.hideVideo} type="button" disabled={hiding}
-          aria-label={(story.kind==='video'?'Video':'Afbeelding')+' uit '+storyTitle+' halen: '+story.title}
-          title={(story.kind==='video'?'Deze video en alle versies':'Deze afbeelding')+' uit '+storyTitle+' halen'} onClick={removeVideo}>×</button>}
+        {supabase && token && <button className={css.hideVideo} type="button" disabled={hiding}
+          aria-label={'Alleen voor mij verbergen: '+story.title}
+          title="Alleen voor mij verbergen" onClick={removeVideo}>×</button>}
         {post.renders.length > 1 && <div className={css.clipButtons}>
           {[-1,1].map(delta=><button key={delta} type="button"
             aria-label={delta<0?'Vorige video':'Volgende video'} onClick={()=>moveClip(delta)}>
@@ -568,16 +568,19 @@ function StoryPost({post,versions,viewer,admin,token,open,files,older,setOlder,s
           {storyDate && <time dateTime={new Date(story.attached).toISOString()}>{storyDate}</time>}
         </div>
         <div className={css.actions}>
-          <button className={css.applause} aria-disabled={sending || applauded}
+          <button className={css.applause} aria-pressed={applauded} aria-disabled={sending}
             aria-label={'Applaus voor '+story.title+': '+applause.size+(applauseNames?' · '+applauseNames:'')}
             onClick={async () => {
-              if(sending || applauded)return
+              if(sending)return
               setSending(true); setActionError('')
-              try { await applaudPost(context,viewer,authorName) }
+              try {
+                if(applauded)await withdrawApplause(context,viewer,legacy.some(r=>r.authorId===viewer)?'studio-story:'+postKey:undefined)
+                else await applaudPost(context,viewer,authorName)
+              }
               catch { setActionError('Je applaus is niet opgeslagen. Probeer het opnieuw.') }
               finally { setSending(false) }
             }}>👏 {applause.size}
-            <span aria-hidden="true">{applauseNames || 'Geef als eerste applaus'}</span>
+            <span aria-hidden="true">👏 {applauseNames || 'Geef als eerste applaus'}</span>
           </button>
           <button aria-label="Maak social" title="Maak social" onClick={makeSocial}>Social ↗</button>
         </div>

@@ -330,18 +330,21 @@ async function respectSkips(c:Connection, files:ExportFile[]){
   const seen=await decisions(c)
   return files.filter(f=>!f.rev || !seen.has(marker(c,f,'skip')))
 }
-export async function hiddenVideos(){
+const personalHides=(userId:string)=>'dismissed-videos/'+userId
+export async function hiddenVideos(userId?:string){
   const hidden:Record<string,number>={}
-  for(const name of await markerNames('hidden-videos')){
+  // Keep old studio-wide removals private. New dismissals only affect the signed-in viewer.
+  const lists=await Promise.all(['hidden-videos',...(userId?[personalHides(userId)]:[])].map(markerNames))
+  for(const list of lists)for(const name of list){
     if(!/^[a-f0-9]{16}-\d{13}$/.test(name))continue
     const [id,time]=name.split('-')
     if(Number(time)>=Date.now()-storyLifetime)hidden[id]=Math.max(hidden[id]??0,Number(time))
   }
   return hidden
 }
-export async function hideVideo(id:string){
+export async function hideVideo(id:string,userId:string){
   const until=Date.now()
-  const {error}=await supabaseAdmin!.storage.from(bucket).upload('hidden-videos/'+id+'-'+until,
+  const {error}=await supabaseAdmin!.storage.from(bucket).upload(personalHides(userId)+'/'+id+'-'+until,
     Buffer.from('1'),{upsert:false,contentType:'application/octet-stream'})
   if(error)throw error
   return until

@@ -39,14 +39,13 @@ export async function POST(req:Request){
       }
       return json({ok:true})
     }
-    if(body.action==='status')return json({admin,reviewer,hidden:c?await hiddenVideos():{},connected:!!c,allDropbox:!!c?.allDropbox,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
+    if(body.action==='status')return json({admin,reviewer,hidden:c?await hiddenVideos(user.id):{},connected:!!c,allDropbox:!!c?.allDropbox,automatic:!!c?.automaticSince,roots:admin&&c?roots(c):undefined,folders:admin?c?.folders:undefined})
     if(!c)return json({error:'unlinked'},409)
-    if(body.action==='feed')preparePlayback(c)
     if(body.action==='hideVideo'){
-      if(!admin)return json({},403)
       if(typeof body.key!=='string'|| !/^[a-f0-9]{16}$/.test(body.key))return json({},400)
-      return json({until:await hideVideo(body.key)})
+      return json({until:await hideVideo(body.key,user.id)})
     }
+    if(body.action==='feed')preparePlayback(c)
     if(body.action==='review' || body.action==='decide' || body.action==='reviewPreview'){
       if(!reviewer)return json({},403)
       if(body.action==='reviewPreview'){

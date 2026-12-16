@@ -217,10 +217,11 @@
 .actions button:hover,.actions button[aria-expanded=true] { background:var(--bg-hover); }
 .feedback { grid-column:1/-1; min-width:0; display:grid; gap:8px; padding:0 4px 8px 0; }
 .applause { position:relative; font-variant-numeric:tabular-nums; }
+.actions .applause[aria-pressed=true] { background:var(--accent-light); color:var(--accent); }
 .actions .applause[aria-disabled=true] { cursor:default; }
 .applause span {
-  display:none; position:absolute; bottom:100%; right:0; z-index:4;
-  width:max-content; max-width:min(240px,55cqw); padding:6px 10px;
+  display:none; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); z-index:4;
+  width:max-content; max-width:min(156px,55cqw); padding:6px 10px; text-align:center;
   white-space:normal; overflow-wrap:anywhere; pointer-events:none;
   background:var(--bg-card); border:1px solid var(--border-light); border-radius:6px;
   color:var(--text-primary); font-size:13px; box-shadow:0 3px 12px #0003;
