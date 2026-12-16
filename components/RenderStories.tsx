@@ -24,7 +24,7 @@ function StoryScale({storageKey,hidden}:{storageKey:string;hidden:boolean}) {
   useLayoutEffect(()=>{
     try {
       const saved=Number(localStorage.getItem(storageKey))
-      if(Number.isInteger(saved) && saved>=60 && saved<=100)setScale(saved)
+      if(saved>=60 && saved<=100)setScale(saved)
     } catch {}
     const hero=controls.current?.closest<HTMLElement>('.'+css.hero)
     return ()=>{hero?.style.removeProperty('--scale')}
@@ -38,11 +38,17 @@ function StoryScale({storageKey,hidden}:{storageKey:string;hidden:boolean}) {
     },150)
     return ()=>clearTimeout(timer)
   },[storageKey,scale])
-  return <div ref={controls} className={css.scale} hidden={hidden}>
-    <input type="range" min={60} max={100} value={scale} aria-label="Breedte van de stories"
-      aria-valuetext={scale+'%'} onChange={event=>setScale(event.currentTarget.valueAsNumber)} />
-    <output>{scale}%</output>
-    <div className={css.grip} title="Sleep horizontaal om de breedte aan te passen" aria-hidden="true"
+  const clamp=(value:number)=>Math.max(60,Math.min(100,Math.round(value*100)/100))
+  return <div ref={controls} className={css.grip} hidden={hidden}
+      role="separator" aria-orientation="vertical" tabIndex={0}
+      aria-label="Breedte van de stories" aria-valuemin={60} aria-valuemax={100}
+      aria-valuenow={scale} aria-valuetext={Math.round(scale)+'%'}
+      title="Sleep naar links of rechts om de breedte aan te passen"
+      onKeyDown={event=>{
+        if(event.key!=='ArrowLeft' && event.key!=='ArrowRight')return
+        event.preventDefault()
+        setScale(clamp(scale+(event.key==='ArrowLeft'?1:-1)))
+      }}
       onPointerDown={event=>{
         const card=event.currentTarget.closest('.'+css.card)
         if(!card || event.button!==0 || !event.isPrimary)return
@@ -55,14 +61,9 @@ function StoryScale({storageKey,hidden}:{storageKey:string;hidden:boolean}) {
         const start=drag.current
         if(!start || start.id!==event.pointerId)return
         const dx=(start.x-event.clientX)/start.width
-        setScale(Math.max(60,Math.min(100,Math.round(start.initial*(1+dx)))))
+        setScale(clamp(start.initial*(1+dx)))
       }}
-      onLostPointerCapture={()=>{drag.current=null}}>
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-        <path d="M2 8h12M5 5L2 8l3 3M11 5l3 3-3 3"/>
-      </svg>
-    </div>
-  </div>
+      onLostPointerCapture={()=>{drag.current=null}} />
 }
 
 export function RenderStories({ linked, projects, viewer, open }: { linked: RenderStory[]; projects: StudioProject[]; viewer: string
@@ -259,6 +260,7 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
   const markReady=useMemo(()=>()=>setPreparedFor(currentPost ?? ''),[currentPost])
   const shared={viewer,admin,token,open,files,older,setOlder,setHidden,proofs,manualProofs,cache,warm,onReady:markReady,reload,versions}
   return <section className={css.card} aria-label={storyTitle} data-large={large} data-expanded={!collapsed}>
+    <StoryScale storageKey={preference+':scale'} hidden={collapsed} />
     <div className={css.viewBar}>
       <button aria-expanded={!collapsed} onClick={()=>{if(reviewing)queue.setOpen(false);else resize(!collapsed,large)}}>
         <span aria-hidden>{collapsed?'▸':'▾'}</span> {storyTitle}
@@ -267,7 +269,6 @@ export function RenderStories({ linked, projects, viewer, open }: { linked: Rend
         onClick={()=>{if(collapsed)resize(false,large);queue.setOpen(!reviewing)}}>
         Project koppelen <span>{queue.count || (queue.error?'!':0)}</span>
       </button>}
-      <StoryScale storageKey={preference+':scale'} hidden={collapsed || reviewing} />
       {!collapsed && !reviewing && <button className={css.sizeButton} onClick={()=>resize(false,!large)}>
         <span aria-hidden>↕</span> {large?'Compacter':'Hoger'}
       </button>}

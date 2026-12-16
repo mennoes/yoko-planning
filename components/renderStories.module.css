@@ -80,7 +80,7 @@
 .choice input,.choice select { width:100%; min-width:0; color:inherit; font:inherit; background:var(--bg-hover); border:1px solid var(--border); padding:10px; border-radius:6px; }
 .choice .reviewActions { padding:0; }
 .choice .loose { background:none; color:var(--text-secondary); border:0; }
-.scale { display:none; }
+.grip { display:none; }
 @media(min-width:769px) {
   .suggestions { max-height:calc(100dvh - 76px); overflow-y:auto; }
   .suggestions .stage { max-height:44dvh; width:100%; }
@@ -103,15 +103,15 @@
     gap:var(--gap);
     grid-template-columns:minmax(0,1fr) max(min(360px,55%),calc((100% - min(43%, 600px) - var(--gap)) * var(--scale)));
   }
-  .scale:not([hidden]) { display:flex; align-items:center; gap:6px; flex:none; margin-right:10px; }
-  .scale input { width:clamp(72px,18cqw,136px); height:32px; margin:0; accent-color:var(--accent); cursor:ew-resize; }
-  .grip {
-    position:absolute; bottom:0; left:0; z-index:5; width:30px; height:30px;
+  .grip:not([hidden]) {
+    position:absolute; inset:0 auto 0 -12px; z-index:5; width:22px;
     display:grid; place-items:center; cursor:ew-resize; touch-action:none; user-select:none;
-    color:var(--text-secondary); background:var(--bg-card); border-top-right-radius:9px;
   }
-  .grip:hover,.grip:active { color:var(--accent); background:var(--bg-hover); }
-  .scale output { width:42px; text-align:center; font-size:13px; font-variant-numeric:tabular-nums; color:var(--text-secondary); }
+  .grip::before {
+    content:''; width:4px; height:48px; border-radius:4px; background:var(--text-secondary);
+    opacity:.6; transition:height .15s,opacity .15s;
+  }
+  .grip:is(:hover,:active,:focus-visible)::before { height:84px; background:var(--accent); opacity:1; }
   @container (max-width:460px) {
     .viewBar { flex-wrap:wrap; }
     .viewBar .suggestionTab { order:1; flex-basis:100%; min-height:32px; justify-content:center; }
@@ -119,10 +119,14 @@
   .hero .stack:last-child { align-self:stretch; }
   .hero .stack:last-child .card { position:sticky; top:16px; }
   .card[data-expanded=true] {
+    overflow:visible;
     display:grid; grid-template-rows:auto minmax(0,1fr); grid-template-columns:minmax(0,1fr);
     box-sizing:border-box; height:calc(100dvh - 32px);
   }
+  .card[data-expanded=true] .viewBar { overflow:hidden; border-radius:13px 13px 0 0; }
+  .card :is(.storyBody,.suggestions) { border-radius:0 0 13px 13px; }
   .storyBody:not([hidden]) {
+    overflow:hidden;
     display:flex; flex-direction:column; container-type:size;
   }
   .card .storyBody :is(.feed,.pending) {
