@@ -220,7 +220,7 @@ details[open] > .heading::before { transform: translateY(-2px) rotate(45deg); }
   user-select: none;
   -webkit-user-select: none;
 }
-.grip { display: grid; place-items: center; height: 24px; }
+.grip { display: grid; place-items: center; height: 30px; }
 .grip::before {
   content: '';
   width: 44px;
