@@ -36,6 +36,7 @@ import { loadGroups, boardUndo, restoreTrashItem, subscribeRemoteBoard, softDele
 import { saveTimelineEdit as saveGroups } from '@/lib/autoStatus'
 import { supabase } from '@/lib/supabase'
 import { useIsMobile }     from '@/lib/useIsMobile'
+import { ItemSheetHeader } from './ItemSheetHeader'
 import { DistributionPie } from './DistributionPie'
 import { normalizeOwnerHours, rebalanceOwnerHours, scaleOwnerHours, commonOwnerIds, inheritParentOwners } from '@/lib/ownerHours'
 import { autoMoveDoneItems } from '@/lib/doneAutoMove'
@@ -2779,32 +2780,34 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
   if (typeof document === 'undefined') return null
   return createPortal(
     <>
-      <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', zIndex: 9000 }} />
+      <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: isMobile ? 'rgba(0,0,0,.5)' : 'rgba(0,0,0,0.35)', touchAction: 'none', zIndex: 9000 }} />
       {/* Compacte velden met dezelfde schaal in het hele detailvenster. */}
       <CelSchaalCtx.Provider value={isMobile ? 0.9 : 1}>
-      <div role="dialog" aria-label="Itemdetails" aria-modal="true" data-item-drawer="" onClick={e => e.stopPropagation()} style={{
-        position: 'fixed', top: 0, right: 0, bottom: 0,
+      <div role="dialog" aria-label="Itemdetails" aria-modal="true" data-item-drawer="" className={isMobile ? detail.sheet : undefined} onClick={e => e.stopPropagation()} style={{
+        position: 'fixed', top: isMobile ? 'max(8dvh, env(safe-area-inset-top))' : 0, right: 0, bottom: 0,
         width: isMobile ? '100vw' : `min(${breedte}px, 96vw)`, zIndex: 9001,
-        background: 'var(--bg-base)', borderLeft: '1px solid var(--border)',
+        background: 'var(--bg-base)', borderLeft: isMobile ? undefined : '1px solid var(--border)',
+        borderRadius: isMobile ? '20px 20px 0 0' : undefined,
         display: 'flex', flexDirection: 'column', overflow: 'hidden',
         boxShadow: '-12px 0 40px rgba(0,0,0,0.35)',
       }}>
         {/* Sleepgreep op de linkerrand: trek het venster breder of smaller.
             De keuze blijft bewaard, want het is een voorkeur en geen
             instelling die je per item opnieuw wilt maken. */}
-        <div onPointerDown={startBreedteSleep}
+        {!isMobile && <div onPointerDown={startBreedteSleep}
           title="Sleep om het venster breder of smaller te maken"
           style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 6,
-            cursor: 'ew-resize', zIndex: 2 }} />
+            cursor: 'ew-resize', zIndex: 2 }} />}
         {/* Header */}
+        <ItemSheetHeader mobile={isMobile} onClose={onClose}>
         <div style={{
-          padding: isMobile ? '11px 12px 9px' : '15px 18px 12px', borderBottom: '1px solid var(--border)',
+          padding: isMobile ? '2px 14px 10px' : '15px 18px 12px', borderBottom: '1px solid var(--border)',
           display: 'flex', alignItems: 'flex-start', gap: isMobile ? 8 : 11,
           background: 'var(--bg-card)',
         }}>
           <div style={{ width: 5, alignSelf: 'stretch', borderRadius: 3, background: accent, flexShrink: 0 }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ marginBottom: isMobile ? 5 : 8, display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 8, minWidth: 0, flexWrap: 'wrap' }}>
+          <div className={isMobile ? detail.sheetTitle : undefined} style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ marginBottom: isMobile ? 0 : 8, display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 8, minWidth: 0, flexWrap: 'wrap' }}>
               <span className={detail.fieldLabel}>Agenda</span>
               {agendaHref ? (
                 <Link href={agendaHref} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 8px', borderRadius: 6,
@@ -2853,7 +2856,7 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
             ) : (
               <h2 onClick={() => { if (!isGoogle) { setNameDraft(item.name); setEditName(true) } }}
                 title={isGoogle ? 'Bewerk in Google Calendar' : 'Klik om te bewerken'}
-                style={{ margin: 0, fontSize: isMobile ? 19 : 21, fontWeight: 700, color: 'var(--text-primary)',
+                style={{ margin: 0, fontSize: isMobile ? 22 : 21, fontWeight: 700, color: 'var(--text-primary)',
                   cursor: isGoogle ? 'default' : 'text', lineHeight: 1.22, letterSpacing: '-0.01em' }}>
                 {item.name}
               </h2>
@@ -2862,11 +2865,12 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
           <button onClick={onClose} title="Sluiten (Esc)"
             style={{ background: 'var(--bg-hover)', border: '1px solid var(--border-light)', borderRadius: 8,
               cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 20, lineHeight: 1,
-              width: 32, height: 32, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
+              width: isMobile ? 40 : 32, height: isMobile ? 40 : 32, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
         </div>
+        </ItemSheetHeader>
 
         {/* Body: properties + comments */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '9px 10px 14px' : '14px 18px 18px' }}>
+        <div style={{ flex: 1, overflowY: 'auto', overscrollBehavior: 'contain', padding: isMobile ? '9px 10px 14px' : '14px 18px 18px', ...(isMobile && { paddingBottom: 'calc(14px + env(safe-area-inset-bottom))' }) }}>
           <div data-testid="item-detail-summary" className={detail.summary}>
             {planningPropertyCols.length > 0 && <details open className={detail.planning}>
               <summary className={detail.heading}>Planning</summary>

@@ -213,3 +213,26 @@ details[open] > .heading::before { transform: translateY(-2px) rotate(45deg); }
   .sort button { flex: 1; }
   .subRow { grid-template-columns: minmax(0, 1fr) 52px 30px 99px 32px; padding-inline: 5px; }
 }
+.sheetHeader {
+  flex: none;
+  background: var(--bg-card);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.grip { display: grid; place-items: center; height: 24px; }
+.grip::before {
+  content: '';
+  width: 44px;
+  height: 5px;
+  border-radius: 4px;
+  background: var(--text-muted);
+  opacity: .65;
+}
+.sheetTitle { display: flex; flex-direction: column; gap: 7px; }
+.sheetTitle > :is(h2, input) { order: -1; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .sheet { animation: sheetEnter 180ms ease-out; }
+}
+:global(body):has(.sheet) :global(main) { overflow: hidden !important; }
+@keyframes sheetEnter { from { translate: 0 42px; opacity: .6; } }

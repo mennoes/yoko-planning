@@ -3,6 +3,8 @@
 import { changeDeadline } from '@/lib/changeDeadline'
 import { ownerBlock, blockHours, adjustOwnerBlock, type OwnerBlock } from '@/lib/workload'
 import PlanningDeadlines from '@/components/PlanningDeadlines'
+import { ItemSheetHeader } from '@/components/ItemSheetHeader'
+import detailStyles from '@/components/ItemDetail.module.css'
 import { ShareButton } from '@/components/ShareButton'
 import { shareBoardTitle } from '@/lib/shareBoard'
 import WeekDeadlineBadge, { type WeekDeadline } from '@/components/WeekDeadlineBadge'
@@ -3713,9 +3715,9 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
     {/* Mobiel is dit een bottom sheet: volle breedte, onderaan vast, zodat
         je 'm met je duim kunt bedienen. Desktop blijft een popup naast de
         balk waar je op klikte. */}
-    <div style={isMobile ? {
+    <div className={isMobile ? detailStyles.sheet : undefined} style={isMobile ? {
       position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 300,
-      maxHeight: '92vh',
+      maxHeight: '92dvh',
       background: 'var(--bg-card)', borderRadius: '18px 18px 0 0', borderTop: '1px solid var(--border)',
       display: 'flex', flexDirection: 'column',
       boxShadow: '0 -10px 40px rgba(0,0,0,0.4)',
@@ -3733,15 +3735,11 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
       overflow: 'hidden',
       overscrollBehavior: 'contain' as const,
     }}>
-      {isMobile && (
-        <div aria-hidden style={{ padding: '8px 0 2px', display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
-          <span style={{ width: 38, height: 4, borderRadius: 2, background: 'var(--border-strong)' }} />
-        </div>
-      )}
-      <div style={{ padding: '16px 18px 12px', borderBottom: '1px solid var(--border)', background: color + '18' }}>
+      <ItemSheetHeader mobile={isMobile} onClose={onClose}>
+      <div style={{ padding: isMobile ? '4px 16px 12px' : '16px 18px 12px', borderBottom: '1px solid var(--border)', background: color + '18' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 7 }}>
+          <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+            <div style={{ fontSize: isMobile ? 22 : 18, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 7 }}>
               {rawItem?.source === 'google' && <GoogleBadge href={rawItem?.externalLink as string | undefined} size={15} />}
               {/* Klik de titel om te hernoemen — daarvoor moest je terug
                   naar de agenda. Google-items houden hun naam uit de
@@ -3805,6 +3803,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
             onMouseLeave={e => (e.currentTarget.style.color = isMobile ? 'var(--text-primary)' : 'var(--text-muted)')}>×</button>
         </div>
       </div>
+      </ItemSheetHeader>
       {isMerged && (
         <div style={{ padding: '10px 18px', background: 'rgba(176,198,235,0.18)', borderBottom: '1px solid var(--border)', fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
           {project.mergedFrom!.length} terugkerende afspraken — onderstaand alle data.
