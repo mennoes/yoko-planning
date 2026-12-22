@@ -6,7 +6,7 @@ import { onCommentsUpdate } from '@/lib/commentsStore'
 
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { RenderStories } from '@/components/RenderStories'
-import { HomePullRefresh, refreshHome } from '@/components/HomePullRefresh'
+import { refreshPage } from '@/components/MobilePullRefresh'
 import storyCss from '@/components/renderStories.module.css'
 import { collectRenderStories, type RenderStory, type StudioProject } from '@/lib/renderStories'
 import dynamic from 'next/dynamic'
@@ -1578,7 +1578,6 @@ export default function HomePage() {
   return (
     <div ref={homeRoot} style={{ padding: isMobile ? '16px 16px 60px' : '16px clamp(16px, 1.5vw, 32px) 80px' }}>
 
-      {isMobile && <HomePullRefresh />}
       <div className={storyCss.hero}>
       <div className={storyCss.stack}>
       {/* ── Greeting ── */}
@@ -1620,7 +1619,7 @@ export default function HomePage() {
                 width: 220, padding: 6, borderRadius: 10,
                 border: '1px solid var(--border)', background: 'var(--bg-card)',
                 boxShadow: '0 10px 28px rgba(0,0,0,0.2)' }}>
-                <button type="button" onClick={()=>{setHomeMenuOpen(false);refreshHome()}}
+                <button type="button" onClick={()=>{setHomeMenuOpen(false);refreshPage()}}
                   style={{display:'block',width:'100%',padding:'10px 12px',textAlign:'left',color:'inherit',background:'none',border:0,cursor:'pointer'}}>
                   Pagina vernieuwen
                 </button>

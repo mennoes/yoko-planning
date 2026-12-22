@@ -16,6 +16,7 @@ import SearchPalette from './SearchPalette'
 import TimerIndicator from './TimerIndicator'
 import ThemeApply from './ThemeApply'
 import { FeedbackBubble } from './FeedbackBubble'
+import { MobilePullRefresh } from './MobilePullRefresh'
 import BoardSaveIndicator from './BoardSaveIndicator'
 import { hasSupabase, requiresAuth } from '@/lib/supabase'
 import { useIsMobile } from '@/lib/useIsMobile'
@@ -518,7 +519,7 @@ function Inner({ children }: { children: ReactNode }) {
         width: isMobile ? '100%' : undefined, position: 'relative',
         overscrollBehaviorY: isMobile ? 'contain' : undefined,
       }}>
-        {!isMobile && <BackButton pathname={pathname} />}
+        {isMobile ? <MobilePullRefresh key={pathname} /> : <BackButton pathname={pathname} />}
         {unconfirmedPath === pathname && (pathname === '/' || pathname === '/todos' || pathname.startsWith('/projects/')) && (
           <div role="status" style={{ padding: isMobile ? '12px 16px 12px 62px' : '8px 16px', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14 }}>
             Nog niet alles is online gecontroleerd. Je ziet mogelijk een oudere versie.{' '}
