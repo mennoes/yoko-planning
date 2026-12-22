@@ -4,7 +4,7 @@ import { getBoardIds, onBoardsRegistryUpdate } from '@/lib/boardsRegistry'
 import { completeLinkedTask, completionTargetForProject, loadPersonalCompletion } from '@/lib/personalCompletionClient'
 import { onCommentsUpdate } from '@/lib/commentsStore'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { RenderStories } from '@/components/RenderStories'
 import { HomePullRefresh, refreshHome } from '@/components/HomePullRefresh'
 import storyCss from '@/components/renderStories.module.css'
@@ -301,6 +301,15 @@ export default function HomePage() {
   const [weekCapacity, setWeekCapacity] = useState(40)
   const [weekItems,    setWeekItems]    = useState<{ id: string; rawItemId: string; name: string; board: string; hours: number; day: number; startDate: string | null; endDate: string | null; startTime?: string | null; endTime?: string | null; source?: 'manual' | 'google'; externalLink?: string; meetLink?: string; done: boolean }[]>([])
   const [weekOffset,   setWeekOffset]   = useState(0)
+  const homeRoot = useRef<HTMLDivElement>(null)
+  const overloadWeek = useRef<HTMLDivElement>(null)
+  const anchorTop = useRef<number | null>(null)
+  const [rowsWeek, setRowsWeek] = useState(weekOffset)
+  function browseOverload(step: -1 | 0 | 1) {
+    if (!step && !weekOffset) return
+    anchorTop.current = overloadWeek.current?.getBoundingClientRect().top ?? null
+    setWeekOffset(offset => step ? offset + step : 0)
+  }
   // Wiens week toont de To do's-kaart? Standaard die van jezelf; via de
   // avatars in de kop kijk je snel bij een collega mee.
   const [viewMemberId, setViewMemberId] = useState<string>('')
@@ -505,7 +514,8 @@ export default function HomePage() {
 
   // Recompute the workload list whenever the week offset (or the project list
   // / member changes). Lets the user step through previous/next weeks.
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setRowsWeek(weekOffset)
     const shownMemberId = viewMemberId || memberId
     if (!shownMemberId) { setWeekItems([]); setWeekHours(0); return }
     const base = getWeekStart(new Date())
@@ -541,6 +551,30 @@ export default function HomePage() {
       return { ...item, day: homeTodoDay(item, category, monday, clock) }
     }))
   }, [memberId, viewMemberId, weekOffset, allProjects, completionTick, daysOffTick, categoryOverrides])
+
+  // The shared week changes the height of To do's above us. Wait for its
+  // new rows, then restore the controls before the browser paints.
+  useLayoutEffect(() => {
+    const root = homeRoot.current
+    const controls = overloadWeek.current
+    const main = root?.closest('main')
+    const top = anchorTop.current
+    anchorTop.current = null
+    if (!root || !controls || !main) return
+    const row = controls.closest<HTMLElement>('.' + storyCss.weekCards) ?? controls.closest<HTMLElement>('[data-overload]')
+    if (!row) return
+    row.style.marginTop = ''
+    root.style.minHeight = ''
+    if (top === null) return
+    const delta = controls.getBoundingClientRect().top - top
+    const target = main.scrollTop + delta
+    // At either scroll limit reserve only the space missing in a shorter week.
+    if (target < 0) row.style.marginTop = `${-target}px`
+    if (target > main.scrollHeight - main.clientHeight) {
+      root.style.minHeight = `${target + main.clientHeight}px`
+    }
+    main.scrollTop = Math.max(0, target)
+  }, [rowsWeek])
 
   // Re-load category overrides if another view changes them.
   useEffect(() => {
@@ -1459,7 +1493,7 @@ export default function HomePage() {
       </div>
     ),
     overload: (
-      <div style={{ ...card, containerType: 'inline-size' }}>
+      <div data-overload style={{ ...card, containerType: 'inline-size' }}>
         <div className={storyCss.loadHeader+' '+folds.header('overload')} style={{ ...cardHeader, flexWrap: 'wrap', gap: 8 }}>
           {/* Krappe kop: titel, weekkeuze, percentage. Het losse
               datumbereik stond ernaast te breken over drie regels en het
@@ -1469,17 +1503,17 @@ export default function HomePage() {
             {folds.button('overload','Overbelast',<><IconAlert size={isMobile ? 17 : 15} />Overbelast</>)}
 
           </h2>
-          <div className={storyCss.loadWeek} style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', flexShrink: 0 }}>
-            <button onClick={() => setWeekOffset(o => o - 1)} title="Vorige week"
+          <div ref={overloadWeek} className={storyCss.loadWeek} style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', flexShrink: 0 }}>
+            <button onClick={() => browseOverload(-1)} title="Vorige week"
               style={{ background: 'none', border: '1px solid var(--border-light)', borderRadius: 6, color: 'var(--text-secondary)', cursor: 'pointer', width: 24, height: 24, padding: 0, fontSize: 13, fontWeight: 700, lineHeight: 1 }}>‹</button>
             {/* Deze week in woorden, elke andere week als datumbereik —
                 dan weet je waar de pijltjes je gebracht hebben zonder een
                 tweede label ernaast. */}
-            <button onClick={() => setWeekOffset(0)} title={weekOffset === 0 ? `Deze week · ${weekRangeLabel}` : `${weekRangeLabel} · klik voor deze week`}
+            <button onClick={() => browseOverload(0)} title={weekOffset === 0 ? `Deze week · ${weekRangeLabel}` : `${weekRangeLabel} · klik voor deze week`}
               style={{ background: weekOffset === 0 ? 'var(--accent-light)' : 'transparent', border: weekOffset === 0 ? '1px solid var(--accent)' : '1px solid var(--border-light)', borderRadius: 6, color: weekOffset === 0 ? 'var(--text-primary)' : 'var(--text-muted)', cursor: 'pointer', padding: '3px 7px', fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}>
               {weekOffset === 0 ? 'Deze week' : weekRangeLabel}
             </button>
-            <button onClick={() => setWeekOffset(o => o + 1)} title="Volgende week"
+            <button onClick={() => browseOverload(1)} title="Volgende week"
               style={{ background: 'none', border: '1px solid var(--border-light)', borderRadius: 6, color: 'var(--text-secondary)', cursor: 'pointer', width: 24, height: 24, padding: 0, fontSize: 13, fontWeight: 700, lineHeight: 1 }}>›</button>
           </div>
           <strong title={`${teamKpis.totalHours} van ${teamKpis.totalCap} uur ingepland`}
@@ -1542,7 +1576,7 @@ export default function HomePage() {
     sectionOrder.indexOf('overload') === sectionOrder.indexOf('deadlines') + 1
   const storyCard = memberId && <RenderStories key={memberId} viewer={memberId} {...studioFeed} open={s => setHomeDetail({ boardId: s.board, parentItemId: s.itemId, subitemId: s.subId })} />
   return (
-    <div style={{ padding: isMobile ? '16px 16px 60px' : '16px clamp(16px, 1.5vw, 32px) 80px' }}>
+    <div ref={homeRoot} style={{ padding: isMobile ? '16px 16px 60px' : '16px clamp(16px, 1.5vw, 32px) 80px' }}>
 
       {isMobile && <HomePullRefresh />}
       <div className={storyCss.hero}>

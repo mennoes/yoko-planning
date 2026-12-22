@@ -9,6 +9,8 @@
   .weekCards { grid-template-columns:minmax(0,1fr); }
 }
 .weekCards:empty { display:none; }
+.loadWeek button:nth-child(2) { width: min(112px, 100cqi - 74px); }
+.loadHeader > strong { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
 @container (max-width:365px) {
   .loadHeader .loadWeek { order:1; width:100%; justify-content:space-between; }
 }
