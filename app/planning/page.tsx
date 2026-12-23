@@ -3389,7 +3389,13 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
   const ownerSuggestions = useMemo(() => planningOwnerSuggestions(team, allGroups), [team, allGroups])
   const rawProjectId = project.id.slice(project.board.length + 2).replace(/__vrij_\d{4}-\d{2}-\d{2}$/, '')
   const rawSubMatch = rawProjectId.match(/^(.+)__si(\d+)$/)
-  const rawParent = allGroups[project.board]?.flatMap(g => g.items).find(i => i.id === (rawSubMatch?.[1] ?? rawProjectId))
+  const boardGroups = allGroups[project.board] ?? []
+  const moveId = rawSubMatch?.[1] ?? rawProjectId
+  const currentGroup = boardGroups.find(g => g.items.some(i => i.id === moveId))
+  const rawParent = currentGroup?.items.find(i => i.id === moveId)
+  const moveLabel = rawSubMatch
+    ? `het hele hoofditem ‘${rawParent?.name ?? project.parentName ?? project.name}’ inclusief alle subitems`
+    : `‘${project.name}’`
   // Read the same subitem that handleDetailUpdate writes, not just parents.
   const rawItem = (rawSubMatch
     ? project.completionSubitemId
@@ -3876,113 +3882,115 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
         )
       })()}
       {!isMerged && <div style={{ flex: 1, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', padding: isMobile ? '16px 16px 28px' : '16px 18px' }}>
-        {/* Eerst wanneer en hoeveel, dan pas hoe het verdeeld wordt.
-            Andersom las het van achter naar voren: je zag een
-            taartpunt-verdeling van uren die verderop pas werden
-            ingevuld. */}
-        <Row label="Timeline">
-          {/* Dezelfde datumcel als op de agenda: een pil met de periode en
-              een echte kalender erachter. Hier stonden twee losse
-              invoervelden met een pijltje ertussen — ander ding, zelfde
-              taak. */}
-          <div style={{ opacity: isGoogle ? 0.6 : 1, pointerEvents: isGoogle ? 'none' : undefined, maxWidth: 320 }}>
-            <DateRangeCell
-              startDate={startDate || null}
-              endDate={endDate || null}
-              color={color}
-              fontScale={1.1}
-              onChange={(s, e) => {
-                // Alleen een startdatum? Laat de einddatum meelopen, anders
-                // maak je ongemerkt een meerdaagse klus van begin tot nu.
-                const nieuwStart = s ?? ''
-                const nieuwEind  = e ?? (s ?? '')
-                setStartDate(nieuwStart)
-                setEndDate(nieuwEind)
-                const patch = autofillEstFromDates(nieuwStart, nieuwEind, estHours)
-                commit({ startDate: nieuwStart || null, endDate: nieuwEind || null, ...patch })
-                if (patch.estHours !== undefined) setEstHours(String(patch.estHours))
-              }} />
-          </div>
-          {/* Tijd-of-dag inputs (HH:MM): nodig om 't event in 't uur-grid van
-              Week-view te zien. Leeg laten = all-day. Werkt op manuele items;
-              Google-events nemen hun tijden uit de sync zelf. */}
-          {!isGoogle && (
+        <div className={detailStyles.schedule}>
+          <DetailField label="Est Time">
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
+              {hasSubitems ? (
+                <>
+                  <span style={{ fontSize: 14, color: 'var(--text-secondary)', fontWeight: 600 }}>{effectiveDetailHours.total} uur</span>
+                  <span title={effectiveDetailHours.source === 'subitems' ? '(som van subitems)' : '(uren van hoofditem; subitems hebben nog 0u)'} style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                    {effectiveDetailHours.source === 'subitems' ? 'uit subitems' : 'hoofditem'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <input type="number" value={estHours} disabled={isGoogle}
+                    aria-label="Geschatte uren"
+                    onChange={e => setEstHours(e.target.value)}
+                    onBlur={e => {
+                      const v = parseFloat(e.target.value) || 0
+                      if (v !== (project.estHours ?? 0)) commit({ estHours: v })
+                    }}
+                    style={{ ...dateInput, width: 62, opacity: isGoogle ? 0.6 : 1, cursor: isGoogle ? 'not-allowed' : undefined }} />
+                  <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>uur</span>
+                  <span style={{ fontSize: 13, color: 'var(--text-muted)', marginLeft: 2 }}>· {Math.round(((parseFloat(estHours) || 0) / 8) * 10) / 10} d</span>
+                </>
+              )}
+            </div>
+          </DetailField>
+          <DetailField label="Timeline">
+            {/* Dezelfde datumcel als op de agenda: een pil met de periode en
+                een echte kalender erachter. Hier stonden twee losse
+                invoervelden met een pijltje ertussen — ander ding, zelfde
+                taak. */}
+            <div style={{ opacity: isGoogle ? 0.6 : 1, pointerEvents: isGoogle ? 'none' : undefined, maxWidth: 208 }}>
+              <DateRangeCell
+                startDate={startDate || null}
+                endDate={endDate || null}
+                color={color}
+                fontScale={1}
+                onChange={(s, e) => {
+                  // Alleen een startdatum? Laat de einddatum meelopen, anders
+                  // maak je ongemerkt een meerdaagse klus van begin tot nu.
+                  const nieuwStart = s ?? ''
+                  const nieuwEind  = e ?? (s ?? '')
+                  setStartDate(nieuwStart)
+                  setEndDate(nieuwEind)
+                  const patch = autofillEstFromDates(nieuwStart, nieuwEind, estHours)
+                  commit({ startDate: nieuwStart || null, endDate: nieuwEind || null, ...patch })
+                  if (patch.estHours !== undefined) setEstHours(String(patch.estHours))
+                }} />
+            </div>
+          </DetailField>
+          {deadlineKolom && !isGoogle ? (
+            <DetailField label="Deadline">
+              {/* Stond hier alleen als er al een deadline was, en dan nog
+                  alleen om naar te kijken. Op de agenda vul je 'm gewoon in. */}
+              <DatumVeld deadlineOnly value={(rawItem?.deadline as string | undefined) ?? null}
+                ariaLabel="Deadline"
+                onChange={iso => onDeadlineChange(project, iso)}
+                style={{ ...dateInput, width: 122 }} />
+            </DetailField>
+          ) : rawItem?.deadline ? (
+            <DetailField label="Deadline"><span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{fmtIso(rawItem.deadline as string)}</span></DetailField>
+          ) : null}
+        </div>
+        <div className={detailStyles.pair}>
+          <DetailField label="Status">
+            <StatusPicker
+              value={(rawItem?.status as string) ?? project.status ?? ''}
+              onChange={v => commit({ status: v })}
+            />
+          </DetailField>
+          {personalCompletion && (
+            <PersonalCompletionSection
+              target={{
+                parentItemId: personalCompletion.parentItemId,
+                ...(personalCompletion.subitemId ? { subitemId: personalCompletion.subitemId } : {}),
+              }}
+              ownerIds={ownerIds}
+              status={(rawItem?.status as string) ?? project.status ?? personalCompletion.status}
+              layout="row"
+              onAllDone={() => commit({ status: 'Done' })}
+              renderStatus={(value, onChange, disabled) => (
+                <StatusPicker
+                  value={value}
+                  onChange={onChange}
+                  disabled={disabled}
+                  ariaLabel="Status mijn taak"
+                />
+              )}
+            />
+          )}
+        </div>
+        {/* Tijd-of-dag inputs (HH:MM): nodig om 't event in 't uur-grid van
+            Week-view te zien. Leeg laten = all-day. Werkt op manuele items;
+            Google-events nemen hun tijden uit de sync zelf. */}
+        {!isGoogle && (
+          <details open={!!(rawItem?.startTime || rawItem?.endTime)} className={detailStyles.timeOptions}>
+            <summary>Tijden</summary>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 6 }}>
-              <input type="time" value={(rawItem?.startTime as string | undefined) ?? ''}
+              <input type="time" aria-label="Starttijd" value={(rawItem?.startTime as string | undefined) ?? ''}
                 onChange={e => commit({ startTime: e.target.value || null } as Partial<BoardItem>)}
                 style={{ ...dateInput, width: 100 }} />
               <span style={{ color: 'var(--text-muted)', fontSize: 14, flexShrink: 0 }}>tot</span>
-              <input type="time" value={(rawItem?.endTime as string | undefined) ?? ''}
+              <input type="time" aria-label="Eindtijd" value={(rawItem?.endTime as string | undefined) ?? ''}
                 onChange={e => commit({ endTime: e.target.value || null } as Partial<BoardItem>)}
                 style={{ ...dateInput, width: 100 }} />
               <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>laat leeg voor de hele dag</span>
             </div>
-          )}
-          {startDate && endDate && <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{fmtIso(startDate)} → {fmtIso(endDate)}</div>}
-        </Row>
-        <Row label="Status">
-          <StatusPicker
-            value={(rawItem?.status as string) ?? project.status ?? ''}
-            onChange={v => commit({ status: v })}
-          />
-        </Row>
-        {personalCompletion && (
-          <PersonalCompletionSection
-            target={{
-              parentItemId: personalCompletion.parentItemId,
-              ...(personalCompletion.subitemId ? { subitemId: personalCompletion.subitemId } : {}),
-            }}
-            ownerIds={ownerIds}
-            status={(rawItem?.status as string) ?? project.status ?? personalCompletion.status}
-            layout="row"
-            onAllDone={() => commit({ status: 'Done' })}
-            renderStatus={(value, onChange, disabled) => (
-              <StatusPicker
-                value={value}
-                onChange={onChange}
-                disabled={disabled}
-                ariaLabel="Status mijn taak"
-              />
-            )}
-          />
+          </details>
         )}
-        {deadlineKolom && !isGoogle ? (
-          <Row label="Deadline">
-            {/* Stond hier alleen als er al een deadline was, en dan nog
-                alleen om naar te kijken. Op de agenda vul je 'm gewoon in. */}
-            <DatumVeld deadlineOnly value={(rawItem?.deadline as string | undefined) ?? null}
-              ariaLabel="Deadline"
-              onChange={iso => onDeadlineChange(project, iso)}
-              style={{ ...dateInput, width: 150 }} />
-          </Row>
-        ) : rawItem?.deadline ? (
-          <Row label="Deadline"><span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{fmtIso(rawItem.deadline as string)}</span></Row>
-        ) : null}
-        <Row label="Est Time">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {hasSubitems ? (
-              <>
-                <span style={{ fontSize: 14, color: 'var(--text-secondary)', fontWeight: 600 }}>{effectiveDetailHours.total} uur</span>
-                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                  {effectiveDetailHours.source === 'subitems' ? '(som van subitems)' : '(uren van hoofditem; subitems hebben nog 0u)'}
-                </span>
-              </>
-            ) : (
-              <>
-                <input type="number" value={estHours} disabled={isGoogle}
-                  aria-label="Geschatte uren"
-                  onChange={e => setEstHours(e.target.value)}
-                  onBlur={e => {
-                    const v = parseFloat(e.target.value) || 0
-                    if (v !== (project.estHours ?? 0)) commit({ estHours: v })
-                  }}
-                  style={{ ...dateInput, width: 64, opacity: isGoogle ? 0.6 : 1, cursor: isGoogle ? 'not-allowed' : undefined }} />
-                <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>uur</span>
-                <span style={{ fontSize: 13, color: 'var(--text-muted)', marginLeft: 6 }}>· {Math.round(((parseFloat(estHours) || 0) / 8) * 10) / 10} d</span>
-              </>
-            )}
-          </div>
-        </Row>
         <Row label="Owner">
           <div ref={ownerPickerRef} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', position: 'relative' }}>
             {ownerIds.length > 0 && ownerIds.map(oid => {
@@ -4073,88 +4081,47 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
             </button>
           </div>
         </Row>
-        <Row label="Bord">
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-primary)', background: 'var(--bg-hover)', borderRadius: 14, padding: '3px 10px', border: '1px solid var(--border-light)', fontWeight: 600 }}>
-              <span style={{ width: 8, height: 8, borderRadius: 2, background: project.color ?? BOARD_COLORS[project.board] ?? '#888' }} />
-              {getBoardConfig(project.board)?.name ?? project.board}
-            </span>
-            <select
-              defaultValue=""
-              onChange={async (e) => {
-                const target = e.target.value
+        <div className={detailStyles.pair}>
+          <DetailField label="Bord">
+            <select aria-label="Verplaats naar bord" value={project.board}
+              onChange={async event => {
+                const target = event.target.value
                 if (!target || target === project.board) return
-                const targetName = BOARD_CONFIGS[target]?.name ?? target
-                // Subitem-projects (ID bevat __si) horen bij hun parent —
-                // verplaats dan de PARENT inclusief alle subitems ipv te
-                // proberen de niet-bestaande subitem-rij te verplaatsen.
-                const rawItemId = project.id.includes('__si')
-                  ? project.id.slice(project.board.length + 2).split('__si')[0]
-                  : project.id.slice(project.board.length + 2)
-                const moveLabel = project.id.includes('__si') ? `de hele meeting van '${project.name.split(' · ')[0]}'` : `'${project.name}'`
-                if (!confirm(`Verplaats ${moveLabel} naar bord '${targetName}'?`)) {
-                  e.target.value = ''
-                  return
-                }
-                const res = await moveItemToBoard(rawItemId, project.board, target, allGroups)
-                if (!res.ok) {
-                  alert(res.message ?? 'Verplaatsen mislukt')
-                  e.target.value = ''
-                  return
-                }
+                const targetName = getBoardConfig(target)?.name ?? target
+                if (!confirm(`Verplaats ${moveLabel} naar bord ‘${targetName}’?`)) return
+                const res = await moveItemToBoard(moveId, project.board, target, allGroups)
+                if (!res.ok) return alert(res.message ?? 'Verplaatsen mislukt')
                 onClose()
-              }}
-              style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-              <option value="">→ Verplaats naar…</option>
-              {BOARD_NAMES.filter(b => b !== project.board).map(b => (
-                <option key={b} value={b}>{BOARD_CONFIGS[b]?.name ?? b}</option>
+              }}>
+              {BOARD_NAMES.map(b => (
+                <option key={b} value={b}>{getBoardConfig(b)?.name ?? b}</option>
               ))}
             </select>
-          </div>
-        </Row>
-        {(() => {
-          // Groep-picker: kies een andere groep binnen hetzelfde bord
-          // (bv. naar Done-groep slepen zonder drag-and-drop).
-          const boardGroups = allGroups[project.board] ?? []
-          if (isGoogle || boardGroups.length === 0) return null
-          const rawItemId = project.id.slice(project.board.length + 2)
-          const currentGroup = boardGroups.find(g => g.items.some(i => i.id === rawItemId))
-          if (!currentGroup) return null
-          return (
-            <Row label="Groep">
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-primary)', background: 'var(--bg-hover)', borderRadius: 14, padding: '3px 10px', border: '1px solid var(--border-light)', fontWeight: 600 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 2, background: currentGroup.color ?? '#888' }} />
-                  {currentGroup.name}
-                </span>
-                {boardGroups.length > 1 && (
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const targetGroupId = e.target.value
-                      if (!targetGroupId || targetGroupId === currentGroup.id) return
-                      // Verplaats in de actuele staat; het paneel toont een momentopname.
-                      const latest = loadGroups(project.board, boardGroups)
-                      const item = latest.flatMap(g => g.items).find(i => i.id === rawItemId)
-                      if (!item || !latest.some(g => g.id === targetGroupId)) return
-                      const nextGroups = latest.map(g => {
-                        const without = g.items.filter(i => i.id !== rawItemId)
-                        if (g.id === targetGroupId) return { ...g, items: [...without, item] }
-                        return without.length === g.items.length ? g : { ...g, items: without }
-                      })
-                      saveGroups(project.board, nextGroups)
-                    }}
-                    style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-                    <option value="">→ Andere groep…</option>
-                    {boardGroups.filter(g => g.id !== currentGroup.id).map(g => (
-                      <option key={g.id} value={g.id}>{g.name}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
-            </Row>
-          )
-        })()}
+          </DetailField>
+          {currentGroup && (
+            <DetailField label="Groep">
+              <select aria-label="Verplaats naar groep" value={currentGroup.id}
+                disabled={isGoogle || boardGroups.length < 2}
+                onChange={event => {
+                  const targetGroupId = event.target.value
+                  if (!targetGroupId || targetGroupId === currentGroup.id) return
+                  const latest = loadGroups(project.board, boardGroups)
+                  const target = latest.find(g => g.id === targetGroupId)
+                  const item = latest.flatMap(g => g.items).find(i => i.id === moveId)
+                  if (!item || !target) return alert('Item of groep niet gevonden. Vernieuw de planning.')
+                  if (rawSubMatch && !confirm(`Verplaats ${moveLabel} naar groep ‘${target.name}’?`)) return
+                  saveGroups(project.board, latest.map(g => {
+                    const without = g.items.filter(i => i.id !== moveId)
+                    if (g.id === targetGroupId) return { ...g, items: [...without, item] }
+                    return without.length === g.items.length ? g : { ...g, items: without }
+                  }))
+                  onClose()
+                }}>
+                {boardGroups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+            </DetailField>
+          )}
+        </div>
         {/* De overige kolommen van dit bord, in dezelfde volgorde als op
             de agenda. Voeg je daar een kolom toe, dan kun je 'm hier
             meteen invullen. */}
@@ -4664,6 +4631,13 @@ function DistributionEditor({ owners, total, values, onChange, onLive, teamLooku
       </div>
     </div>
   )
+}
+
+function DetailField({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className={detailStyles.detailField}>
+    <span>{label}</span>
+    {children}
+  </div>
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {

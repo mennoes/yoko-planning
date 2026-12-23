@@ -106,10 +106,10 @@ export function PersonalCompletionSection({ target, ownerIds, status, renderStat
     {renderStatus(personalTaskStatus(mine), change, pending || allDone)}
   </div>
   return <section aria-label="Persoonlijke voortgang" style={layout === 'row'
-    ? { display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', gap: 8, alignItems: 'start', marginBottom: 14 }
+    ? { display: 'flex', flexDirection: 'column', minWidth: 0, gap: 6 }
     : { display: 'flex', flexDirection: 'column', gap: 6 }}>
     <span style={layout === 'row'
-      ? { fontSize: 14, color: 'var(--text-muted)', fontWeight: 600, paddingTop: 3 }
+      ? { fontSize: 14, color: 'var(--text-muted)', fontWeight: 600 }
       : { fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Jouw status</span>
     <div style={{ minWidth: 0 }}>
     <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, minHeight: 28 }}>

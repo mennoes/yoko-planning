@@ -1,3 +1,56 @@
+.schedule, .pair {
+  display: grid;
+  align-items: start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.schedule { grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr) minmax(0, 1fr); }
+.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.detailField {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 6px;
+}
+.detailField > * { max-width: 100%; }
+.detailField > span:first-child {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.schedule .detailField > div { width: 100%; }
+.detailField select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  font-size: 14px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.detailField select:disabled { cursor: default; }
+.timeOptions {
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.timeOptions summary { width: fit-content; cursor: pointer; }
+@media (max-width: 540px) {
+  .schedule { grid-template-columns: 82px minmax(0, 1fr) 130px; gap: 6px; }
+  .schedule .detailField:first-child input { width: 52px !important; padding-inline: 4px !important; }
+  .schedule .detailField:first-child input ~ span:last-child { display: none; }
+  .schedule .detailField:nth-child(2) button { padding-inline: 5px !important; }
+  .schedule .detailField:nth-child(3) input { padding-inline: 5px !important; }
+}
+@media (max-width: 373px) {
+  .schedule { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); }
+  .schedule .detailField:nth-child(3) { grid-column: 1 / -1; flex-direction: row; align-items: center; }
+}
+
 .summary {
   container: summary / inline-size;
   display: grid;

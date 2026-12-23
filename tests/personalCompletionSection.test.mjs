@@ -54,7 +54,7 @@ test('Planning and Agenda use a compact property instead of a separate card', ()
     assert.match(html, /0\/2 klaar/)
     assert.doesNotMatch(html, /<strong|<p|padding:14px/)
   }
-  assert.match(render(), /grid-template-columns:96px minmax\(0, 1fr\)/)
+  assert.match(render(), /flex-direction:column/)
   assert.match(render({ layout: 'field' }), /text-transform:uppercase/)
 })
 // De verwarring op de weekstart: je vinkt voor jezelf af, bij de rest
@@ -80,10 +80,10 @@ test('shared personal tasks can still reopen and respect global Done', () => {
   assert.match(render({ status: 'Working on...' }), />Not started<\/button>/)
 })
 
-test('Planning places personal status directly below status and reuses the same picker', () => {
+test('Planning places personal status beside status and reuses the same picker', () => {
   const source = readFileSync(new URL('../app/planning/page.tsx', import.meta.url), 'utf8')
-  const start = source.indexOf('<Row label="Status">')
-  const end = source.indexOf('<Row label="Bord">', start)
+  const start = source.indexOf('<DetailField label="Status">')
+  const end = source.indexOf('<Row label="Owner">', start)
   const statuses = source.slice(start, end)
   assert.match(statuses, /<PersonalCompletionSection/)
   assert.equal((statuses.match(/<StatusPicker\s/g) ?? []).length, 2)
