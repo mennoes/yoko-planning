@@ -11,13 +11,13 @@ test('the Home item popup makes its source agenda immediately visible', () => {
 })
 
 test('the item popup groups planning separately from team and hours', () => {
-  assert.match(board, /const planningPropertyKeys = new Set\(\['status', 'timeline', 'deadline'\]\)/)
+  assert.match(board, /<DetailField label="Est Time">[\s\S]*?<DetailField label="Timeline">[\s\S]*?<DetailField label="Deadline">/)
   assert.match(board, /const primaryPropertyKeys = new Set\(\['ownerIds', 'status', 'timeline', 'deadline', 'estHours', 'dagen'\]\)/)
-  assert.match(board, /detail\.fields[\s\S]*?Teamleden[\s\S]*?\[estHoursColumn, daysColumn\]/)
+  assert.match(board, /detail\.fields[\s\S]*?Teamleden[\s\S]*?daysColumn/)
   assert.match(board, /data-testid="item-detail-summary"/)
   assert.match(board, /data-testid="item-team-hours"/)
   assert.match(board, /Team &amp; uren/)
-  assert.match(board, /\{planningPropertyCols\.map\(propertyCard\)\}/)
+  assert.match(board, /detail\.pair[\s\S]*?<DetailField label="Status">[\s\S]*?<PersonalCompletionSection/)
   assert.match(board, /Meer gegevens \(\{secondaryPropertyCols\.length\}\)/)
   assert.match(board, /\{secondaryPropertyCols\.map\(propertyCard\)\}/)
 })
@@ -51,5 +51,5 @@ test('the mobile item popup keeps its first screen compact', () => {
   assert.match(board, /<CelSchaalCtx\.Provider value=\{isMobile \? 0\.9 : 1\}>/)
   assert.match(board, /width: isMobile \? '100vw'/)
   assert.match(board, /padding: isMobile \? '9px 10px 14px'/)
-  assert.match(board, /className=\{detail\.properties\}/)
+  assert.match(board, /className=\{detail\.schedule\}/)
 })

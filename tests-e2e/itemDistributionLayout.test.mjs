@@ -7,6 +7,7 @@ test('urenverdeling bij een gedeeld subitem past op desktop en mobiel', { skip: 
   const browser = await chromium.launch({ executablePath: findChromium() })
   try {
     const board = boardFixture()
+    board.push({ id: 'target', name: 'Nieuwe groep', color: '#579bfc', items: [] })
     const item = board[0].items[0]
     Object.assign(item, { name: 'VOORLOPERS', ownerIds: ['menno', 'vincent'], status: '', estHours: 32, ownerHours: { menno: 6.2, vincent: 25.8 } })
     item.subitems = [{ ...item, id: 's1', name: 'Intro en outro' }]
@@ -25,6 +26,21 @@ test('urenverdeling bij een gedeeld subitem past op desktop en mobiel', { skip: 
       await hours.fill('10')
       await hours.blur()
       assert.equal(await summary.getByLabel('Uren voor Vincent').inputValue(), '22')
+      for (const labels of [['Est Time', 'Timeline', 'Deadline'], ['Status', 'Jouw status'], ['Bord', 'Groep']]) {
+        const boxes = await Promise.all(labels.map(text => summary.getByText(text, { exact: true }).boundingBox()))
+        assert.ok(boxes.every(box => Math.abs(box.y - boxes[0].y) < 2), labels.join(' / '))
+      }
+      const group = summary.getByLabel('Verplaats naar groep')
+      page.once('dialog', dialog => dialog.dismiss())
+      await group.selectOption('target')
+      assert.equal(await group.inputValue(), board[0].id)
+      page.once('dialog', dialog => dialog.accept())
+      await group.selectOption('target')
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('yoko-board-yoko')))
+      const moved = saved.find(g => g.id === 'target').items[0]
+      assert.equal(moved.id, item.id)
+      assert.equal(moved.subitems[0].id, 's1')
+      assert.equal(saved.flatMap(g => g.items).filter(i => i.id === item.id).length, 1)
       await page.close()
     }
   } finally { await browser.close() }

@@ -41,7 +41,8 @@ test('het itemvenster toont alleen nog wat we gebruiken', () => {
 test('beide statussen volgen de timeline en de owners staan voor hun verdeling', () => {
   const fields = ['<DetailField label="Est Time">', '<DetailField label="Timeline">', '<DetailField label="Deadline">',
     '<DetailField label="Status">', '<PersonalCompletionSection', '<Row label="Owner">', '<Row label="Verdeling">',
-    '<DetailField label="Bord">', '<DetailField label="Groep">']
+    '<ItemLocation boardId=']
+  assert.match(source('../components/ItemLocation.tsx'), /<DetailField label="Bord">[\s\S]*?<DetailField label="Groep">/)
   let position = -1
   for (const field of fields) {
     const next = planning.indexOf(field)

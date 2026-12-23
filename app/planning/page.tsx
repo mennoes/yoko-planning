@@ -15,7 +15,8 @@ import Link from 'next/link'
 import { useMemberPopup } from '@/components/MemberPopup'
 import { useUndo } from '@/components/UndoContext'
 import teamData          from '@/data/team.json'
-import { loadGroups, boardUndo, addDays, BOARD_NAMES, moveItemToBoard, subscribeRemoteBoard, pullBoardFromRemote, softDeleteItem, restoreTrashItem } from '@/lib/boardStore'
+import { loadGroups, boardUndo, addDays, BOARD_NAMES, subscribeRemoteBoard, pullBoardFromRemote, softDeleteItem, restoreTrashItem } from '@/lib/boardStore'
+import { DetailField, ItemLocation } from '@/components/ItemLocation'
 import { saveTimelineEdit as saveGroups } from '@/lib/autoStatus'
 import { BOARD_CONFIGS, type BoardItem } from '@/lib/boards'
 import { getWeekStart, getWeeks, getWeekLabel, BOARD_COLORS, groupsToProjects, countsAsAcceptedWork, blocksWorkCapacity, vrijOwnHours, type Project, type TeamMember } from '@/lib/workload'
@@ -98,7 +99,9 @@ type ViewSize  = 'compact' | 'large'
 // ─── Static layout constants ──────────────────────────────────────────────────
 const NAME_W   = 196
 const MONTH_RULER_H = 22
-const MONTH_LINE = 'color-mix(in srgb, var(--text-secondary) 55%, transparent)'
+const MONTH_LINE = 'color-mix(in srgb, var(--text-secondary) 20%, transparent)'
+const WEEK_LINE = '2px solid color-mix(in srgb, var(--text-muted) 46%, transparent)'
+const GRID_LINE = '1px solid color-mix(in srgb, var(--border-strong) 65%, transparent)'
 const NAME_PAD = 28
 // Bar-hoogte (in px) standaard. Schaalbaar via rowZoomPct in PlanningPage —
 // die scale wordt als prop doorgegeven aan TimelineBars / WeekTimeGrid /
@@ -1887,7 +1890,7 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
             return (
               <div key={col.key} style={{
                 position: 'absolute', left, top: 0, width: col.widthPx, height: allDayH,
-                borderLeft: isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
+                borderLeft: isWeekStart ? WEEK_LINE : GRID_LINE,
                 background: bg,
                 backgroundImage: (weekend || isOff) ? 'repeating-linear-gradient(135deg, transparent 0 6px, rgba(0,0,0,0.04) 6px 7px)' : undefined,
                 pointerEvents: 'none',
@@ -2063,7 +2066,7 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
             return (
               <div key={col.key} style={{
                 position: 'absolute', left, top: 0, width: col.widthPx, height: timeGridH,
-                borderLeft: isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
+                borderLeft: isWeekStart ? WEEK_LINE : GRID_LINE,
                 background: bg,
                 backgroundImage: (weekend || isOff) ? 'repeating-linear-gradient(135deg, transparent 0 6px, rgba(0,0,0,0.05) 6px 7px)' : undefined,
                 pointerEvents: 'none',
@@ -2811,7 +2814,7 @@ function TimelineBars({ onPlace, onDeadlineChange, memberId, projects, team, col
       <PlanningDeadlines projects={owned} cols={cols} zoom={zoom} onOpen={onBarClick} onChange={onDeadlineChange}
         anchors={visibleBars.map(b=>({id:b.p.id,parentId:b.p.parentProjectId,top:(barTops.get(b.p.id)??0)+meetingSummaryHeight,left:b.visibleLeft,right:b.visibleLeft+b.visibleWidth}))}/>
       {cols.map((col, i) => (
-        <div key={col.key} style={{ position: 'absolute', left: cols.slice(0,i).reduce((s,c)=>s+c.widthPx,0), top: 0, bottom: 0, width: col.widthPx, borderLeft: '1px solid var(--border-strong)', pointerEvents: 'none' }} />
+        <div key={col.key} style={{ position: 'absolute', left: cols.slice(0,i).reduce((s,c)=>s+c.widthPx,0), top: 0, bottom: 0, width: col.widthPx, borderLeft: GRID_LINE, pointerEvents: 'none' }} />
       ))}
       {[...meetingsByDay.entries()].map(([day, dayMeetings]) => {
         const dayStart = new Date(`${day}T00:00:00`)
@@ -3393,9 +3396,6 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
   const moveId = rawSubMatch?.[1] ?? rawProjectId
   const currentGroup = boardGroups.find(g => g.items.some(i => i.id === moveId))
   const rawParent = currentGroup?.items.find(i => i.id === moveId)
-  const moveLabel = rawSubMatch
-    ? `het hele hoofditem ‘${rawParent?.name ?? project.parentName ?? project.name}’ inclusief alle subitems`
-    : `‘${project.name}’`
   // Read the same subitem that handleDetailUpdate writes, not just parents.
   const rawItem = (rawSubMatch
     ? project.completionSubitemId
@@ -4081,47 +4081,8 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
             </button>
           </div>
         </Row>
-        <div className={detailStyles.pair}>
-          <DetailField label="Bord">
-            <select aria-label="Verplaats naar bord" value={project.board}
-              onChange={async event => {
-                const target = event.target.value
-                if (!target || target === project.board) return
-                const targetName = getBoardConfig(target)?.name ?? target
-                if (!confirm(`Verplaats ${moveLabel} naar bord ‘${targetName}’?`)) return
-                const res = await moveItemToBoard(moveId, project.board, target, allGroups)
-                if (!res.ok) return alert(res.message ?? 'Verplaatsen mislukt')
-                onClose()
-              }}>
-              {BOARD_NAMES.map(b => (
-                <option key={b} value={b}>{getBoardConfig(b)?.name ?? b}</option>
-              ))}
-            </select>
-          </DetailField>
-          {currentGroup && (
-            <DetailField label="Groep">
-              <select aria-label="Verplaats naar groep" value={currentGroup.id}
-                disabled={isGoogle || boardGroups.length < 2}
-                onChange={event => {
-                  const targetGroupId = event.target.value
-                  if (!targetGroupId || targetGroupId === currentGroup.id) return
-                  const latest = loadGroups(project.board, boardGroups)
-                  const target = latest.find(g => g.id === targetGroupId)
-                  const item = latest.flatMap(g => g.items).find(i => i.id === moveId)
-                  if (!item || !target) return alert('Item of groep niet gevonden. Vernieuw de planning.')
-                  if (rawSubMatch && !confirm(`Verplaats ${moveLabel} naar groep ‘${target.name}’?`)) return
-                  saveGroups(project.board, latest.map(g => {
-                    const without = g.items.filter(i => i.id !== moveId)
-                    if (g.id === targetGroupId) return { ...g, items: [...without, item] }
-                    return without.length === g.items.length ? g : { ...g, items: without }
-                  }))
-                  onClose()
-                }}>
-                {boardGroups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </select>
-            </DetailField>
-          )}
-        </div>
+        <ItemLocation boardId={project.board} moveId={moveId} itemName={rawParent?.name ?? project.parentName ?? project.name}
+          isSubitem={!!rawSubMatch} isGoogle={isGoogle} allGroups={allGroups} onClose={onClose} />
         {/* De overige kolommen van dit bord, in dezelfde volgorde als op
             de agenda. Voeg je daar een kolom toe, dan kun je 'm hier
             meteen invullen. */}
@@ -4633,12 +4594,6 @@ function DistributionEditor({ owners, total, values, onChange, onLive, teamLooku
   )
 }
 
-function DetailField({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className={detailStyles.detailField}>
-    <span>{label}</span>
-    {children}
-  </div>
-}
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   const isMobile = useIsMobile()
@@ -7209,7 +7164,7 @@ export default function PlanningPage() {
               const isWeekStart = zoom === 'dag' && dow === 1
               return (
               <div key={col.key} data-month-week-start={startsMonth ? localIso(col.rangeStart) : undefined} style={{ width: col.widthPx, flexShrink: 0, padding: zoom === 'week' ? '6px 2px' : '8px 2px', textAlign: 'center',
-                borderLeft: startsMonth ? `2px solid ${MONTH_LINE}` : isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
+                borderLeft: startsMonth ? `2px solid ${MONTH_LINE}` : isWeekStart ? WEEK_LINE : GRID_LINE,
                 background: headerBg, opacity: col.isPast ? 0.75 : 1 }}>
                 {zoom === 'week' ? (
                   <>
@@ -7361,7 +7316,7 @@ export default function PlanningPage() {
                           onClick={handleEmptyClick}
                           title="Klik voor nieuw item op deze dag"
                           style={{ width: col.widthPx, height: Math.round(hh * 0.7), flexShrink: 0,
-                            borderLeft: isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
+                            borderLeft: isWeekStart ? WEEK_LINE : GRID_LINE,
                             padding: 2,
                             background: col.isCurrent ? 'var(--accent-light)' : 'transparent', position: 'relative',
                             cursor: 'cell' }}>
@@ -7421,7 +7376,7 @@ export default function PlanningPage() {
                   return (
                     <div key={`team-cap-day-${label}-${col.key}`}
                       title={`${label}: ${total} van ${capacity} uur (${Math.round(pct * 100)}%)`}
-                      style={{ width: col.widthPx, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, borderLeft: '1px solid var(--border-strong)', opacity: col.isPast ? 0.75 : 1 }}>
+                      style={{ width: col.widthPx, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, borderLeft: GRID_LINE, opacity: col.isPast ? 0.75 : 1 }}>
                       <WorkloadCircleSvg pct={pct} cs={15} or={5.8} />
                       <span style={{ fontSize: 9, lineHeight: 1.1, color: 'var(--text-muted)', whiteSpace: 'nowrap', fontWeight: 650 }}>
                         {Math.round(pct * 100)}% · {total}/{capacity}u
@@ -7580,7 +7535,7 @@ export default function PlanningPage() {
                   return (
                     <div key={`team-cap-${label}-${col.key}`}
                       title={`${label}: ${total} van ${capacity} uur (${Math.round(pct * 100)}%)`}
-                      style={{ width: col.widthPx, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, borderLeft: '1px solid var(--border-strong)', opacity: col.isPast ? 0.75 : 1 }}>
+                      style={{ width: col.widthPx, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, borderLeft: GRID_LINE, opacity: col.isPast ? 0.75 : 1 }}>
                       <WorkloadCircleSvg pct={pct} cs={miniSize} or={miniRadius} />
                       <span style={{ fontSize: 9.5, lineHeight: 1.1, color: 'var(--text-muted)', whiteSpace: 'nowrap', fontWeight: 650 }}>
                         {Math.round(pct * 100)}% · {total}/{capacity}u
@@ -7669,7 +7624,7 @@ export default function PlanningPage() {
                     const isWeekStart = false
                     return (
                       <div key={col.key} style={{ width: col.widthPx, height: hh, flexShrink: 0,
-                        borderLeft: isWeekStart ? '3px solid var(--text-muted)' : '1px solid var(--border-strong)',
+                        borderLeft: isWeekStart ? WEEK_LINE : GRID_LINE,
                         padding: 2,
                         background: col.isCurrent ? 'var(--accent-light)' : weekend ? 'var(--weekend-bg)' : 'transparent', position: 'relative' }}>
                         <WorkloadCell member={member} col={dateCols[index]} total={total} hasLeave={freeWeeks.has(`${member.id}:${localIso(col.rangeStart)}`)} capacity={cap} cs={cs} or={or} onToggle={toggleExpand} expanded={isExp}

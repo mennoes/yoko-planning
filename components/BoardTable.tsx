@@ -1,5 +1,6 @@
 'use client'
 import detail from './ItemDetail.module.css'
+import { DetailField, ItemLocation } from './ItemLocation'
 import { Activity, useState, useEffect, useRef, useMemo, useId, createContext, useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 // Note: bewust GEEN useSearchParams uit next/navigation — die zet de hele
@@ -214,7 +215,7 @@ const PALETTE = [
 // ─── Groep context (kleur) ────────────────────────────────────────────────────
 /** Waar staat deze rij? De kleur gebruikten we al; de namen erbij, zodat
  *  het item-venster kan zeggen in welke agenda en groep je zit. */
-const GroupCtx = createContext<{ color: string; boardName?: string; groupName?: string }>({ color: '#579bfc' })
+const GroupCtx = createContext<{ color: string; boardId?: string; boardName?: string; groupName?: string }>({ color: '#579bfc' })
 const BoardSearchCtx = createContext('')
 
 /** Hoe groot de tekst in een cel is, als factor. In een rij 1; in het
@@ -2561,7 +2562,7 @@ export function LinkedItemDetailDrawer({ boardId, parentItemId, subitemId, onClo
   function update(patch: Partial<BoardItem>, childId = shownSub?.id) {
     updateLinkedItem(boardId, parentItemId, childId, patch, pushUndo)
   }
-  return <GroupCtx.Provider value={{ color: group.color, boardName: config.name, groupName: group.name }}>
+  return <GroupCtx.Provider value={{ boardId, color: group.color, boardName: config.name, groupName: group.name }}>
     <ItemDetailDrawer key={shownSub ? `subitem-${shownSub.id}` : `parent-${parentItemId}`}
       item={item} cols={config.columns.filter(col => !col.hidden)} accentColor={group.color}
       parentItemId={shownSub ? parentItemId : undefined} parentName={shownSub ? parent?.name : undefined}
@@ -2667,7 +2668,7 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
 
   // De agenda is de belangrijkste herkomst. Groep en eventueel hoofditem
   // zijn de onderliggende locatie en krijgen daarom minder nadruk.
-  const { boardName, groupName } = useContext(GroupCtx)
+  const { boardId, boardName, groupName } = useContext(GroupCtx)
   const locatieDelen = [groupName, parentName].filter((deel): deel is string => !!deel)
 
   // Breedte van dit venster. Een voorkeur van de gebruiker, dus bewaard —
@@ -2702,12 +2703,10 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
   const accent = accentColor ?? '#579bfc'
   const isGoogle = item.source === 'google'
   const propertyCols = cols.filter(col => !isPersonalColumn(col.key) && col.key !== 'notes')
-  // Planning staat bij planning; team en uren vormen samen één logisch blok.
-  // Daardoor zweven Owners, Est time en Verdeling niet meer als drie losse
-  // kaarten door het venster.
-  const planningPropertyKeys = new Set(['status', 'timeline', 'deadline'])
+  const timelineColumn = propertyCols.find(col => col.key === 'timeline')
+  const statusColumn = propertyCols.find(col => col.key === 'status')
+  const deadlineColumn = propertyCols.find(col => col.key === 'deadline')
   const primaryPropertyKeys = new Set(['ownerIds', 'status', 'timeline', 'deadline', 'estHours', 'dagen'])
-  const planningPropertyCols = propertyCols.filter(col => planningPropertyKeys.has(col.key))
   const secondaryPropertyCols = propertyCols.filter(col => !primaryPropertyKeys.has(col.key))
   const ownerColumn = propertyCols.find(col => col.key === 'ownerIds')
   const estHoursColumn = propertyCols.find(col => col.key === 'estHours')
@@ -2872,23 +2871,41 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
         {/* Body: properties + comments */}
         <div style={{ flex: 1, overflowY: 'auto', overscrollBehavior: 'contain', padding: isMobile ? '9px 10px 14px' : '14px 18px 18px', ...(isMobile && { paddingBottom: 'calc(14px + env(safe-area-inset-bottom))' }) }}>
           <div data-testid="item-detail-summary" className={detail.summary}>
-            {planningPropertyCols.length > 0 && <details open className={detail.planning}>
+            {(estHoursColumn || timelineColumn || deadlineColumn || statusColumn) && <details open>
               <summary className={detail.heading}>Planning</summary>
-              <div className={detail.properties}>
-                {planningPropertyCols.map(propertyCard)}
+              <div className={detail.schedule}>
+                {estHoursColumn && <DetailField label="Est Time">
+                  <div className={detail.estimate}>
+                    <div><Cell item={vensterItem} col={estHoursColumn} onUpdate={onUpdate} /></div>
+                    uur
+                  </div>
+                </DetailField>}
+                {timelineColumn && <DetailField label="Timeline">
+                  <div style={{ maxWidth: 208 }}><Cell item={vensterItem} col={timelineColumn} onUpdate={onUpdate} /></div>
+                </DetailField>}
+                {deadlineColumn && <DetailField label="Deadline">
+                  <DatumVeld deadlineOnly ariaLabel="Deadline" value={vensterItem.deadline ?? null}
+                    onChange={deadline => onUpdate({ deadline })}
+                    style={{ width: 122, fontSize: 14, padding: '5px 8px', borderRadius: 5, border: '1px solid var(--border)', color: 'var(--text-primary)', background: 'var(--bg-hover)' }} />
+                </DetailField>}
               </div>
-              {planningPropertyCols.some(col => col.key === 'status') && <PersonalCompletionSection
-                key={item.id}
-                target={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
-                ownerIds={item.ownerIds} status={parentStatus === 'Done' ? 'Done' : item.status}
-                onAllDone={() => {
-                  onUpdate({ status: 'Done' })
-                  notifyOwnersOfStatusChange(item, item.status, 'Done')
-                }}
-                renderStatus={(value, onChange, disabled) => <StatusCell value={value} onChange={onChange} disabled={disabled} ariaLabel="Jouw status" />} />}
+              {statusColumn && <div className={detail.pair}>
+                <DetailField label="Status">
+                  <div className={detail.statusPill}><Cell item={vensterItem} col={statusColumn} onUpdate={onUpdate} /></div>
+                </DetailField>
+                <PersonalCompletionSection
+                  key={item.id} layout="row"
+                  target={{ parentItemId: parentItemId ?? item.id, ...(parentItemId ? { subitemId: item.id } : {}) }}
+                  ownerIds={item.ownerIds} status={parentStatus === 'Done' ? 'Done' : item.status}
+                  onAllDone={() => {
+                    onUpdate({ status: 'Done' })
+                    notifyOwnersOfStatusChange(item, item.status, 'Done')
+                  }}
+                  renderStatus={(value, onChange, disabled) => <div className={detail.statusPill}><StatusCell value={value} onChange={onChange} disabled={disabled} ariaLabel="Jouw status" /></div>} />
+              </div>}
             </details>}
 
-            {(ownerColumn || estHoursColumn || daysColumn) && (
+            {(ownerColumn || daysColumn) && (
               <details open data-testid="item-team-hours" className={detail.teamGroup}>
                 <summary className={detail.heading}>
                   Team &amp; uren <span>{Math.round(volledig.totaal * 10) / 10}u</span>
@@ -2899,18 +2916,14 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div className={detail.fieldLabel}>Teamleden</div>
                         <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center' }}>
-                          <Cell item={vensterItem} col={ownerColumn} onUpdate={onUpdate} avatarSize={isMobile ? 27 : 30} />
+                          <Cell item={vensterItem} col={ownerColumn} onUpdate={onUpdate} avatarSize={isMobile ? 32 : 36} />
                         </div>
                       </div>
                     )}
-                    {[estHoursColumn, daysColumn].map(col => col && (
-                      <div key={col.key} style={{ flex: col.key === 'dagen' ? '0 0 48px' : '0 0 88px' }}>
-                        <div className={detail.fieldLabel}>{col.key === 'dagen' ? 'Dagen' : 'Totaaluren'}</div>
-                        <div style={{ minHeight: isMobile ? 29 : 32, display: 'flex', alignItems: 'center', fontSize: isMobile ? 13 : 14 }}>
-                          <Cell item={vensterItem} col={col} onUpdate={onUpdate} />
-                        </div>
-                      </div>
-                    ))}
+                    {daysColumn && <div>
+                      <div className={detail.fieldLabel}>Dagen</div>
+                      <Cell item={vensterItem} col={daysColumn} onUpdate={onUpdate} />
+                    </div>}
                   </div>
                   {showDistribution && (
                     <OwnerDistributionSection
@@ -2926,6 +2939,8 @@ function ItemDetailView({ item, cols, accentColor, onUpdate, onClose, parentItem
                 </div>
               </details>
             )}
+            {boardId && <ItemLocation boardId={boardId} moveId={parentItemId ?? item.id}
+              itemName={parentName ?? item.name} isSubitem={!!parentItemId} isGoogle={isGoogle} onClose={onClose} />}
           </div>
 
           {detailSubitems.length > 0 && (
@@ -3438,6 +3453,7 @@ function BoardGroupSection({ boardId, group, cols, allColumns, accentColor, colW
   const groupContext = useMemo(
     () => ({
       color: group.color,
+      boardId,
       boardName: getBoards().find(board => board.id === boardId)?.name ?? boardId,
       groupName: group.name,
     }),
