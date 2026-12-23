@@ -35,6 +35,18 @@ async function openAgenda(board = boardFixture()) {
   return page
 }
 
+test('direct op naam typen en met Enter toewijzen in de agenda', { skip: skip ?? false }, async () => {
+  const page = await openAgenda()
+  await page.locator('[data-item-id="i1"]').getByLabel('Owners wijzigen').first().click()
+  const input = page.getByPlaceholder('Zoek iemand…')
+  await page.waitForFunction(() => document.activeElement?.placeholder === 'Zoek iemand…', null, { timeout: 3000 })
+  await page.keyboard.type('odette')
+  await input.press('Enter')
+  assert.equal(await input.inputValue(), '')
+  assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('yoko-board-yoko'))[0].items.find(i => i.id === 'i1').ownerIds.includes('odette')))
+  await page.close()
+})
+
 test('een inactieve collega is te vinden en toe te wijzen', { skip: skip ?? false }, async () => {
   const page = await openAgenda()
   await page.locator('[data-item-id="i1"]').getByLabel('Owners wijzigen').first().click()

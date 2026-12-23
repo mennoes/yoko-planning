@@ -54,7 +54,7 @@ test('Planning and Agenda use a compact property instead of a separate card', ()
     assert.match(html, /0\/2 klaar/)
     assert.doesNotMatch(html, /<strong|<p|padding:14px/)
   }
-  assert.match(render(), /grid-template-columns:90px minmax\(0, 1fr\)/)
+  assert.match(render(), /grid-template-columns:96px minmax\(0, 1fr\)/)
   assert.match(render({ layout: 'field' }), /text-transform:uppercase/)
 })
 // De verwarring op de weekstart: je vinkt voor jezelf af, bij de rest

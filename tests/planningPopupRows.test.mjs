@@ -38,10 +38,15 @@ test('het itemvenster toont alleen nog wat we gebruiken', () => {
   assert.match(planning, /<PersonalCompletionSection/)
 })
 
-test('de verdeling staat bovenaan', () => {
-  const body = planning.slice(planning.indexOf('<Row label="Verdeling">'), planning.indexOf('<Row label="Status">'))
-  assert.match(body, /<Row label="Owner">/)
-  assert.ok(planning.indexOf('<Row label="Verdeling">') < planning.indexOf('<Row label="Owner">'))
+test('beide statussen volgen de timeline en de owners staan voor hun verdeling', () => {
+  const fields = ['<Row label="Timeline">', '<Row label="Status">', '<PersonalCompletionSection',
+    '<Row label="Deadline">', '<Row label="Owner">', '<Row label="Verdeling">']
+  let position = -1
+  for (const field of fields) {
+    const next = planning.indexOf(field)
+    assert.ok(next > position, field)
+    position = next
+  }
 })
 
 test('de titel in het venster is te hernoemen', () => {

@@ -81,5 +81,15 @@ for (const owners of [2, 3]) test(`gedeeld met ${owners} personen: hele item ver
     await slider.press('Delete')
     assert.deepEqual((await saved()).ownerWorkPeriods, {})
     assert.equal(await slider.getAttribute('aria-valuemax'), '0')
+    await slider.click()
+    await page.getByText('+ Toewijzen', { exact: true }).click({ timeout: 3000 })
+    await page.waitForFunction(() => document.activeElement?.placeholder === 'Zoek iemand…', null, { timeout: 3000 })
+    for (const name of ['odette', 'kars']) {
+      await page.keyboard.type(name)
+      await page.keyboard.press('Enter')
+      assert.ok((await saved()).ownerIds.includes(name))
+    }
+    await page.keyboard.press('Escape')
+    assert.ok(await page.getByText('+ Toewijzen', { exact: true }).isVisible())
   } finally { await browser.close() }
 })

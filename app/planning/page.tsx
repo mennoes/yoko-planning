@@ -74,6 +74,7 @@ import { DateRangeCell } from '@/components/DateRangeCell'
 import { useTeamGroups } from '@/components/useTeamGroups'
 import { isBaseSectionId } from '@/lib/teamGroups'
 import { PersonalCompletionSection } from '@/components/PersonalCompletionSection'
+import { OwnerSearch } from '@/components/OwnersCell'
 import { completionTargetForProject, completeLinkedTask, loadPersonalCompletion } from '@/lib/personalCompletionClient'
 import { onCommentsUpdate } from '@/lib/commentsStore'
 import { ItemComments } from '@/components/ItemComments'
@@ -3698,7 +3699,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = previous }
   }, [])
-  const POP_W = isMobile ? Math.min(vw - 16, 420) : 460
+  const POP_W = isMobile ? Math.min(vw - 16, 420) : Math.min(vw - 32, 620)
   const POP_H_MAX = Math.min(700, vh * (isMobile ? 0.9 : 0.85))
   const MARGIN = 12
   let popLeft = (vw - POP_W) / 2
@@ -3753,7 +3754,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
       <div style={{ padding: isMobile ? '4px 16px 12px' : '16px 18px 12px', borderBottom: '1px solid var(--border)', background: color + '18' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-            <div style={{ fontSize: isMobile ? 22 : 18, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 7 }}>
+            <div style={{ fontSize: isMobile ? 22 : 20, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 7 }}>
               {rawItem?.source === 'google' && <GoogleBadge href={rawItem?.externalLink as string | undefined} size={15} />}
               {/* Klik de titel om te hernoemen — daarvoor moest je terug
                   naar de agenda. Google-items houden hun naam uit de
@@ -3784,7 +3785,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
                 </span>
               )}
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
               in → <Link
                 href={agendaItemHref}
                 title="Open en licht dit item uit in de agenda"
@@ -3796,7 +3797,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
               {rawItem?.source === 'google' && <span style={{ marginLeft: 8, color: '#a05400' }}>· Bewerk in Google Calendar</span>}
             </div>
             {project.parentName && project.parentName !== project.name && (
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 3, display: 'flex', alignItems: 'center', gap: 4 }}>
                 <span style={{ opacity: 0.7 }}>↳ subitem van</span>
                 <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{project.parentName}</span>
               </div>
@@ -3807,7 +3808,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
               background: isMobile ? 'var(--bg-base)' : 'none',
               border: isMobile ? '1px solid var(--border)' : 'none',
               cursor: 'pointer',
-              fontSize: isMobile ? 22 : 18, color: 'var(--text-primary)', lineHeight: 1,
+              fontSize: isMobile ? 22 : 20, color: 'var(--text-primary)', lineHeight: 1,
               padding: isMobile ? '6px 12px' : '2px 4px',
               borderRadius: isMobile ? 8 : 4, flexShrink: 0,
               minWidth: isMobile ? 38 : undefined, minHeight: isMobile ? 38 : undefined,
@@ -3906,166 +3907,24 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
               Week-view te zien. Leeg laten = all-day. Werkt op manuele items;
               Google-events nemen hun tijden uit de sync zelf. */}
           {!isGoogle && (
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 6 }}>
               <input type="time" value={(rawItem?.startTime as string | undefined) ?? ''}
                 onChange={e => commit({ startTime: e.target.value || null } as Partial<BoardItem>)}
                 style={{ ...dateInput, width: 100 }} />
-              <span style={{ color: 'var(--text-muted)', fontSize: 12, flexShrink: 0 }}>tot</span>
+              <span style={{ color: 'var(--text-muted)', fontSize: 14, flexShrink: 0 }}>tot</span>
               <input type="time" value={(rawItem?.endTime as string | undefined) ?? ''}
                 onChange={e => commit({ endTime: e.target.value || null } as Partial<BoardItem>)}
                 style={{ ...dateInput, width: 100 }} />
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>laat leeg voor de hele dag</span>
+              <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>laat leeg voor de hele dag</span>
             </div>
           )}
-          {startDate && endDate && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{fmtIso(startDate)} → {fmtIso(endDate)}</div>}
-        </Row>
-        {deadlineKolom && !isGoogle ? (
-          <Row label="Deadline">
-            {/* Stond hier alleen als er al een deadline was, en dan nog
-                alleen om naar te kijken. Op de agenda vul je 'm gewoon in. */}
-            <DatumVeld deadlineOnly value={(rawItem?.deadline as string | undefined) ?? null}
-              ariaLabel="Deadline"
-              onChange={iso => onDeadlineChange(project, iso)}
-              style={{ ...dateInput, width: 150 }} />
-          </Row>
-        ) : rawItem?.deadline ? (
-          <Row label="Deadline"><span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{fmtIso(rawItem.deadline as string)}</span></Row>
-        ) : null}
-        <Row label="Est Time">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {hasSubitems ? (
-              <>
-                <span style={{ fontSize: 13, color: 'var(--text-secondary)', fontWeight: 600 }}>{effectiveDetailHours.total} uur</span>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  {effectiveDetailHours.source === 'subitems' ? '(som van subitems)' : '(uren van hoofditem; subitems hebben nog 0u)'}
-                </span>
-              </>
-            ) : (
-              <>
-                <input type="number" value={estHours} disabled={isGoogle}
-                  aria-label="Geschatte uren"
-                  onChange={e => setEstHours(e.target.value)}
-                  onBlur={e => {
-                    const v = parseFloat(e.target.value) || 0
-                    if (v !== (project.estHours ?? 0)) commit({ estHours: v })
-                  }}
-                  style={{ ...dateInput, width: 64, opacity: isGoogle ? 0.6 : 1, cursor: isGoogle ? 'not-allowed' : undefined }} />
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>uur</span>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 6 }}>· {Math.round(((parseFloat(estHours) || 0) / 8) * 10) / 10} d</span>
-              </>
-            )}
-          </div>
-        </Row>
-        {!isGoogle && distributionOwners.length > 1 && (
-          <Row label="Verdeling">
-            <DistributionEditor
-              owners={distributionOwners}
-              total={effectiveDetailHours.total}
-              values={distributionValues}
-              readOnly={distributionFromSubs}
-              onLive={next => setOwnerHours(next)}
-              onChange={next => { setOwnerHours(next); commit({ ownerHours: next }) }}
-              teamLookup={oid => team.find(t => t.id === oid) ?? null}
-              completionTarget={personalCompletion ? {
-                parentItemId: personalCompletion.parentItemId,
-                ...(personalCompletion.subitemId ? { subitemId: personalCompletion.subitemId } : {}),
-              } : null}
-            />
-          </Row>
-        )}
-        <Row label="Owner">
-          <div ref={ownerPickerRef} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', position: 'relative' }}>
-            {ownerIds.length > 0 && ownerIds.map(oid => {
-              const m = team.find(t => t.id === oid)
-              if (!m) return null
-              return (
-                <span key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-primary)', background: 'var(--bg-hover)', borderRadius: 20, padding: '3px 10px 3px 3px', border: '1px solid var(--border-light)', fontWeight: 500 }}>
-                  <UserAvatar memberId={m.id} size={22} />
-                  {m.name}
-                  {!isGoogle && (
-                    <button onClick={() => {
-                        const next = ownerIds.filter(x => x !== m.id)
-                        setOwnerIds(next)
-                        commit({ ownerIds: next })
-                      }}
-                      title="Verwijder owner"
-                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: '0 2px', marginLeft: 2 }}>×</button>
-                  )}
-                  {isGoogle && (
-                    <button onClick={() => {
-                        // Google-event attendees zijn read-only; we slaan
-                        // de exclude lokaal op zodat 'ie uit /planning verdwijnt
-                        // zonder Google Calendar aan te raken.
-                        excludeOwner(project.id, m.id)
-                        const next = ownerIds.filter(x => x !== m.id)
-                        setOwnerIds(next)
-                      }}
-                      title="Verberg deze owner voor dit item (Google-event blijft ongewijzigd)"
-                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: '0 2px', marginLeft: 2 }}>×</button>
-                  )}
-                </span>
-              )
-            })}
-            {!isGoogle && (
-              <button onClick={() => setOwnerPickerOpen(o => !o)}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 20, border: '1px dashed var(--border)', background: 'transparent', color: 'var(--text-muted)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
-                + Toewijzen
-              </button>
-            )}
-            {ownerPickerOpen && (
-              <div
-                style={{ position: 'absolute', top: '100%', left: 0, marginTop: 6, zIndex: 306,
-                  background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10,
-                  padding: 6, minWidth: 220, maxHeight: 280, overflowY: 'auto',
-                  boxShadow: '0 14px 40px rgba(0,0,0,0.25)' }}>
-                {ownerSuggestions.map(m => {
-                  const on = ownerIds.includes(m.id)
-                  return (
-                    <button key={m.id}
-                      onClick={() => {
-                        const next = on
-                          ? ownerIds.filter(x => x !== m.id)
-                          : [...ownerIds.filter(x => x !== 'unassigned'), m.id]
-                        setOwnerIds(next)
-                        commit({ ownerIds: next })
-                      }}
-                      style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6,
-                        background: on ? m.color + '22' : 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
-                      <UserAvatar memberId={m.id} size={22} />
-                      <span style={{ flex: 1, fontSize: 13, color: 'var(--text-primary)' }}>{m.name}</span>
-                      {on && <span style={{ fontSize: 11, color: m.color, fontWeight: 700 }}>✓</span>}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+          {startDate && endDate && <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{fmtIso(startDate)} → {fmtIso(endDate)}</div>}
         </Row>
         <Row label="Status">
           <StatusPicker
             value={(rawItem?.status as string) ?? project.status ?? ''}
             onChange={v => commit({ status: v })}
           />
-        </Row>
-        <Row label="Kleur">
-          <div aria-label="Itemkleur" style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-            {ITEM_COLOR_PALETTE.map(itemColor => (
-              <button key={itemColor} type="button" aria-label={`Kies itemkleur ${itemColor}`}
-                title={`Gebruik ${itemColor}`}
-                onClick={() => commit({ color: itemColor })}
-                style={{ width: 20, height: 20, padding: 0, borderRadius: 5, cursor: 'pointer',
-                  background: itemColor,
-                  border: project.color === itemColor ? '3px solid var(--text-primary)' : '2px solid transparent',
-                  boxShadow: '0 0 0 1px rgba(0,0,0,0.10)' }} />
-            ))}
-            <button type="button" onClick={() => commit({ color: undefined })}
-              title="Gebruik de groepskleur" aria-label="Gebruik groepskleur"
-              style={{ height: 20, padding: '0 7px', borderRadius: 5, cursor: 'pointer',
-                border: project.color ? '1px solid var(--border)' : '2px solid var(--text-primary)',
-                background: 'var(--bg-hover)', color: 'var(--text-muted)', fontSize: 10, fontWeight: 700 }}>
-              Groep
-            </button>
-          </div>
         </Row>
         {personalCompletion && (
           <PersonalCompletionSection
@@ -4087,6 +3946,133 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
             )}
           />
         )}
+        {deadlineKolom && !isGoogle ? (
+          <Row label="Deadline">
+            {/* Stond hier alleen als er al een deadline was, en dan nog
+                alleen om naar te kijken. Op de agenda vul je 'm gewoon in. */}
+            <DatumVeld deadlineOnly value={(rawItem?.deadline as string | undefined) ?? null}
+              ariaLabel="Deadline"
+              onChange={iso => onDeadlineChange(project, iso)}
+              style={{ ...dateInput, width: 150 }} />
+          </Row>
+        ) : rawItem?.deadline ? (
+          <Row label="Deadline"><span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{fmtIso(rawItem.deadline as string)}</span></Row>
+        ) : null}
+        <Row label="Est Time">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {hasSubitems ? (
+              <>
+                <span style={{ fontSize: 14, color: 'var(--text-secondary)', fontWeight: 600 }}>{effectiveDetailHours.total} uur</span>
+                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                  {effectiveDetailHours.source === 'subitems' ? '(som van subitems)' : '(uren van hoofditem; subitems hebben nog 0u)'}
+                </span>
+              </>
+            ) : (
+              <>
+                <input type="number" value={estHours} disabled={isGoogle}
+                  aria-label="Geschatte uren"
+                  onChange={e => setEstHours(e.target.value)}
+                  onBlur={e => {
+                    const v = parseFloat(e.target.value) || 0
+                    if (v !== (project.estHours ?? 0)) commit({ estHours: v })
+                  }}
+                  style={{ ...dateInput, width: 64, opacity: isGoogle ? 0.6 : 1, cursor: isGoogle ? 'not-allowed' : undefined }} />
+                <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>uur</span>
+                <span style={{ fontSize: 13, color: 'var(--text-muted)', marginLeft: 6 }}>· {Math.round(((parseFloat(estHours) || 0) / 8) * 10) / 10} d</span>
+              </>
+            )}
+          </div>
+        </Row>
+        <Row label="Owner">
+          <div ref={ownerPickerRef} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', position: 'relative' }}>
+            {ownerIds.length > 0 && ownerIds.map(oid => {
+              const m = team.find(t => t.id === oid)
+              if (!m) return null
+              return (
+                <span key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, color: 'var(--text-primary)', background: 'var(--bg-hover)', borderRadius: 20, padding: '3px 10px 3px 3px', border: '1px solid var(--border-light)', fontWeight: 500 }}>
+                  <UserAvatar memberId={m.id} size={32} />
+                  {m.name}
+                  {!isGoogle && (
+                    <button onClick={() => {
+                        const next = ownerIds.filter(x => x !== m.id)
+                        setOwnerIds(next)
+                        commit({ ownerIds: next })
+                      }}
+                      title="Verwijder owner"
+                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 18, lineHeight: 1, padding: '0 2px', marginLeft: 2 }}>×</button>
+                  )}
+                  {isGoogle && (
+                    <button onClick={() => {
+                        // Google-event attendees zijn read-only; we slaan
+                        // de exclude lokaal op zodat 'ie uit /planning verdwijnt
+                        // zonder Google Calendar aan te raken.
+                        excludeOwner(project.id, m.id)
+                        const next = ownerIds.filter(x => x !== m.id)
+                        setOwnerIds(next)
+                      }}
+                      title="Verberg deze owner voor dit item (Google-event blijft ongewijzigd)"
+                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 18, lineHeight: 1, padding: '0 2px', marginLeft: 2 }}>×</button>
+                  )}
+                </span>
+              )
+            })}
+            {!isGoogle && (
+              <button onClick={() => setOwnerPickerOpen(o => !o)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '8px 14px', borderRadius: 20, border: '1px dashed var(--border)', background: 'transparent', color: 'var(--text-muted)', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
+                + Toewijzen
+              </button>
+            )}
+            {ownerPickerOpen && (
+              <div style={{ width: '100%', padding: 6, border: '1px solid var(--border)', borderRadius: 10 }}>
+                <OwnerSearch members={ownerSuggestions} selected={ownerIds} onClose={() => setOwnerPickerOpen(false)}
+                  onToggle={id => {
+                    const next = ownerIds.includes(id)
+                      ? ownerIds.filter(x => x !== id)
+                      : [...ownerIds.filter(x => x !== 'unassigned'), id]
+                    setOwnerIds(next)
+                    commit({ ownerIds: next })
+                  }} />
+              </div>
+            )}
+          </div>
+        </Row>
+        {!isGoogle && distributionOwners.length > 1 && (
+          <Row label="Verdeling">
+            <DistributionEditor
+              owners={distributionOwners}
+              total={effectiveDetailHours.total}
+              values={distributionValues}
+              readOnly={distributionFromSubs}
+              onLive={next => setOwnerHours(next)}
+              onChange={next => { setOwnerHours(next); commit({ ownerHours: next }) }}
+              teamLookup={oid => team.find(t => t.id === oid) ?? null}
+              completionTarget={personalCompletion ? {
+                parentItemId: personalCompletion.parentItemId,
+                ...(personalCompletion.subitemId ? { subitemId: personalCompletion.subitemId } : {}),
+              } : null}
+            />
+          </Row>
+        )}
+        <Row label="Kleur">
+          <div aria-label="Itemkleur" style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+            {ITEM_COLOR_PALETTE.map(itemColor => (
+              <button key={itemColor} type="button" aria-label={`Kies itemkleur ${itemColor}`}
+                title={`Gebruik ${itemColor}`}
+                onClick={() => commit({ color: itemColor })}
+                style={{ width: 20, height: 20, padding: 0, borderRadius: 5, cursor: 'pointer',
+                  background: itemColor,
+                  border: project.color === itemColor ? '3px solid var(--text-primary)' : '2px solid transparent',
+                  boxShadow: '0 0 0 1px rgba(0,0,0,0.10)' }} />
+            ))}
+            <button type="button" onClick={() => commit({ color: undefined })}
+              title="Gebruik de groepskleur" aria-label="Gebruik groepskleur"
+              style={{ height: 20, padding: '0 7px', borderRadius: 5, cursor: 'pointer',
+                border: project.color ? '1px solid var(--border)' : '2px solid var(--text-primary)',
+                background: 'var(--bg-hover)', color: 'var(--text-muted)', fontSize: 10, fontWeight: 700 }}>
+              Groep
+            </button>
+          </div>
+        </Row>
         <Row label="Bord">
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-primary)', background: 'var(--bg-hover)', borderRadius: 14, padding: '3px 10px', border: '1px solid var(--border-light)', fontWeight: 600 }}>
@@ -4524,7 +4510,7 @@ function StatusPicker({ value, onChange, disabled = false, ariaLabel }: {
           padding: '6px 14px', borderRadius: 999, border: 'none',
           background: cur.color || 'var(--overlay-medium)',
           color: cur.color ? '#fff' : 'var(--text-muted)',
-          fontSize: 12.5, fontWeight: cur.color ? 600 : 500, cursor: disabled ? 'not-allowed' : 'pointer',
+          fontSize: 14, fontWeight: cur.color ? 600 : 500, cursor: disabled ? 'not-allowed' : 'pointer',
           opacity: disabled ? 0.65 : 1,
           minWidth: 110, textAlign: 'left',
         }}>
@@ -4540,7 +4526,7 @@ function StatusPicker({ value, onChange, disabled = false, ariaLabel }: {
                 padding: '5px 10px', borderRadius: 6, border: 'none',
                 background: o.color || 'transparent',
                 color: o.color ? '#fff' : 'var(--text-secondary)',
-                fontSize: 12.5, fontWeight: o.color ? 600 : 500, textAlign: 'left', cursor: 'pointer',
+                fontSize: 14, fontWeight: o.color ? 600 : 500, textAlign: 'left', cursor: 'pointer',
                 minWidth: 120,
               }}>
               {o.display}
@@ -4617,7 +4603,7 @@ function DistributionEditor({ owners, total, values, onChange, onLive, teamLooku
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+      <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
         {readOnly ? 'Opgeteld uit subitems. Pas de verdeling aan bij de subitems.'
           : 'Sleep de witte bolletjes op de taart om uren tussen mensen te verschuiven — of bewerk de cijfers per rij.'}
       </div>
@@ -4626,7 +4612,7 @@ function DistributionEditor({ owners, total, values, onChange, onLive, teamLooku
           {round1(total - Object.values(current).reduce((sum, hours) => sum + hours, 0))}u nog niet toegewezen
         </div>
       )}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 14 }}>
         <DistributionPie
           segments={segments}
           total={total}
@@ -4637,7 +4623,7 @@ function DistributionEditor({ owners, total, values, onChange, onLive, teamLooku
           onChange={onLive ?? onChange}
           onCommit={onChange}
         />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 314px', minWidth: 0 }}>
           {owners.map(oid => {
             const m = teamLookup(oid)
             if (!m) return null
@@ -4651,7 +4637,7 @@ function DistributionEditor({ owners, total, values, onChange, onLive, teamLooku
             return (
               <div key={oid} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: segColor, flexShrink: 0 }} />
-                <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-primary)' }}>
+                <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 14, color: 'var(--text-primary)' }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.name}</span>
                   {completedOwners.has(oid) && (
                     <span aria-label={`${m.name} is klaar`} title={`${m.name} heeft de eigen taak afgerond`}
@@ -4664,13 +4650,13 @@ function DistributionEditor({ owners, total, values, onChange, onLive, teamLooku
                 <input disabled={readOnly} aria-label={`Uren ${m.name}`} type="number" step="0.5" min="0" max={total}
                   value={val}
                   onChange={e => setHours(parseFloat(e.target.value) || 0)}
-                  style={{ ...dateInput, width: 56 }} />
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>u</span>
+                  style={{ ...dateInput, width: 68 }} />
+                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>u</span>
                 <input disabled={readOnly} aria-label={`Percentage ${m.name}`} type="number" step="5" min="0" max={100}
                   value={pct}
                   onChange={e => setPct(parseFloat(e.target.value) || 0)}
-                  style={{ ...dateInput, width: 44 }} />
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>%</span>
+                  style={{ ...dateInput, width: 60 }} />
+                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>%</span>
               </div>
             )
           })}
@@ -4688,8 +4674,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   return (
     <div style={isMobile
       ? { display: 'block', marginBottom: 16 }
-      : { display: 'grid', gridTemplateColumns: '90px 1fr', gap: 8, alignItems: 'start', marginBottom: 14 }}>
-      <span style={{ display: 'block', fontSize: isMobile ? 11 : 12, color: 'var(--text-muted)', fontWeight: 600,
+      : { display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', gap: 8, alignItems: 'start', marginBottom: 16 }}>
+      <span style={{ display: 'block', fontSize: isMobile ? 13 : 14, color: 'var(--text-muted)', fontWeight: 600,
         paddingTop: isMobile ? 0 : 3, marginBottom: isMobile ? 5 : 0,
         textTransform: isMobile ? 'uppercase' : 'none', letterSpacing: isMobile ? '0.05em' : 0 }}>{label}</span>
       <div>{children}</div>
@@ -7995,7 +7981,7 @@ function KpiCard({ label, value, sub, tone = 'normal', compact = false }: {
 const dateInput: React.CSSProperties = {
   background: 'var(--bg-hover)', border: '1px solid var(--border)',
   borderRadius: 5, padding: '5px 8px', color: 'var(--text-primary)',
-  fontSize: 12, outline: 'none', boxSizing: 'border-box',
+  fontSize: 14, outline: 'none', boxSizing: 'border-box',
 }
 const cancelBtn: React.CSSProperties = {
   padding: '7px 16px', borderRadius: 6, border: '1px solid var(--border)',

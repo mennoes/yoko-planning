@@ -9,6 +9,73 @@ import { PortalDropdown } from './DateRangeCell'
 import { DistributionPie } from './DistributionPie'
 import { normalizeOwnerHours, rebalanceOwnerHours } from '@/lib/ownerHours'
 export const OwnerUsageCtx = createContext<Record<string, number>>({})
+
+type OwnerOption = { id: string; name: string; inactive?: boolean }
+
+export function OwnerSearch({ members, initial, selected, onToggle, onClose }: {
+  members: OwnerOption[]
+  initial?: OwnerOption[]
+  selected: string[]
+  onToggle: (id: string) => void
+  onClose: () => void
+}) {
+  const { profile } = useProfile()
+  const [query, setQuery] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    // De agenda plaatst het menu eerst onzichtbaar om het te meten.
+    let frame = 0
+    function focusWhenVisible() {
+      if (!input.current) return
+      if (getComputedStyle(input.current).visibility === 'hidden') {
+        frame = requestAnimationFrame(focusWhenVisible)
+        return
+      }
+      input.current.focus()
+    }
+    focusWhenVisible()
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  const normalize = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[\s-]/g, '')
+  const q = normalize(query)
+  const list = q ? members.filter(m => normalize(m.name).includes(q) || normalize(m.id).includes(q)) : initial ?? members
+  const available = list.filter(m => !selected.includes(m.id))
+  const exact = available.filter(m => normalize(m.name) === q)
+  const candidate = exact.length === 1 ? exact[0] : available.length === 1 ? available[0] : null
+  function select(id: string) {
+    onToggle(id)
+    setQuery('')
+    input.current?.focus({ preventScroll: true })
+  }
+  return <div onKeyDown={e => {
+    e.stopPropagation()
+    if (e.key === 'Escape') onClose()
+  }}>
+    <input ref={input} value={query} onChange={e => setQuery(e.target.value)}
+      placeholder="Zoek iemand…" aria-label="Zoek iemand" autoComplete="off"
+      onKeyDown={e => {
+        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+        e.preventDefault()
+        if (q && candidate) select(candidate.id)
+      }}
+      style={{ width: '100%', boxSizing: 'border-box', padding: '9px 10px', borderRadius: 6,
+        border: '1px solid var(--border)', background: 'var(--bg-base)', color: 'var(--text-primary)', fontSize: 16 }} />
+    <div style={{ maxHeight: 'min(282px, 38dvh)', overflowY: 'auto', marginTop: 4 }}>
+      {!list.length && <div role="status" style={{ padding: 10 }}>Niemand gevonden</div>}
+      {list.map(m => {
+        const active = selected.includes(m.id)
+        return <button key={m.id} type="button" aria-pressed={active} onClick={() => select(m.id)}
+          style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', width: '100%',
+            color: 'var(--text-primary)', fontSize: 15, textAlign: 'left', border: 'none', borderRadius: 6,
+            cursor: 'pointer', background: active ? 'var(--bg-hover)' : 'transparent' }}>
+          <MemberAvatar id={m.id} size={34} />
+          <span>{m.name}{profile?.memberId === m.id ? ' (jij)' : ''}{m.inactive ? ' (inactief)' : ''}</span>
+          <span style={{ marginLeft: 'auto' }}>{active ? '✓' : q && candidate === m ? '↵' : ''}</span>
+        </button>
+      })}
+    </div>
+  </div>
+}
 export function MemberAvatar({ id, size = 24 }: { id: string; size?: number }) {
   return <UserAvatar memberId={id} size={size} borderless={false} style={{
     opacity: 1,
@@ -45,9 +112,7 @@ export function OwnersCell({ value, onChange, ownerHours, totalHours = 0, onDist
   triggerLabel?: string
 }) {
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const trigRef = useRef<HTMLDivElement>(null)
-  const { profile } = useProfile()
   const { members: liveTeam } = useTeam()
   const { getPhoto } = useTeamPhotos()
   const usage = useContext(OwnerUsageCtx)
@@ -109,20 +174,13 @@ export function OwnersCell({ value, onChange, ownerHours, totalHours = 0, onDist
 
   // Zes meest gebruikte of reeds geselecteerde leden staan direct in
   // beeld. Al het andere, inclusief wie gestopt is, vind je via de
-  // zoekregel eronder.
+  // zoekregel bovenaan.
   const sortedTeam = [...team].sort((a, b) => {
     const selectedDelta = Number(value.includes(b.id)) - Number(value.includes(a.id))
     return selectedDelta || (usage[b.id] ?? 0) - (usage[a.id] ?? 0) || a.name.localeCompare(b.name, 'nl')
   })
   const quickMembers = sortedTeam.filter(m => !m.inactive || value.includes(m.id)).slice(0, 6)
-  const q             = query.trim().toLowerCase()
-  const matchedOthers = q
-    ? sortedTeam.filter(m => !quickMembers.some(top => top.id === m.id) && (m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)))
-    : []
   const activeIds = new Set(team.map(member => member.id))
-  const inactiefLabel = (id: string) => team.find(member => member.id === id)?.inactive
-    ? <span style={{ marginLeft: 6, fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>inactief</span>
-    : null
   // Een expliciet toegewezen owner is altijd een volwaardige contributor.
   // De eerdere 5-wekenheuristiek maakte owners buiten een subitem-window
   // bijna onzichtbaar (20% opacity), zelfs bij een project dat nog moest
@@ -198,7 +256,7 @@ export function OwnersCell({ value, onChange, ownerHours, totalHours = 0, onDist
         title={readOnly ? 'Opgeteld uit de subitems' : undefined}
         tabIndex={readOnly ? -1 : 0}
         onKeyDown={e => { if (!readOnly && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpen(o => !o) } }}
-        onClick={() => { if (!readOnly) { setOpen(o => !o); setQuery('') } }}
+        onClick={() => { if (!readOnly) setOpen(o => !o) }}
         style={{ display: 'flex', gap: 2, cursor: readOnly ? 'default' : 'pointer', flexWrap: triggerLabel ? 'wrap' : 'nowrap', minWidth: 24 }}>
         {triggerLabel && <span style={{ fontSize: 12, fontWeight: 600, textTransform: 'none', letterSpacing: 0 }}>{triggerLabel}</span>}
         {visibleOwners.length === 0
@@ -214,6 +272,7 @@ export function OwnersCell({ value, onChange, ownerHours, totalHours = 0, onDist
             borderRadius: 10, padding: 6, minWidth: hasDistribution ? 330 : 240,
             boxShadow: '0 8px 28px rgba(0,0,0,0.4)',
           }}>
+            <OwnerSearch members={sortedTeam} initial={quickMembers} selected={value} onToggle={toggle} onClose={() => setOpen(false)} />
             {hasDistribution && (
               <div style={{ padding: '10px 10px 12px', marginBottom: 6, borderRadius: 8, background: 'var(--bg-base)', border: '1px solid var(--border-light)' }}>
                 <div style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 8 }}>
@@ -269,67 +328,6 @@ export function OwnersCell({ value, onChange, ownerHours, totalHours = 0, onDist
                 </div>
               </div>
             )}
-            {quickMembers.map(m => {
-              const active = value.includes(m.id)
-              const isMe   = profile?.memberId === m.id
-              return (
-                <button key={m.id} onClick={() => toggle(m.id)} style={{
-                  display: 'flex', alignItems: 'center', gap: 10,
-                  width: '100%', padding: '7px 8px', borderRadius: 6,
-                  background: active ? m.color + '22' : 'transparent',
-                  border: 'none', cursor: 'pointer',
-                  color: 'var(--text-primary)', fontSize: 14, fontWeight: 500, textAlign: 'left',
-                }}
-                  onMouseEnter={e => { if (!active) e.currentTarget.style.background = 'var(--bg-hover)' }}
-                  onMouseLeave={e => { if (!active) e.currentTarget.style.background = 'transparent' }}>
-                  <MemberAvatar id={m.id} size={32} />
-                  <span style={{ fontWeight: active ? 700 : 500 }}>
-                    {m.name}{isMe ? ' (jij)' : ''}{inactiefLabel(m.id)}
-                  </span>
-                  {active && <span style={{ marginLeft: 'auto', color: m.color, fontSize: 13, fontWeight: 700 }}>✓</span>}
-                </button>
-              )
-            })}
-
-            <div style={{ height: 1, background: 'var(--border-light)', margin: '6px 4px 6px' }} />
-            <input value={query} onChange={e => setQuery(e.target.value)}
-              placeholder="Zoek iemand…"
-              style={{ width: '100%', boxSizing: 'border-box',
-                padding: '7px 10px', borderRadius: 6,
-                border: '1px solid var(--border-light)', background: 'var(--bg-base)',
-                color: 'var(--text-primary)', fontSize: 13, outline: 'none' }} />
-
-            {/* Externe leden: alleen tonen bij actieve match, of toon
-                geselecteerde externen altijd zodat je 'm kunt deselecteren. */}
-            {(() => {
-              const list = matchedOthers
-              if (list.length === 0) {
-                if (q) return <div style={{ padding: '8px 8px 4px', fontSize: 12, color: 'var(--text-muted)' }}>Geen match.</div>
-                return null
-              }
-              return (
-                <div style={{ marginTop: 4 }}>
-                  {list.map(m => {
-                    const active = value.includes(m.id)
-                    return (
-                      <button key={m.id} onClick={() => toggle(m.id)} style={{
-                        display: 'flex', alignItems: 'center', gap: 10,
-                        width: '100%', padding: '6px 8px', borderRadius: 6,
-                        background: active ? m.color + '22' : 'transparent',
-                        border: 'none', cursor: 'pointer',
-                        color: 'var(--text-secondary)', fontSize: 13, textAlign: 'left',
-                      }}
-                        onMouseEnter={e => { if (!active) e.currentTarget.style.background = 'var(--bg-hover)' }}
-                        onMouseLeave={e => { if (!active) e.currentTarget.style.background = 'transparent' }}>
-                        <MemberAvatar id={m.id} size={24} />
-                        <span style={{ fontWeight: active ? 600 : 400 }}>{m.name}{inactiefLabel(m.id)}</span>
-                        {active && <span style={{ marginLeft: 'auto', color: m.color, fontSize: 12 }}>✓</span>}
-                      </button>
-                    )
-                  })}
-                </div>
-              )
-            })()}
 
             {/* Onbekende owners (id's in value die niet in team-lijst zitten,
                 bv. Google-meeting-attendees) — toon ze hier expliciet zodat
