@@ -28,7 +28,10 @@ test('sleep alleen het lichte deel, bewaar het na herladen en herstel met Delete
     const box = await slider.boundingBox()
     const body = slider.locator('..')
     const title = await body.getByText(item.name, { exact: true }).boundingBox()
-    assert.ok(title.y + title.height <= box.y, 'de persoonlijke strook bedekt de titel niet')
+    const track = await body.boundingBox()
+    assert.equal(box.height, track.height)
+    assert.ok(title.y >= box.y - 1 && title.y + title.height <= box.y + box.height + 1)
+    assert.equal(await slider.innerText(), '')
     const drag = async (target, days) => {
       await target.hover()
       const rect = await target.boundingBox()
