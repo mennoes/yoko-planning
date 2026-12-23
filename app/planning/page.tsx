@@ -827,6 +827,7 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
   // de faded segmenten heen ziet — anders zou de faded helft visueel
   // 'wegvallen' tegen achtergronden van andere bars.
   const ownTrack = !!canPlace
+  const outerGrip = ownTrack ? 14 : HANDLE_W
   const ownTrackFill = ownTrack ? `color-mix(in srgb, ${color} 6%, transparent)` : undefined
   const multiOwnerBorder = !ownTrack && multiOwnerGradient ? `1px solid ${color}` : undefined
   // Gezichtjes in ieders eigen stuk van de balk. De gradient verdeelt de
@@ -1144,13 +1145,12 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
       )}
       <div
         onMouseDown={e => {
-          if (!ownTrack) startDrag(e, 'move')
-          else if (e.altKey) {
+          if (ownTrack && e.altKey) {
             const rect = e.currentTarget.getBoundingClientRect()
             const edge = Math.min(12, rect.width / 4)
             startDrag(e, e.clientX < rect.left + edge ? 'start' : e.clientX > rect.right - edge ? 'end' : 'move')
           }
-          else { e.stopPropagation(); didDrag.current = false }
+          else startDrag(e, 'move')
         }}
         onClick={e => { e.stopPropagation(); if (!didDrag.current) onClick() }}
         onMouseEnter={() => setHoverBar(true)}
@@ -1158,7 +1158,7 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
         style={{ position: 'absolute', top: barTop, left: g.left + 2, width: g.width, height: barH,
           background: ownTrackFill ?? multiOwnerGradient ?? color, borderRadius: 4, display: 'flex', alignItems: 'center',
           overflow: 'hidden', fontSize: small ? 9.5 : 10.5, fontWeight: 650, color: ink,
-          cursor: ghost ? 'grabbing' : ownTrack ? 'pointer' : 'grab', userSelect: 'none',
+          cursor: ghost ? 'grabbing' : 'grab', userSelect: 'none',
           pointerEvents: 'auto',
           border: multiOwnerBorder,
           boxShadow: ownTrack ? `inset 0 0 0 1px color-mix(in srgb, ${color} 34%, transparent)`
@@ -1181,14 +1181,17 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
             aria-valuetext={`${block.hours} uur · ${block.startDate} – ${block.endDate}`}
             style={{ position: 'absolute', insetBlock: 0, left: blockLeft + '%', width: blockWidth + '%',
               background: color, color: ink, overflow: 'hidden', zIndex: 1,
-              cursor: previewOffset !== null ? 'grabbing' : 'grab', touchAction: 'pan-y', borderRadius: 4 }}
-            onMouseDown={e => { if (!e.altKey) e.stopPropagation() }}
+              cursor: previewOffset !== null || ghost ? 'grabbing' : 'grab', touchAction: 'pan-y', borderRadius: 4 }}
+            onMouseDown={e => { if (personalDrag.current) e.stopPropagation() }}
             onPointerDown={e => {
               if (!e.isPrimary || e.button !== 0 || e.altKey || !e.currentTarget.parentElement) return
+              const edge = (e.target as Element).closest('[data-owner-edge]')?.getAttribute('data-owner-edge')
+              // A full period cannot slide within itself. Let the bar move
+              // the entire item; the edges still trim only this person's days.
+              if (!edge && block.max === 0) return
               e.stopPropagation()
               didDrag.current = false
               e.currentTarget.setPointerCapture(e.pointerId)
-              const edge = (e.target as Element).closest('[data-owner-edge]')?.getAttribute('data-owner-edge')
               personalDrag.current = { pointer: e.pointerId, x: e.clientX, width: e.currentTarget.parentElement.clientWidth, initial: block, offset: block.start, span: block.span,
                 mode: edge === 'start' ? 'resize-start' : edge === 'end' ? 'resize-end' : 'move' }
             }}
@@ -1308,17 +1311,17 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
       {/* Resize-handles BUITEN de balk, alleen bij hover en niet-readonly.
           Zo blijft binnen de bar maximale ruimte voor tekst, en ze vallen
           duidelijker op zodra je over de balk hovert. */}
-      {!isReadOnly && !ownTrack && hoverBar && (
+      {!isReadOnly && (hoverBar || !!ghost) && (
         <>
           {!hideStartHandle && <div
             onMouseEnter={() => setHoverBar(true)}
             onMouseLeave={() => setHoverBar(false)}
             onMouseDown={e => { e.stopPropagation(); startDrag(e, 'start') }}
-            title="Sleep om startdatum te verschuiven"
+            title="Sleep om de startdatum van het hele item te wijzigen"
             style={{
-              position: 'absolute', top: barTop, left: g.left + 2 - HANDLE_W,
-              width: HANDLE_W, height: barH, cursor: 'ew-resize',
-              background: color, borderRadius: '3px 0 0 3px',
+              position: 'absolute', top: barTop, left: g.left + 2 - outerGrip,
+              width: outerGrip, height: barH, cursor: 'ew-resize',
+              background: ownTrack ? 'var(--text-secondary)' : color, borderRadius: '3px 0 0 3px',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               boxShadow: '0 1px 3px rgba(0,0,0,0.25)',
               pointerEvents: 'auto', zIndex: 2,
@@ -1330,11 +1333,11 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
             onMouseEnter={() => setHoverBar(true)}
             onMouseLeave={() => setHoverBar(false)}
             onMouseDown={e => { e.stopPropagation(); startDrag(e, 'end') }}
-            title="Sleep om einddatum te verschuiven"
+            title="Sleep om de einddatum van het hele item te wijzigen"
             style={{
               position: 'absolute', top: barTop, left: g.left + 2 + g.width,
-              width: HANDLE_W, height: barH, cursor: 'ew-resize',
-              background: color, borderRadius: '0 3px 3px 0',
+              width: outerGrip, height: barH, cursor: 'ew-resize',
+              background: ownTrack ? 'var(--text-secondary)' : color, borderRadius: '0 3px 3px 0',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               boxShadow: '0 1px 3px rgba(0,0,0,0.25)',
               pointerEvents: 'auto', zIndex: 2,
@@ -1908,7 +1911,7 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
             // Visuele preview tijdens drag: hangt af van mode.
             let shiftLeft = 0
             let shiftWidth = 0
-            if (isDraggingMe && dayDrag && !personal) {
+            if (isDraggingMe && dayDrag && !dayDrag.personal) {
               if (dayDrag.mode === 'move') {
                 shiftLeft = dayDrag.deltaDays * colW
               } else if (dayDrag.mode === 'resize-start') {
@@ -1932,12 +1935,13 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
                     x < HANDLE_W && (!personal || b.first) ? 'resize-start'
                     : x > w - HANDLE_W && (!personal || b.last) ? 'resize-end'
                     : 'move'
+                  const period = e.altKey || (mode === 'move' && personal?.max === 0) ? null : personal
                   setDayDrag({ p: b.p, mouseX0: e.clientX, deltaDays: 0,
                     startIso: b.p.startDate ?? '', endIso: b.p.endDate ?? null,
-                    personal, mode, grabGridX: personal ? b.left + 2 + x : undefined })
+                    personal: period, mode, grabGridX: period ? b.left + 2 + x : undefined })
                 }}
                 onClick={e => { if (!isDraggingMe) { e.stopPropagation(); onSelect(b.p) } }}
-                title={b.p.name + (personal ? (locked ? ' · Persoonlijk deel' : ' · Sleep alleen je eigen uren') : isGoogle ? ' (Google, niet versleepbaar)' : ' (sleep om te verplaatsen, randen om te trimmen)')}
+                title={b.p.name + (personal ? (locked ? ' · Persoonlijk deel' : personal.max === 0 ? ' · Midden: hele item · Randen: jouw periode' : ' · Sleep jouw deel · Alt + sleep: hele item') : isGoogle ? ' (Google, niet versleepbaar)' : ' (sleep om te verplaatsen, randen om te trimmen)')}
                 style={{ position: 'absolute', left: b.left + 2 + shiftLeft, top,
                   width: Math.max(40, b.width + shiftWidth), height: pillH,
                   background: color, color: planningBarInk(color), border: 'none', borderRadius: 7,
@@ -3157,9 +3161,10 @@ function MeetingHoverBar({ onPlace, project, memberId, team, left, width, colW, 
           {personal && (
             <div style={{ fontSize: 11.5, lineHeight: 1.45, marginTop: 6, color: 'var(--text-secondary)' }}>
               <strong>Jouw deel · {personal.hours.toLocaleString('nl-NL')} u</strong>
-              {project.ownerDayOffsets?.[memberId] == null && !project.ownerWorkPeriods?.[memberId]
-                ? ' · Sleep een rand om je werkperiode te kiezen.'
-                : ` · ${formatDragDate(personal.startDate)} – ${formatDragDate(personal.endDate)}. Delete verdeelt je uren weer gelijkmatig.`}
+              {personal.max === 0
+                ? ' · Midden: hele item verplaatsen.'
+                : ` · ${formatDragDate(personal.startDate)} – ${formatDragDate(personal.endDate)}. Sleep het lichte deel voor het hele item.`}
+              <div>Buitenste grepen: hele item. Binnenste: jouw periode.</div>
             </div>
           )}
           {project.status && project.status !== 'active' && (
