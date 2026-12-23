@@ -3,6 +3,7 @@
 import { changeDeadline } from '@/lib/changeDeadline'
 import { ownerBlock, blockHours, adjustOwnerBlock, type OwnerBlock } from '@/lib/workload'
 import PlanningDeadlines from '@/components/PlanningDeadlines'
+import { IconAgenda } from '@/components/Icon'
 import { ItemSheetHeader } from '@/components/ItemSheetHeader'
 import detailStyles from '@/components/ItemDetail.module.css'
 import { ShareButton } from '@/components/ShareButton'
@@ -102,6 +103,11 @@ const MONTH_RULER_H = 22
 const MONTH_LINE = 'color-mix(in srgb, var(--text-secondary) 20%, transparent)'
 const WEEK_LINE = '2px solid color-mix(in srgb, var(--text-muted) 46%, transparent)'
 const GRID_LINE = '1px solid color-mix(in srgb, var(--border-strong) 65%, transparent)'
+const meetingFill = 'color-mix(in srgb, var(--text-muted) 13%, var(--bg-base))'
+const meetingStyle: CSSProperties = {
+  background: meetingFill, color: 'var(--text-secondary)', fontWeight: 500,
+  borderLeft: '2px solid var(--text-muted)', boxShadow: 'none',
+}
 const NAME_PAD = 28
 // Bar-hoogte (in px) standaard. Schaalbaar via rowZoomPct in PlanningPage —
 // die scale wordt als prop doorgegeven aan TimelineBars / WeekTimeGrid /
@@ -759,12 +765,9 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
   )
   const isVrij = category === 'vrij'
   const isMeeting = category === 'meeting'
-  // Meetings (small=true) get the yellow accent so they stand apart from
-  // real project bars in the timeline at a glance.
-  const color   = isVrij
-    ? CAT_COLOR.vrij
-    : (small ? '#D8B62E' : (project.color ?? BOARD_COLORS[project.board] ?? '#888'))
-  const ink = planningBarInk(color)
+  const quietMeeting = !isVrij && (isMeeting || small)
+  const color = isVrij ? CAT_COLOR.vrij : project.color ?? BOARD_COLORS[project.board] ?? '#888'
+  const ink = quietMeeting ? 'var(--text-secondary)' : planningBarInk(color)
   const barTextShadow = ink === '#fff'
     ? '0 1px 2px rgba(0,0,0,0.82), 0 0 1px rgba(0,0,0,0.72)'
     : '0 1px 1px rgba(255,255,255,0.42)'
@@ -1079,7 +1082,7 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
   const barLeftAbs = g.left + 2 + g.width * labelStart / 100
   const maxShift = Math.max(0, g.width * labelWidth / 100 - 90)
   const titleInk = beside ? 'var(--text-primary)' : ink
-  const labelShadow = beside ? 'none' : barTextShadow
+  const labelShadow = beside || quietMeeting ? 'none' : barTextShadow
   // De grid houdt --planner-scroll-left rechtstreeks op het scrollende
   // DOM-element bij. CSS positioneert de titel daardoor zonder dat iedere
   // balk een eigen listener en React-render nodig heeft.
@@ -1167,6 +1170,7 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
           border: multiOwnerBorder,
           boxShadow: ownTrack ? `inset 0 0 0 1px color-mix(in srgb, ${color} 34%, transparent)`
             : hoverBar ? '0 4px 12px rgba(0,0,0,0.4)' : '0 1px 2px rgba(0,0,0,0.18)',
+          ...(quietMeeting && meetingStyle),
           // Done-items faden ver terug zodat actief werk visueel pop't. Bij
           // hover komen ze weer op zodat je ze nog kunt lezen en pakken.
           opacity: project.status === 'done' ? (hoverBar ? 0.8 : 0.22) : 1,
@@ -1257,7 +1261,7 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
           ...(ownTrack && { position: 'absolute', left: labelStart + '%', right: Math.max(0, 100 - labelStart - labelWidth) + '%',
             zIndex: 2, pointerEvents: 'none', paddingInline: beside ? 5 : 14, paddingTop: 0 }),
           color: titleInk,
-          textShadow: barTextShadow,
+          textShadow: labelShadow,
           minWidth: 0, marginLeft: titleShift }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
             {isVrij && <span style={{ flexShrink: 0, fontSize: small ? 12 : 14, lineHeight: 1 }} aria-label="Vrij">🌴</span>}
@@ -1271,7 +1275,7 @@ function DraggableBar({ onPlace, project, memberId, team, left, width, colW, sma
                 whiteSpace: 'nowrap', opacity: ink === '#000' ? 1 : 0.9, fontSize: 9.5, lineHeight: 1.15,
               }}>↳ {contextLabel}</span>
             )}
-            {project.source === 'google' && <span style={{ width: 12, height: 12, borderRadius: 2, background: 'var(--sup-yellow)', color: '#000', fontSize: 9, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginLeft: 'auto' }}>G</span>}
+            {project.source === 'google' && <span style={{ width: 12, height: 12, borderRadius: 2, background: 'var(--bg-hover)', color: 'var(--text-secondary)', fontSize: 9, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginLeft: 'auto' }}>G</span>}
             {isMultiOwner && !ownTrack && gezichten.length === 0 && (
               <span aria-label={`${ownerCount} mensen`} title={`${ownerCount} mensen werken aan dit item`}
                 style={{
@@ -1908,6 +1912,7 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
             const owners = b.p.ownerIds.filter(id => id !== 'unassigned').map(id => team.find(t => t.id === id)).filter((m): m is TeamMember => !!m)
             const titleShift = titleOffsetFor(b.left + 2, b.width, 9)
             const isGoogle = b.p.source === 'google'
+            const quietMeeting = isGoogle && !blocksWorkCapacity(b.p, overrides[b.p.id])
             const isDraggingMe = dayDrag?.p.id === b.p.id
             const personal = memberId ? ownerBlock(b.p, memberId, b.p.ownerWorkPeriods?.[memberId]?.start ?? b.p.ownerDayOffsets?.[memberId] ?? 0, overrides[b.p.id]) : null
             const locked = isGoogle || !onDateDragEnd || (personal && (!onPlace || b.p.status === 'done'))
@@ -1956,17 +1961,9 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
                   opacity: isDraggingMe ? 0.92 : 1,
                   userSelect: 'none',
                   zIndex: isDraggingMe ? 5 : 1,
-                  ...(isGoogle ? { borderLeft: '3px solid #facc15' } : {}),
+                  ...(quietMeeting && meetingStyle),
                 }}>
-                {isGoogle && (
-                  <span aria-hidden style={{
-                    position: 'absolute', top: 3, right: 3,
-                    background: '#facc15', color: '#000',
-                    fontSize: 9, fontWeight: 800, lineHeight: 1,
-                    padding: '2px 4px', borderRadius: 3,
-                    pointerEvents: 'none',
-                  }}>G</span>
-                )}
+                {isGoogle && <span aria-hidden style={{ position: 'absolute', top: 3, right: 3 }}><IconAgenda size={11} /></span>}
                 {/* Trim-handles links/rechts — onzichtbaar maar geven een
                     col-resize cursor en vangen de mousedown af zonder dat de
                     pill-positie eerst hoeft te bewegen. */}
@@ -1978,7 +1975,7 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
                 )}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
                   marginLeft: titleShift,
-                  textShadow: planningBarInk(color) === '#fff' ? '0 1px 1px rgba(0,0,0,0.18)' : 'none' }}>
+                  textShadow: !quietMeeting && planningBarInk(color) === '#fff' ? '0 1px 1px rgba(0,0,0,0.18)' : 'none' }}>
                   {b.p.id.includes('__si') && <span style={{ opacity: 0.7, marginRight: 4 }}>↳</span>}
                   {b.p.name}
                 </span>
@@ -2144,6 +2141,7 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
             const color = b.p.color ?? BOARD_COLORS[b.p.board] ?? '#888'
             const owners = b.p.ownerIds.filter(id => id !== 'unassigned').map(id => team.find(t => t.id === id)).filter((m): m is TeamMember => !!m)
             const isGoogle = b.p.source === 'google'
+            const quietMeeting = isGoogle && !blocksWorkCapacity(b.p, overrides[b.p.id])
             const renderInfo = isDragging && drag ? (() => {
               const info = colByIso.get(drag.newIso); if (!info) return null
               return {
@@ -2177,34 +2175,22 @@ function WeekTimeGrid({ onPlace, onDeadlineChange, cols, projects, isMemberVisib
                   boxShadow: isDragging ? '0 6px 20px rgba(0,0,0,0.3)' : '0 1px 3px rgba(0,0,0,0.12)',
                   opacity: isDragging ? 0.92 : 1,
                   userSelect: 'none', zIndex: isDragging ? 5 : 3,
-                  // Google-events krijgen een gele strip aan de linkerkant +
-                  // een diagonale highlight in de hoek — meteen herkenbaar als
-                  // 'komt uit Google Calendar'.
-                  ...(isGoogle ? { borderLeft: '3px solid #facc15' } : {}),
+                  ...(quietMeeting && meetingStyle),
                 }}>
-                {/* G-pill in top-right corner for Google events */}
-                {isGoogle && (
-                  <span aria-hidden style={{
-                    position: 'absolute', top: 3, right: 3,
-                    background: '#facc15', color: '#000',
-                    fontSize: 9, fontWeight: 800, lineHeight: 1,
-                    padding: '2px 4px', borderRadius: 3,
-                    pointerEvents: 'none',
-                  }}>G</span>
-                )}
+                {isGoogle && <span aria-hidden style={{ position: 'absolute', top: 3, right: 3 }}><IconAgenda size={11} /></span>}
                 {/* Titel ALTIJD eerst en zichtbaar — ongeacht hoogte. Tijd
                     en owner-circle worden alleen toegevoegd als er ruimte
                     voor is, zodat korte bars (½h, 1h) nooit zonder naam
                     eindigen. Volgorde van weglaten: owner → tijd → titel. */}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                  textShadow: planningBarInk(color) === '#fff' ? '0 1px 2px rgba(0,0,0,0.55)' : 'none', fontWeight: 700, fontSize: 12,
+                  textShadow: !quietMeeting && planningBarInk(color) === '#fff' ? '0 1px 2px rgba(0,0,0,0.55)' : 'none', fontWeight: quietMeeting ? 500 : 700, fontSize: 12,
                   paddingRight: isGoogle ? 18 : 0 }}>
                   {b.p.id.includes('__si') && <span style={{ opacity: 0.7, marginRight: 4 }}>↳</span>}
                   {b.p.name}
                 </span>
                 {height >= 30 && (
                   <span style={{ fontSize: 9.5, opacity: 0.92, fontWeight: 600,
-                    textShadow: planningBarInk(color) === '#fff' ? '0 1px 2px rgba(0,0,0,0.45)' : 'none' }}>
+                    textShadow: !quietMeeting && planningBarInk(color) === '#fff' ? '0 1px 2px rgba(0,0,0,0.45)' : 'none' }}>
                     {fmtMin(showStart)}–{fmtMin(showEnd)}
                   </span>
                 )}
@@ -2315,18 +2301,18 @@ function MeetingDaySummary({ meetings, memberId, left, width, onOpen, onDone }: 
         style={{
           position: 'absolute', left: left + 2, top: 2,
           width: Math.max(18, width - 4), height: 18,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
-          padding: '0 3px', borderRadius: 5,
-          border: `1px solid ${allDone ? 'var(--border-strong)' : '#d8b62e'}`,
-          background: allDone ? 'var(--bg-hover)' : (open ? '#e2c53f' : '#d8b62e'),
-          color: allDone ? 'var(--text-muted)' : '#17150b', fontSize: 9.5, fontWeight: 900,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3,
+          padding: 0, borderRadius: 4, border: 'none',
+          background: open ? 'color-mix(in srgb, var(--text-muted) 24%, var(--bg-base))' : allDone ? 'transparent' : meetingFill,
+          color: open ? 'var(--text-primary)' : allDone ? 'var(--text-muted)' : 'var(--text-secondary)',
+          fontSize: 10.5, fontWeight: 500, fontVariantNumeric: 'tabular-nums',
           whiteSpace: 'nowrap', overflow: 'hidden', cursor: 'pointer', zIndex: 5000,
           pointerEvents: 'auto', appearance: 'none', WebkitAppearance: 'none',
-          outline: 'none', boxShadow: open ? '0 2px 7px rgba(216,182,46,0.32)' : 'none',
-          opacity: allDone ? 0.4 : 1,
         }}>
-        <span aria-hidden style={{ fontSize: 9, fontWeight: 950 }}>{allDone ? '✓' : 'G'}</span>
-        <span>{activeCount || meetings.length}</span>
+        {allDone ? <span>✓</span> : <>
+          {width >= (activeCount > 9 ? 36 : 30) && <IconAgenda size={11} />}
+          <span>{activeCount}</span>
+        </>}
       </button>
       {open && pos && typeof document !== 'undefined' && createPortal(
         <>
@@ -2374,8 +2360,8 @@ function MeetingDaySummary({ meetings, memberId, left, width, onOpen, onDone }: 
                     title="Open in Google Calendar"
                     style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                       gap: 3, minWidth: 38, height: 27, padding: '0 6px', borderRadius: 6,
-                      border: '1px solid rgba(216,182,46,0.35)', background: 'rgba(216,182,46,0.14)',
-                      color: '#765f00', fontSize: 9.5, fontWeight: 850, textDecoration: 'none' }}>
+                      border: '1px solid var(--border-light)', background: 'var(--bg-hover)',
+                      color: 'var(--text-secondary)', fontSize: 11, fontWeight: 600, textDecoration: 'none' }}>
                     G <span aria-hidden>↗</span>
                   </a>
                 )}
@@ -3287,10 +3273,8 @@ function MeetingCluster({ meetings, width, height, onPick }: { meetings: Project
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           gap: 6, padding: '0 6px',
           width, height, borderRadius: 6,
-          // Zachtere blend met de overige planning-balken: warme amber-tint
-          // i.p.v. fel #D8B62E. Donkergrijze tekst houdt contrast vast.
-          background: 'rgba(216, 182, 46, 0.55)',
-          color: '#2a2410', border: '1px solid rgba(216, 182, 46, 0.85)', cursor: 'pointer',
+          background: meetingFill, color: 'var(--text-secondary)',
+          border: '1px solid var(--border-light)', cursor: 'pointer',
           fontSize: 11, fontWeight: 600, lineHeight: 1.1,
           boxShadow: 'none',
           overflow: 'hidden', whiteSpace: 'nowrap', textAlign: 'left' }}>
@@ -3319,7 +3303,7 @@ function MeetingCluster({ meetings, width, height, onPick }: { meetings: Project
                 background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left' }}
               onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
               onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-              <span style={{ width: 14, height: 14, borderRadius: 3, background: 'var(--sup-yellow)', color: '#000', fontSize: 9, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>G</span>
+              <span style={{ width: 14, height: 14, borderRadius: 3, background: 'var(--bg-hover)', color: 'var(--text-secondary)', fontSize: 9, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>G</span>
               <span style={{ flex: 1, fontSize: 12.5, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
               <span style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>{m.estHours}u</span>
             </button>
@@ -3845,7 +3829,7 @@ function DetailPanel({ project, allGroups, anchor, onClose, onUpdate, onDeadline
                   style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 8,
                     border: '1px solid var(--border-light)', background: 'var(--bg-hover)',
                     color: 'var(--text-primary)', textDecoration: 'none', fontSize: 13 }}>
-                  <span style={{ width: 14, height: 14, borderRadius: 3, background: 'var(--sup-yellow)', color: '#000', fontSize: 9, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>G</span>
+                  <span style={{ width: 14, height: 14, borderRadius: 3, background: 'var(--bg-hover)', color: 'var(--text-secondary)', fontSize: 9, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>G</span>
                   <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fmt}</span>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{sub.estHours}u</span>
                   {sub.externalLink && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>↗</span>}
