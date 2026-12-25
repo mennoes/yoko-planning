@@ -191,7 +191,7 @@ export async function loadMeetingPlacement(admin: SupabaseClient) {
   // Supabase caps a response at 1000 rows. Page explicitly so older or
   // larger boards do not silently fall outside project matching/dedup.
   for (let start = 0; ; start += 500) {
-    const { data, error } = await admin.from('board_items').select(PARENT_FIELDS).order('id').range(start, start + 499)
+    const { data, error } = await admin.from('meeting_routing_index').select(PARENT_FIELDS).order('id').range(start, start + 499)
     if (error) throw new Error(`Projecten laden voor meetingrouting mislukt: ${error.message}`)
     const rows = (data ?? []) as MeetingParent[]
     parents.push(...rows)
@@ -211,6 +211,10 @@ export async function loadMeetingPlacement(admin: SupabaseClient) {
   }
   return {
     nestedIds,
+    // Use this same paged snapshot to narrow history reads. Only full
+    // board_items rows may be used for writes (see saveNestedMeetings).
+    historyIds: (matches: (board: string, name: string, id: string) => boolean) =>
+      parents.filter(p => matches(p.board_id, p.name, p.id)).map(p => p.id),
     hasSeries: (id: string) => seriesParents.has(id),
     async place(seriesId: string, title: string, route: MeetingRoute, isNew: boolean, incoming: SubItem[]): Promise<boolean> {
       const existingParent = seriesParents.get(seriesId)

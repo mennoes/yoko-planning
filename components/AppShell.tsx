@@ -145,7 +145,7 @@ function Inner({ children }: { children: ReactNode }) {
     if (!hasSupabase || !isAuthenticated || isDemoRoute || pathname === '/login' || pathname.startsWith('/share') || pathname.startsWith('/auth')) return
     let active = true
     let pending = false
-    async function refreshFromOnline() {
+    async function refreshFromOnline(event?: Event) {
       if (pending || document.visibilityState === 'hidden') return
       pending = true
       try {
@@ -153,7 +153,7 @@ function Inner({ children }: { children: ReactNode }) {
         if (!active) return
         const agenda = pathname.startsWith('/projects/') ? pathname.split('/')[2] : null
         if (agenda && BOARD_NAMES.includes(agenda)) {
-          ok = await pullBoardFromRemote(agenda, { force: true }) && ok
+          ok = await pullBoardFromRemote(agenda, { force: !event || event.type === 'online' }) && ok
         } else if (pathname === '/' || pathname === '/todos') {
           // A resumed Home/To do's page can miss realtime for any agenda.
           const reads = await Promise.all([...BOARD_NAMES].map(name => pullBoardFromRemote(name)))
@@ -327,7 +327,7 @@ function Inner({ children }: { children: ReactNode }) {
       if (cancelled) return
       // Achtergrond-tabs slaan tick over: als niemand ernaar kijkt hoeven
       // we Vercel-bandwidth niet te verbranden.
-      if (reason === 'interval' && typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       // Tab-terug-in-focus draaien we alleen 'n verse sync wanneer 't
       // langer dan 5 min geleden was — snel tab-switchen mag geen sync-
       // spam veroorzaken.
@@ -336,7 +336,7 @@ function Inner({ children }: { children: ReactNode }) {
       const syncing = await isSyncing()
       if (cancelled || (!syncing && day === checkedDay)) return
       lastSyncAt = Date.now()
-      if (syncing) await syncGoogleNow()
+      if (syncing) await syncGoogleNow(true)
       // Defensive force-pull — realtime can drop events, this guarantees the
       // local cache reflects whatever the sync just wrote.
       if (cancelled || !await pullBoardsFromRemote()) return

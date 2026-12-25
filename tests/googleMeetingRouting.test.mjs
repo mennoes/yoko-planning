@@ -172,7 +172,11 @@ function fakeDb(items, { raceOnce = false, failRead = false } = {}) {
           tables[table][0].subitems.push(sub({ id: 'concurrent-human-edit', source: 'manual' }))
           tables[table][0].updated_at = '2026-08-28T08:00:01.000Z'
         }
-        let rows = tables[table].filter(row => filters.every(f => f(row)))
+        const source = table === 'meeting_routing_index' ? tables.board_items.map(row => ({
+          ...row, subitems: row.subitems?.map(({ id, source, sourceItemId }) => ({ id, source, sourceItemId })),
+          extra: { googleMeetingSeriesIds: row.extra?.googleMeetingSeriesIds },
+        })) : tables[table]
+        let rows = source.filter(row => filters.every(f => f(row)))
         if (range) rows = rows.slice(range[0], range[1] + 1)
         if (patch) for (const row of rows) Object.assign(row, structuredClone(patch))
         return { data: structuredClone(one ? rows[0] : rows), error: null }

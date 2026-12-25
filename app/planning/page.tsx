@@ -5377,10 +5377,10 @@ export default function PlanningPage() {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       pullAll()
     }, 5 * 60_000)
-    function onFocus() { pullAll(true) }
-    retryPlanningSync.current = onFocus
-    function onVisibility() { if (document.visibilityState === 'visible') pullAll(true) }
-    function onPageShow(event: PageTransitionEvent) { if (event.persisted) pullAll(true) }
+    function onFocus() { pullAll() }
+    retryPlanningSync.current = () => pullAll(true)
+    function onVisibility() { if (document.visibilityState === 'visible') pullAll() }
+    function onPageShow(event: PageTransitionEvent) { if (event.persisted) pullAll() }
     function onPushFail(e: Event) {
       const ce = e as CustomEvent<{ message?: string }>
       const msg = ce.detail?.message ?? 'Opslaan mislukt — wijziging blijft alleen lokaal staan.'
