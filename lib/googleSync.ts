@@ -196,6 +196,7 @@ function resolveRecurringStatus(existing: string | null | undefined, lastEnd: st
 }
 
 type GoogleCalRow = {
+  last_sync_at?: string | null
   id:             string
   user_id:        string
   calendar_id:    string
@@ -1474,10 +1475,17 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
         : []),
     }))
   if (currentSeries.length > 0) {
-    const { data: retiredRows } = await admin.from('board_items')
-      .select('id, updated_at, name, board_id, source, external_id, calendar_id, owner_ids, status, start_date, end_date, est_hours, external_link, ical_uid, subitems, extra, deleted_at')
     type RetiredHistoryRow = Pick<ItemRow, 'updated_at' | 'id' | 'name' | 'board_id' | 'source' | 'external_id' | 'calendar_id' | 'owner_ids' | 'status' | 'start_date' | 'end_date' | 'est_hours' | 'external_link' | 'ical_uid' | 'subitems' | 'extra' | 'deleted_at'>
-    const retired = (retiredRows as RetiredHistoryRow[] | null) ?? []
+    const ids = placement.historyIds((board, name, id) => currentSeries.some(series =>
+      series.boardId === board && series.id !== id && series.name && series.name === normalizedHistoryTitle(name)))
+    const retired: RetiredHistoryRow[] = []
+    for (let offset = 0; offset < ids.length; offset += 30) {
+      const { data, error } = await admin.from('board_items')
+        .select('id, updated_at, name, board_id, source, external_id, calendar_id, owner_ids, status, start_date, end_date, est_hours, external_link, ical_uid, subitems, extra, deleted_at')
+        .in('id', ids.slice(offset, offset + 30))
+      if (error) throw new Error('Afspraakhistorie laden mislukt: ' + error.message)
+      retired.push(...((data ?? []) as RetiredHistoryRow[]))
+    }
     for (const series of currentSeries) {
       if (!series.name || !series.firstDate) continue
       const candidates = retired.map(row => {
@@ -1617,7 +1625,7 @@ async function syncOneCalendar(admin: SupabaseClient, cal: GoogleCalRow): Promis
   return { added, updated, removed }
 }
 
-export async function syncCalendarsForUser(admin: SupabaseClient, userId: string) {
+export async function syncCalendarsForUser(admin: SupabaseClient, userId: string, automatic = false) {
   // Eenmalige opruim: oude auto-geleerde routing-regels met een te-kort
   // pattern (< 8 chars) verwijderen. Die ontstonden vóór de bijgewerkte
   // drempel en sleepten via substring-match onbedoeld events mee naar
@@ -1643,6 +1651,9 @@ export async function syncCalendarsForUser(admin: SupabaseClient, userId: string
 
   const results: Array<{ calendarId: string; added: number; updated: number; removed: number; error?: string }> = []
   for (const c of list) {
+    // Successful imports are shared by all tabs/devices for this calendar.
+    const age = Date.now() - Date.parse(c.last_sync_at ?? '')
+    if (automatic && age >= 0 && age < 5 * 60_000) continue
     try {
       const r = await syncOneCalendar(admin, c)
       results.push({ calendarId: c.calendar_id, ...r })

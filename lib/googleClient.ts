@@ -83,9 +83,10 @@ export async function cleanupGoogleDuplicates(): Promise<{ deleted: number; kept
   return res.json()
 }
 
-export async function syncGoogleNow(): Promise<SyncResult[]> {
+export async function syncGoogleNow(automatic = false): Promise<SyncResult[]> {
   const headers = await authHeaders()
   if (!headers) return []
+  if (automatic) headers['x-yoko-auto'] = '1'
   const res = await fetch('/api/google/sync', { method: 'POST', headers })
   if (!res.ok) return []
   const body = await res.json().catch(() => ({})) as { results?: SyncResult[] }

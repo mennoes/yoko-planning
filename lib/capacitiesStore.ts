@@ -45,9 +45,21 @@ export function onCapacitiesChange(handler: () => void): () => void {
 }
 
 // ─── Remote sync ──────────────────────────────────────────────────────────────
+let capacityRead: { user: string; task: Promise<boolean> } | undefined
 export async function pullCapacities(): Promise<boolean> {
   if (isOnDemoRoute() || !supabase) return false
-  if (!await getCurrentUserId()) return false
+  const user = await getCurrentUserId()
+  if (!user) return false
+  if (capacityRead?.user === user) return capacityRead.task
+  const task = fetchCapacities()
+  capacityRead = { user, task }
+  try { return await task } finally {
+    if (capacityRead?.task === task) capacityRead = undefined
+  }
+}
+
+async function fetchCapacities(): Promise<boolean> {
+  if (!supabase) return false
   const { data, error } = await supabase
     .from('team_capacities')
     .select('member_id, weekly_capacity')

@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   if (error || !data.user) return new Response('unauthorized', { status: 401 })
 
   try {
-    const results = await syncCalendarsForUser(supabaseAdmin, data.user.id)
+    const results = await syncCalendarsForUser(supabaseAdmin, data.user.id, req.headers.get('x-yoko-auto') === '1')
     // Closing historical meetings runs in authenticated daily maintenance,
     // not as a global side effect of refreshing one person's calendar.
     return Response.json({ ok: true, results, finishedMeetings: null })
