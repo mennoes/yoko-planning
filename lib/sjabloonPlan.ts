@@ -9,7 +9,7 @@
 // De stappen van een sjabloon zijn een beginpunt, geen wet: in het
 // scherm staan ze als tekst die je aanpast voor je iets aanmaakt.
 
-import type { AiItemPlan, AiSubitemPlan } from './aiPlan'
+import type { ItemPlan, ItemSubitemPlan } from './itemPlan'
 
 export type SjabloonStap = { naam: string; dagen: number }
 export type Sjabloon = { id: string; naam: string; stappen: SjabloonStap[] }
@@ -134,7 +134,7 @@ export function planUitSjabloon(opties: {
   startDate?: string | null
   ownerIds?: string[]
   urenPerDag?: number
-}): { ok: true; plan: AiItemPlan } | { ok: false; error: string } {
+}): { ok: true; plan: ItemPlan } | { ok: false; error: string } {
   const naam = opties.naam.trim().slice(0, 160)
   if (!naam) return { ok: false, error: 'Geef de klus een naam.' }
   if (!DATUM.test(opties.startDate || opties.deadline)) return { ok: false, error: 'Kies een datum waarop het af moet.' }
@@ -146,7 +146,7 @@ export function planUitSjabloon(opties: {
   const urenPerDag = opties.urenPerDag && opties.urenPerDag > 0 ? opties.urenPerDag : UREN_PER_DAG
   const ownerIds = [...new Set((opties.ownerIds ?? []).filter(id => id && id !== 'unassigned'))]
 
-  const subitems: AiSubitemPlan[] = []
+  const subitems: ItemSubitemPlan[] = []
   if (opties.startDate && opties.deadline && opties.startDate > opties.deadline) return { ok: false, error: 'De startdatum ligt na de deadline.' }
   let cursor = opties.startDate
     ? werkdagenVooruit(deadline, stappen.reduce((sum, stap) => sum + Math.max(1, Math.round(stap.dagen)), 0))

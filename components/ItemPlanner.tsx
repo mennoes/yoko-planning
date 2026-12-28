@@ -17,11 +17,10 @@ import { PlannerStepTable } from './PlannerStepTable'
 import { applyClientMoments, type ClientMoments } from '@/lib/clientMilestones'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { supabase } from '@/lib/supabase'
 import { useTeam } from './TeamContext'
 
 import { PlanTimeline } from './PlanTimeline'
-import { planToBoardItem, type AiItemPlan } from '@/lib/aiPlan'
+import { planToBoardItem, type ItemPlan } from '@/lib/itemPlan'
 import { isWeekendDeadline, weekendDeadlineMessage } from '@/lib/changeDeadline'
 import {
   planUitSjabloon, verdeelWerkdagen, stappenNaarTekst, tekstNaarStappen, SJABLONEN,
@@ -31,21 +30,6 @@ import { mailNaarStappen } from '@/lib/mailNaarStappen'
 import { IconSpark } from './Icon'
 import { DatumVeld } from './DatumVeld'
 import type { BoardGroup, BoardItem } from '@/lib/boards'
-
-/** Is de planner aangezet op deze installatie? Zonder sleutel op de
- *  server heeft de knop geen zin, dus die verschijnt dan niet. */
-export function useAiPlannerAvailable(): boolean {
-  const [available, setAvailable] = useState(false)
-  useEffect(() => {
-    let gestopt = false
-    fetch('/api/ai/plan')
-      .then(res => res.ok ? res.json() : { available: false })
-      .then(data => { if (!gestopt) setAvailable(data?.available === true) })
-      .catch(() => {})
-    return () => { gestopt = true }
-  }, [])
-  return available
-}
 
 const vak: React.CSSProperties = {
   background: 'var(--bg-hover)', border: '1px solid var(--border)', borderRadius: 8,
@@ -64,14 +48,8 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
   onClose: () => void
 }) {
   const { members } = useTeam()
-  const aiAan = useAiPlannerAvailable()
-  // Zonder sleutel bestaat het AI-tabblad niet; dan is het sjabloon het
-  // hele venster.
-  const [tab, setTab] = useState<'sjabloon' | 'ai'>('sjabloon')
-  const [prompt, setPrompt] = useState('')
-  const [bezig, setBezig] = useState(false)
   const [fout, setFout] = useState('')
-  const [plan, setPlan] = useState<AiItemPlan | null>(null)
+  const [plan, setPlan] = useState<ItemPlan | null>(null)
   const [groupId, setGroupId] = useState(startGroupId ?? groups[0]?.id ?? '')
   const veld = useRef<HTMLTextAreaElement>(null)
 
@@ -86,7 +64,6 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
   const [mailOpen, setMailOpen] = useState(false)
   const [mail, setMail] = useState('')
   const [mailUitleg, setMailUitleg] = useState('')
-  const [mailBezig, setMailBezig] = useState(false)
 
   useEffect(() => { veld.current?.focus() }, [])
   useEffect(() => {
@@ -95,51 +72,6 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
     return () => window.removeEventListener('keydown', opToets)
   }, [onClose])
 
-  const naamVan = (id: string) => members.find(m => m.id === id)?.name ?? id
-
-  async function vraagVoorstel() {
-    const tekst = prompt.trim()
-    if (!tekst || bezig) return
-    setBezig(true); setFout(''); setPlan(null)
-    try {
-      // Geen sessie? Dan gaat de aanvraag zonder sleutel de deur uit en
-      // antwoordt de server met 401. Beter één duidelijke melding van de
-      // server dan hier zelf gaan raden of iemand is ingelogd.
-      const sessie = await supabase?.auth.getSession().catch(() => null)
-      const token = sessie?.data.session?.access_token
-      const res = await fetch('/api/ai/plan', {
-        method: 'POST',
-        headers: {
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          prompt: tekst,
-          context: {
-            today: new Date().toISOString().slice(0, 10),
-            boardName,
-            groupNames: groups.map(groep => groep.name),
-            members: members.map(m => ({ id: m.id, name: m.name })),
-          },
-        }),
-      })
-      const data = await res.json().catch(() => null)
-      if (!res.ok || !data?.ok) {
-        throw new Error(
-          data?.error === 'not_configured' ? 'De planner staat uit: er is geen sleutel ingesteld op de server.'
-            : res.status === 401 ? 'Log opnieuw in; de server herkende je sessie niet.'
-            : 'Er kwam geen bruikbaar voorstel terug. Probeer het nog eens, of schrijf iets concreter op.')
-      }
-      const voorstel = data.plan as AiItemPlan
-      setPlan(voorstel)
-      const gekozen = groups.find(groep => groep.name === voorstel.groupName)
-      if (gekozen) setGroupId(gekozen.id)
-    } catch (error) {
-      setFout(error instanceof Error ? error.message : 'Er ging iets mis.')
-    } finally {
-      setBezig(false)
-    }
-  }
 
   function kiesSjabloon(id: string) {
     setSjabloonId(id)
@@ -148,9 +80,6 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
     if (sjabloon) setStappenTekst(stappenNaarTekst(sjabloon.stappen))
   }
 
-  /** Een geplakte mail uitpluizen: onderwerp, datum en het lijstje dat
-   *  erin staat. Vult de velden hierboven in; wat er niet in stond laat
-   *  hij met rust. */
   /** Zet een uitkomst in de velden en vertel wat er gevonden is. */
   function vulVelden(uit: { naam: string | null; deadline: string | null; stappen: Array<{ naam: string; dagen: number }> }, hoe: string, extra = '') {
     const gevonden: string[] = []
@@ -177,62 +106,15 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
    * lib/mailNaarStappen het werk, en zeggen we welke van de twee het
    * was.
    */
-  async function leesMail() {
-    if (!mail.trim() || mailBezig) return
-    setMailBezig(true); setMailUitleg('')
-    try {
-      if (aiAan) {
-        const gelukt = await leesMailMetModel()
-        if (gelukt) return
-      }
-      const uit = mailNaarStappen(mail, { leden: members.map(lid => ({ name: lid.name })) })
-      const namen = uit.ownerNamen.length > 0 ? ` Genoemd: ${uit.ownerNamen.join(', ')}.` : ''
-      const zoals = uit.bron === 'sjabloon'
-        ? 'Geen stappen gevonden, maar dit lijkt op een bekend soort klus — als beginpunt'
-        : 'Uit de mail gelezen'
-      vulVelden(uit, zoals, namen)
-    } finally {
-      setMailBezig(false)
-    }
-  }
-
-  /** De mail door het model laten lezen. Geeft terug of dat iets
-   *  opleverde; zo niet, dan nemen de regels het over. */
-  async function leesMailMetModel(): Promise<boolean> {
-    try {
-      const sessie = await supabase?.auth.getSession().catch(() => null)
-      const token = sessie?.data.session?.access_token
-      const res = await fetch('/api/ai/plan', {
-        method: 'POST',
-        headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}), 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: `Hieronder staat een mail. Maak er een planning van.\n\n${mail}`,
-          context: {
-            today: new Date().toISOString().slice(0, 10),
-            boardName,
-            groupNames: groups.map(groep => groep.name),
-            members: members.map(m => ({ id: m.id, name: m.name })),
-          },
-        }),
-      })
-      const data = await res.json().catch(() => null)
-      if (!res.ok || !data?.ok) return false
-      const voorstel = data.plan as AiItemPlan
-      // Het model levert datums per stap; hier hebben we werkdagen
-      // nodig, want de velden hierboven rekenen terug vanaf de deadline.
-      const stappen = voorstel.subitems.map(sub => ({
-        naam: sub.name,
-        dagen: Math.max(1, Math.round((sub.estHours || UREN_PER_DAG) / UREN_PER_DAG)),
-      }))
-      return vulVelden(
-        { naam: voorstel.name, deadline: voorstel.endDate, stappen },
-        'Het model las de mail',
-        voorstel.ownerIds.length > 0
-          ? ` Genoemd: ${voorstel.ownerIds.map(id => naamVan(id)).join(', ')}.`
-          : '')
-    } catch {
-      return false
-    }
+  function leesMail() {
+    if (!mail.trim()) return
+    setMailUitleg('')
+    const uit = mailNaarStappen(mail, { leden: members.map(lid => ({ name: lid.name })) })
+    const namen = uit.ownerNamen.length > 0 ? ` Genoemd: ${uit.ownerNamen.join(', ')}.` : ''
+    const zoals = uit.bron === 'sjabloon'
+      ? 'Geen stappen gevonden, maar dit lijkt op een bekend soort klus — als beginpunt'
+      : 'Uit de mail gelezen'
+    vulVelden(uit, zoals, namen)
   }
 
   function maakSjabloonVoorstel() {
@@ -254,16 +136,11 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
   function maakAan() {
     if (!plan || !groupId) return
     let teller = Date.now()
-    const ownedPlan = tab === 'sjabloon' ? {...plan, ownerIds: projectOwners, subitems: plan.subitems.map((sub, index) => ({...sub, ownerIds: stepOwners[index] ?? projectOwners}))} : plan
-    const item = applyClientMoments({ ...planToBoardItem(ownedPlan, () => String(teller++)), deadline },clientMoments,tab==='sjabloon'&&sjabloonId==='explainer')
+    const ownedPlan = {...plan, ownerIds: projectOwners, subitems: plan.subitems.map((sub, index) => ({...sub, ownerIds: stepOwners[index] ?? projectOwners}))}
+    const item = applyClientMoments({ ...planToBoardItem(ownedPlan, () => String(teller++)), deadline }, clientMoments, sjabloonId === 'explainer')
     if (isWeekendDeadline(item.deadline) || item.subitems?.some(s => isWeekendDeadline(s.deadline))) {
       setFout(weekendDeadlineMessage); return
     }
-    // Ook wanneer de gebruiker het voorstel eerst controleert of bijwerkt,
-    // blijft zichtbaar dat ChatGPT de basis heeft gemaakt. Dit attribuut
-    // wordt alleen gebruikt voor de aanmaakregel in het logboek; ChatGPT
-    // wordt nadrukkelijk geen project-owner en telt dus nooit mee in uren.
-    if (tab === 'ai' || mailUitleg.startsWith('Het model las de mail')) item.auditActor = 'chatgpt'
     onCreate(groupId, item)
     onClose()
   }
@@ -298,25 +175,7 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>op {boardName}</span>
           <button onClick={onClose} aria-label="Sluiten" style={{ marginLeft: 'auto', border: 0, background: 'transparent', color: 'var(--text-muted)', fontSize: 20, lineHeight: 1, cursor: 'pointer' }}>×</button>
         </div>
-        {/* Alleen een keuze als er iets te kiezen valt. */}
-        {aiAan && (
-          <div role="tablist" aria-label="Manier van uitschrijven"
-            style={{ display: 'flex', gap: 4, margin: '10px 0 12px', padding: 3, borderRadius: 9, background: 'var(--bg-hover)', width: 'fit-content' }}>
-            {([['sjabloon', 'Uit een sjabloon'], ['ai', 'Laten uitschrijven']] as const).map(([id, label]) => (
-              <button key={id} role="tab" aria-selected={tab === id}
-                onClick={() => { setTab(id); setFout(''); setPlan(null) }}
-                style={{ border: 0, borderRadius: 7, padding: '6px 12px', fontSize: 12.5, fontWeight: 650, cursor: 'pointer',
-                  background: tab === id ? 'var(--bg-card)' : 'transparent',
-                  color: tab === id ? 'var(--text-primary)' : 'var(--text-muted)',
-                  boxShadow: tab === id ? '0 1px 3px rgba(0,0,0,0.18)' : 'none' }}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {tab === 'sjabloon' ? (
-          <>
+        <>
             <style>{`.planner-dates { display:grid; grid-template-columns:minmax(120px,1fr) 90px repeat(2,minmax(120px,150px));gap:10px; } @media(max-width:650px){.planner-dates{grid-template-columns:repeat(2,minmax(0,1fr));}.planner-dates>label:first-child{grid-column:1/-1;}}`}</style>
             <div className="planner-dates">
               <label style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -403,53 +262,28 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
                     style={{ ...vak, marginTop: 4, resize: 'vertical', fontSize: 13, lineHeight: 1.45 }} />
                 </label>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
-                  <button onClick={() => void leesMail()} disabled={!mail.trim() || mailBezig}
+                  <button onClick={leesMail} disabled={!mail.trim()}
                     style={{ border: 0, borderRadius: 8, padding: '7px 12px', fontSize: 12.5, fontWeight: 700,
-                      background: mail.trim() && !mailBezig ? 'var(--accent)' : 'var(--bg-hover)',
-                      color: mail.trim() && !mailBezig ? '#171717' : 'var(--text-muted)',
-                      cursor: mail.trim() && !mailBezig ? 'pointer' : 'default' }}>
-                    {mailBezig ? 'Bezig…' : 'Haal de stappen eruit'}
+                      background: mail.trim() ? 'var(--accent)' : 'var(--bg-hover)',
+                      color: mail.trim() ? '#171717' : 'var(--text-muted)',
+                      cursor: mail.trim() ? 'pointer' : 'default' }}>
+                    Haal de stappen eruit
                   </button>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    {aiAan
-                      ? 'Het model leest de mail; lukt dat niet, dan zoekt hij zelf naar een lijstje en een datum.'
-                      : 'Zoekt het onderwerp, een datum en de stappen — een lijstje, een opsomming of regels met een werkwoord.'}
+                    Zoekt het onderwerp, een datum en de stappen — een lijstje, een opsomming of
+                    regels met een werkwoord.
                   </span>
                 </div>
               </div>
             )}
 
             {mailUitleg && <p role="status" style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--text-secondary)' }}>{mailUitleg}</p>}
-          </>
-        ) : (
-          <>
-        <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-          Plak een briefing of vertel in een paar zinnen wat er moet gebeuren. Je krijgt een
-          voorstel met subitems, datums en uren — pas als je op Aanmaken klikt komt het op het bord.
-        </p>
-
-        <textarea ref={veld} value={prompt} onChange={event => setPrompt(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void vraagVoorstel() }}
-          rows={5} placeholder="Bijvoorbeeld: explainer van 2 minuten voor NKO, aanleveren vrijdag over drie weken. Odette doet storyboard en animatie, Vincent de voice-over."
-          style={{ ...vak, resize: 'vertical', fontSize: 13.5, lineHeight: 1.45 }} />
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
-          <button onClick={() => void vraagVoorstel()} disabled={!prompt.trim() || bezig}
-            style={{ border: 0, borderRadius: 8, padding: '8px 14px', fontWeight: 700, fontSize: 13,
-              background: prompt.trim() && !bezig ? 'var(--accent)' : 'var(--bg-hover)',
-              color: prompt.trim() && !bezig ? '#171717' : 'var(--text-muted)',
-              cursor: prompt.trim() && !bezig ? 'pointer' : 'default' }}>
-            {bezig ? 'Bezig…' : plan ? 'Opnieuw voorstellen' : 'Maak een voorstel'}
-          </button>
-          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>⌘/Ctrl + Enter</span>
-        </div>
-          </>
-        )}
+        </>
 
         {fout && <p role="alert" style={{ marginTop: 12, marginBottom: 0, fontSize: 12.5, color: 'var(--red, #e2445c)' }}>{fout}</p>}
 
         {plan && (
-          <div data-ai-voorstel style={{ marginTop: 16, border: '1px solid var(--border)', borderRadius: 12, padding: 14, background: 'var(--bg-card)' }}>
+          <div data-voorstel style={{ marginTop: 16, border: '1px solid var(--border)', borderRadius: 12, padding: 14, background: 'var(--bg-card)' }}>
             {deadline && plan.endDate && plan.endDate > deadline && <p role="status" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>De stappen lopen voorbij de deadline. Pas de startdatum of de duur aan.</p>}
             <PlanTimeline plan={plan} onChange={next => {
               const ownersChanged = next.ownerIds.length !== plan.ownerIds.length || next.ownerIds.some(id => !plan.ownerIds.includes(id))
@@ -465,7 +299,7 @@ export function ItemPlanner({ boardName, groups, startGroupId, onCreate, onClose
                   {groups.map(groep => <option key={groep.id} value={groep.id}>{groep.name}</option>)}
                 </select>
               </label>
-              <button onClick={maakAan} disabled={!groupId || !plan.name.trim() || plan.subitems.some(s => !s.name.trim())} data-ai-aanmaken
+              <button onClick={maakAan} disabled={!groupId || !plan.name.trim() || plan.subitems.some(s => !s.name.trim())} data-voorstel-aanmaken
                 style={{ marginLeft: 'auto', border: 0, borderRadius: 8, padding: '8px 14px', fontWeight: 700, fontSize: 13,
                   background: groupId ? 'var(--accent)' : 'var(--bg-hover)', color: groupId ? '#171717' : 'var(--text-muted)',
                   cursor: groupId ? 'pointer' : 'default' }}>

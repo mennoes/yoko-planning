@@ -4798,16 +4798,14 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
   // De planner schrijft zelf niets: hij levert een item af dat hier op
   // dezelfde manier op het bord komt als een item dat je met de hand
   // maakt, inclusief sync en regel in de geschiedenis.
-  const [aiOpen, setAiOpen] = useState(false)
+  const [plannerOpen, setAiOpen] = useState(false)
   // Vanuit welke groep het venster is geopend; die staat dan voorgekozen.
   const [planGroupId, setPlanGroupId] = useState<string | null>(null)
-  function maakAiItem(groupId: string, item: BoardItem) {
+  function maakPlannerItem(groupId: string, item: BoardItem) {
     onChange(groups.map(groep => groep.id === groupId
       ? { ...groep, items: [...groep.items, item] }
       : groep))
-    void logItemCreated(item.id, item.name, boardId, item.auditActor === 'chatgpt'
-      ? { actorName: 'ChatGPT', actorType: 'ai', source: 'item-planner' }
-      : undefined)
+    void logItemCreated(item.id, item.name, boardId)
   }
 
   function addGroup() {
@@ -5683,7 +5681,7 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
         <MobileCreateItemSheet kind="item" groups={groups} onClose={() => setMobileBoardCreateOpen(false)} onCreate={createMobileBoardItem} />
       )}
 
-      {!mobileBoardCreateOpen && !aiOpen && (
+      {!mobileBoardCreateOpen && !plannerOpen && (
         <>
         <button type="button" popoverTarget={createMenuId}
           aria-label="Toevoegen aan agenda" title="Toevoegen aan agenda"
@@ -5735,13 +5733,13 @@ export default function BoardTable({ boardId, title, emoji, color, columns, grou
         open={recoveryOpen}
         onClose={() => setRecoveryOpen(false)} />
 
-      {aiOpen && (
+      {plannerOpen && (
         <ItemPlanner
           boardId={boardId}
           boardName={title}
           groups={groups}
           startGroupId={planGroupId}
-          onCreate={maakAiItem}
+          onCreate={maakPlannerItem}
           onClose={() => { setAiOpen(false); setPlanGroupId(null) }} />
       )}
 

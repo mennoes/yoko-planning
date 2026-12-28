@@ -15,11 +15,8 @@ let browser
 before(async () => { if (!skip) browser = await chromium.launch({ executablePath: findChromium() }) })
 after(async () => { await browser?.close() })
 
-async function openPlanner({ aiAan = false } = {}) {
+async function openPlanner() {
   const page = await browser.newPage({ viewport: { width: 1500, height: 1100 }, colorScheme: 'light' })
-  // De AI-kant blijft hier buiten beeld; alleen het antwoord 'staat de
-  // sleutel er?' wordt nagebootst.
-  await page.route('**/api/ai/plan', route => route.fulfill({ json: { available: aiAan } }))
   await page.addInitScript(board => {
     localStorage.setItem('yoko-profile', JSON.stringify({ memberId: 'menno', name: 'Menno', color: '#579bfc', photo: null }))
     localStorage.setItem('yoko-board-yoko', board)
@@ -33,19 +30,12 @@ async function openPlanner({ aiAan = false } = {}) {
   return page
 }
 
-test('zonder sleutel is het sjabloon er gewoon, zonder keuzetabs', { skip: skip ?? false }, async () => {
+// Er is één manier: stappen uitzetten vanaf een deadline, in de app
+// zelf. Geen tabblad, geen tweede weg, en niets dat de deur uit gaat.
+test('er is één manier, zonder keuzetabs', { skip: skip ?? false }, async () => {
   const page = await openPlanner()
   assert.equal(await page.getByRole('tablist').count(), 0, 'niets te kiezen, dus geen tabs')
   assert.equal(await page.getByLabel('Stappen').count(), 1)
-  await page.close()
-})
-
-test('met sleutel kun je kiezen, en het sjabloon staat voorop', { skip: skip ?? false }, async () => {
-  const page = await openPlanner({ aiAan: true })
-  assert.equal(await page.getByRole('tab', { name: 'Uit een sjabloon' }).getAttribute('aria-selected'), 'true')
-  await page.getByRole('tab', { name: 'Laten uitschrijven' }).click()
-  await page.waitForTimeout(200)
-  assert.equal(await page.getByLabel('Stappen').count(), 0, 'de andere manier staat nu in beeld')
   await page.close()
 })
 
@@ -57,9 +47,9 @@ test('de stappen worden teruggeteld vanaf de datum en komen op het bord', { skip
   await page.getByLabel('Af op').first().blur()
   await page.getByLabel('Stappen').fill('Script · 2d\nAnimatie · 3d')
   await page.getByRole('button', { name: 'Zet de stappen uit' }).click()
-  await page.waitForSelector('[data-ai-voorstel]')
+  await page.waitForSelector('[data-voorstel]')
 
-  const voorstel = await page.locator('[data-ai-voorstel]').innerText()
+  const voorstel = await page.locator('[data-voorstel]').innerText()
   assert.match(voorstel, /NKO Explainer/)
   // Vrijdag 20 november is de laatste dag; animatie beslaat wo-vr,
   // script de twee werkdagen daarvoor.
@@ -93,14 +83,13 @@ test('een vergeten datum levert uitleg op, geen halve planning', { skip: skip ??
   await page.getByLabel('Naam van de klus').fill('Klus zonder datum')
   await page.getByRole('button', { name: 'Zet de stappen uit' }).click()
   await page.waitForTimeout(400)
-  assert.equal(await page.locator('[data-ai-voorstel]').count(), 0)
+  assert.equal(await page.locator('[data-voorstel]').count(), 0)
   assert.match(await page.getByRole('alert').first().innerText(), /datum/i)
   await page.close()
 })
 
 test('het vonkje bij "+ Voeg item toe" opent hetzelfde venster', { skip: skip ?? false }, async () => {
   const page = await browser.newPage({ viewport: { width: 1500, height: 1000 }, colorScheme: 'light' })
-  await page.route('**/api/ai/plan', route => route.fulfill({ json: { available: false } }))
   await page.addInitScript(board => {
     localStorage.setItem('yoko-profile', JSON.stringify({ memberId: 'menno', name: 'Menno', color: '#579bfc', photo: null }))
     localStorage.setItem('yoko-board-yoko', board)
@@ -133,7 +122,7 @@ test('een balkje verslepen verzet de stap en de uren lopen mee', { skip: skip ??
   await page.getByRole('button', { name: 'Zet de stappen uit' }).click()
   await page.waitForSelector('[data-voorstel-tijdlijn]')
 
-  const regels = () => page.locator('[data-ai-voorstel] li').allInnerTexts()
+  const regels = () => page.locator('[data-voorstel] li').allInnerTexts()
   const voor = await regels()
   assert.match(voor[1], /Storyboard/)
 
@@ -224,55 +213,5 @@ test('staat er niets bruikbaars in, dan komt het sjabloon als beginpunt', { skip
   const uitleg = await page.getByRole('status').innerText()
   assert.match(uitleg, /beginpunt/i, 'het zegt erbij dat dit een gok is')
   assert.match(await page.getByLabel('Stappen').inputValue(), /Storyboard/)
-  await page.close()
-})
-
-test('met een sleutel leest het model de mail, en vallen we anders terug op de regels', { skip: skip ?? false }, async () => {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1100 }, colorScheme: 'light' })
-  let gevraagd = 0
-  await page.route('**/api/ai/plan', async route => {
-    if (route.request().method() === 'GET') { await route.fulfill({ json: { available: true } }); return }
-    gevraagd++
-    // Eerste poging: het model antwoordt. Tweede: het gaat mis, en dan
-    // horen de regels het over te nemen.
-    if (gevraagd === 1) {
-      await route.fulfill({ json: { ok: true, plan: {
-        name: 'Explainer zonnepanelen', groupName: null,
-        startDate: '2026-12-01', endDate: '2026-12-11', estHours: 40, ownerIds: [], notes: null,
-        subitems: [
-          { name: 'Research', startDate: null, endDate: null, estHours: 8, ownerIds: [] },
-          { name: 'Animatie', startDate: null, endDate: null, estHours: 24, ownerIds: [] },
-        ],
-      } } })
-      return
-    }
-    await route.fulfill({ status: 502, json: { ok: false, error: 'model_error' } })
-  })
-  await page.addInitScript(board => {
-    localStorage.setItem('yoko-profile', JSON.stringify({ memberId: 'menno', name: 'Menno', color: '#579bfc', photo: null }))
-    localStorage.setItem('yoko-board-yoko', board)
-  }, JSON.stringify(boardFixture()))
-  await page.goto(BASE_URL + '/projects/yoko', { waitUntil: 'networkidle' })
-  await page.waitForSelector('[data-item-id]')
-  await page.getByRole('button', { name: 'Toevoegen aan agenda' }).click()
-  await page.getByRole('button', { name: 'Item met subitems', exact: true }).click()
-  await page.waitForTimeout(400)
-
-  const mail = 'Hoi, graag een explainer. Uiterlijk 11 december 2026.\n- Script schrijven (2 dagen)'
-  await page.getByRole('button', { name: 'Uit een mail halen' }).click()
-  await page.getByLabel('Plak de mail').fill(mail)
-  await page.getByRole('button', { name: 'Haal de stappen eruit' }).click()
-  await page.waitForTimeout(800)
-
-  assert.match(await page.getByRole('status').innerText(), /Het model las de mail/)
-  // Uren van het model worden werkdagen in het stappenveld.
-  assert.equal(await page.getByLabel('Stappen').inputValue(), 'Research · 1d\nAnimatie · 3d')
-
-  // Nog een keer, nu met een fout uit de route: de regels nemen het over.
-  await page.getByRole('button', { name: 'Uit een mail halen' }).click()
-  await page.getByRole('button', { name: 'Haal de stappen eruit' }).click()
-  await page.waitForTimeout(800)
-  assert.match(await page.getByRole('status').innerText(), /Uit de mail gelezen/)
-  assert.equal(await page.getByLabel('Stappen').inputValue(), 'Script schrijven · 2d')
   await page.close()
 })
