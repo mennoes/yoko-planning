@@ -35,9 +35,11 @@ test('board and item history show the named automatic actor instead of Iemand', 
   assert.match(history, /a\.meta\?\.actorType === 'ai'/)
 })
 
-test('items generated from an AI proposal retain ChatGPT as the creation actor, not as project owner', () => {
-  assert.match(planner, /item\.auditActor = 'chatgpt'/)
-  assert.doesNotMatch(planner, /ownerIds.*chatgpt|chatgpt.*ownerIds/)
-  assert.match(board, /item\.auditActor === 'chatgpt'/)
-  assert.match(board, /actorName: 'ChatGPT', actorType: 'ai', source: 'item-planner'/)
+// De planner werkt in de app zelf: sjablonen, een deadline en wat er in
+// een geplakte mail staat. Er is geen model meer dat een voorstel
+// schrijft, dus er valt ook niets aan een model toe te schrijven.
+test('de planner schrijft niets toe aan een model, want er is er geen', () => {
+  assert.doesNotMatch(planner, /auditActor/)
+  assert.doesNotMatch(planner, /api\/ai/)
+  assert.doesNotMatch(board, /actorType: 'ai', source: 'item-planner'/)
 })

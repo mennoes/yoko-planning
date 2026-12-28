@@ -1,4 +1,4 @@
-import type { AiItemPlan, AiSubitemPlan } from './aiPlan'
+import type { ItemPlan, ItemSubitemPlan } from './itemPlan'
 import { werkdagenIn, verplaatsStap, rekStap, UREN_PER_DAG } from './sjabloonPlan'
 
 export function addDays(iso: string, days: number): string {
@@ -17,7 +17,7 @@ export function endAfterWorkdays(start: string, count: number): string {
   }
   return end
 }
-export function updatePlanSteps(plan: AiItemPlan, subitems: AiSubitemPlan[]): AiItemPlan {
+export function updatePlanSteps(plan: ItemPlan, subitems: ItemSubitemPlan[]): ItemPlan {
   const dates = subitems.flatMap(s => [s.startDate, s.endDate]).filter((d): d is string => !!d)
   return { ...plan, subitems,
     ...(dates.length ? { startDate: dates.reduce((a,b) => a < b ? a : b), endDate: dates.reduce((a,b) => a > b ? a : b) } : {}),
@@ -25,7 +25,7 @@ export function updatePlanSteps(plan: AiItemPlan, subitems: AiSubitemPlan[]): Ai
   }
 }
 /** Parent resizing scales child offsets and durations in working days; moving preserves effort. */
-export function changePlanPeriod(plan: AiItemPlan, index: number, kind: 'move' | 'start' | 'end' | 'days', amount: number): AiItemPlan {
+export function changePlanPeriod(plan: ItemPlan, index: number, kind: 'move' | 'start' | 'end' | 'days', amount: number): ItemPlan {
   const row = index < 0 ? plan : plan.subitems[index]
   if (!row?.startDate || !row.endDate || !Number.isFinite(amount)) return plan
   const period = kind === 'days'

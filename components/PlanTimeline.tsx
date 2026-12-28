@@ -1,7 +1,7 @@
 'use client'
 
 import { Fragment, useEffect, useRef, useState } from 'react'
-import type { AiItemPlan } from '@/lib/aiPlan'
+import type { ItemPlan } from '@/lib/itemPlan'
 import { addDays, daysBetween, changePlanPeriod, updatePlanSteps } from '@/lib/planTimeline'
 import { werkdagenIn } from '@/lib/sjabloonPlan'
 import { naarNl } from '@/lib/datumInvoer'
@@ -44,7 +44,7 @@ export function PlanOwners({ ids, onChange, label, allowedIds }: { allowedIds: S
   </div>
 }
 
-export function PlanTimeline({ plan, onChange }: { plan: AiItemPlan; onChange: (plan: AiItemPlan) => void }) {
+export function PlanTimeline({ plan, onChange }: { plan: ItemPlan; onChange: (plan: ItemPlan) => void }) {
   const { members } = useTeam()
   const { sections } = useTeamGroups()
   const [selectedTeams, setSelectedTeams] = useState<string[]>(['__yoko__'])
@@ -53,7 +53,7 @@ export function PlanTimeline({ plan, onChange }: { plan: AiItemPlan; onChange: (
   const [ownerDrag, setOwnerDrag] = useState<string | null>(null)
   const track = useRef<HTMLDivElement>(null)
   const cleanup = useRef<(() => void) | null>(null)
-  const [drag, setDrag] = useState<{ index: number; preview: AiItemPlan } | null>(null)
+  const [drag, setDrag] = useState<{ index: number; preview: ItemPlan } | null>(null)
   useEffect(() => () => cleanup.current?.(), [])
   const dates = [plan.startDate, plan.endDate, ...plan.subitems.flatMap(s => [s.startDate, s.endDate])].filter((d): d is string => !!d)
   if (!dates.length) return null
